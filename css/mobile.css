@@ -1,0 +1,64 @@
+/* Mobile match screen: fixed pitch, scrollable commands, large touch controls. */
+input[type=password],input[type=url] { font:inherit; border:1px solid var(--line);border-radius:8px;padding:10px; }
+.api-settings { border-top:1px solid var(--line);margin-top:20px;padding-top:12px; }
+.api-settings label { display:grid;gap:6px;margin:12px 0; }
+.api-settings input { width:100%;min-width:0; }
+.tactics-panel { margin-bottom:12px;background:#edf5ee;border:1px solid #bfd4c2;border-radius:10px;padding:10px; }
+.tactics-panel summary { cursor:pointer;font-weight:650;line-height:1.5; }
+.tactics-panel[open] summary { margin-bottom:10px; }
+.tactics-panel select { width:100%; }
+#app { height:100dvh; }
+#pitchwrap.zoomed { overflow:auto;touch-action:pan-x pan-y; }
+#pitchwrap.zoomed #pitch { min-width:720px; }
+.screen .note { line-height:1.5; }
+button:focus-visible,select:focus-visible,input:focus-visible { outline:3px solid #214eaf;outline-offset:2px; }
+@media (max-width:900px) {
+ html,body { font-size:16px; }
+ #topbar { height:auto;min-height:48px;gap:6px;padding:4px 8px;flex-wrap:wrap; }
+ .brand { font-size:12px;letter-spacing:0; }
+ .brand .logo { display:none; }
+ #scoreboard { gap:6px;flex:1;justify-content:center; }
+ #scoreboard .team,#scoreboard .sep,#badges,#clock { display:none; }
+ #score { font-size:22px;min-width:60px; }
+ #turninfo { font-size:12px; }
+ .top-actions { margin-left:auto; }
+ #main { display:flex;flex-direction:column;gap:6px;padding:6px;overflow:hidden; }
+ #evalwrap { display:none; }
+ #pitchwrap { flex:none;width:100%;height:clamp(210px,36dvh,350px);min-height:210px;border-radius:8px; }
+ #side { flex:1;width:100%;overflow:auto;min-height:0;overscroll-behavior:contain;gap:6px;padding-bottom:env(safe-area-inset-bottom); }
+ .card { padding:10px; }
+ #actions { overflow:visible; }
+ #historycard { flex:none;max-height:200px; }
+ #hintbar { height:auto;min-height:24px;padding:3px 8px;white-space:normal;line-height:1.3;font-size:12px; }
+ #hintbar span:not(:first-child) { display:none; }
+ button,.act-row button { min-height:44px;padding:10px 12px;font-size:14px;touch-action:manipulation; }
+ .pchip { min-width:44px;min-height:44px; }
+ .pchips { flex-wrap:nowrap;overflow-x:auto;padding:6px 0; }
+ .note,.sit-sub,.act-row .lbl,.opt .s { font-size:14px; }
+ .screen { padding:8px; }
+ .panel,.menu-card { padding:18px 14px;max-height:calc(100dvh - 16px);overflow:auto; }
+ .menu-card h1 { font-size:30px; }
+ .menu-profile { flex-wrap:wrap;gap:6px; }
+ .opts { grid-template-columns:repeat(2,minmax(0,1fr));gap:7px; }
+ .opt { padding:10px; }
+ .opt .t { font-size:14px;flex-wrap:wrap; }
+ .opt .elo { margin-left:0; }
+ .form-row { flex-wrap:wrap; }
+ .review-grid { grid-template-columns:1fr; }
+ .popup { min-width:210px;max-width:min(290px,calc(100vw - 24px));max-height:70dvh;overflow:auto; }
+ .popup button { min-height:44px; }
+ #goalflash { font-size:48px; }
+ #coachbox { max-width:calc(100% - 12px); }
+ #viewbanner { width:95%;border-radius:8px;font-size:12px;bottom:4px; }
+ #btnGo { position:sticky;bottom:0;z-index:3;box-shadow:0 -4px 12px rgba(255,255,255,.9); }
+ kbd { display:none; }
+ .tactics-panel summary { font-size:14px; }
+}
+@media (max-width:900px) and (orientation:landscape) {
+ #main { flex-direction:row; }
+ #pitchwrap { flex:1;height:100%;min-height:0; }
+ #side { flex:none;width:310px; }
+ .brand { display:none; }
+ #hintbar { display:none; }
+}
+@media (max-width:380px) { .opts{grid-template-columns:1fr;} .brand{display:none;} }

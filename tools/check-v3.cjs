@@ -1,0 +1,67 @@
+const assert=require('node:assert/strict'),path=require('node:path');
+const root=process.env.GAME_ROOT||path.join(__dirname,'..');
+for(const name of ['core','tactics','model','evalfn','rules','ai','engine','remote-ai','combos'])require(path.join(root,'js',name+'.js'));
+const F=globalThis.FC;
+const config={mode:'5v5',rules:'fifa',level:'oracle',formation:Object.keys(F.FORMATIONS['5v5'])[0],control:'team',idle:'auto',seed:42};
+function fixture(){
+ const m=F.Engine.createMatch(config);m.restart=null;
+ [[2,10],[14,3],[16,17],[33,8],[35,6],[35,10],[15,2],[17,5],[19,15],[16,18]].forEach(([x,y],i)=>{m.players[i].x=x;m.players[i].y=y;});m.ball={owner:4,x:35,y:6};return m;
+}
+function stationary(m){return {px:Float64Array.from(m.players.map(p=>p.x)),py:Float64Array.from(m.players.map(p=>p.y)),acts:m.players.map(p=>({tx:p.x,ty:p.y,ball:null})),oppDist:null,forced:-1};}
+async function main(){
+ // Regression: fragmented defensive outcomes must not hand the attack a goal.
+ assert.notEqual(F.Model.decide([{k:'goal',p:.4},{k:'held',p:.2},{k:'block',p:.2},{k:'miss',p:.2}]).k,'goal');
+ assert.equal(F.Model.decide([{k:'goal',p:.6},{k:'held',p:.2},{k:'miss',p:.2}]).k,'goal');
+ assert.equal(F.Model.decide([{k:'ok',p:.4},{k:'int',by:2,p:.3},{k:'int',by:3,p:.3}]).k,'int');
+ const m=fixture(),W=F.Model.makeWorld(m),p=stationary(m);
+ const pass={tx:35,ty:6,ball:{kind:'pass',type:'backheel',to:3}};
+ const grade=F.AI.evaluatePlayer(m,W,p,4,pass,{team:true});assert.ok(!['blunder','mistake'].includes(grade.cls));
+ F.Engine.resolve(m,W,p,{4:pass});assert.equal(m.ball.owner,3);
+ const shot=F.Eval.shotOptionEV(F.Model.makeWorld(m),Float64Array.from(m.players.map(p=>p.x)),Float64Array.from(m.players.map(p=>p.y)),3);
+ assert.equal(shot.pGoal,1);
+ // Geometry: defender directly on the passing lane can stop the ball.
+ const d=fixture();d.players[6].x=34;d.players[6].y=7;
+ const pd=stationary(d),wd=F.Model.makeWorld(d),out=F.AI.actionOutcomes(wd,{sx:pd.px,sy:pd.py,ex:pd.px,ey:pd.py},4,pass.ball,null);
+ assert.notEqual(F.Model.decide(out).k,'ok');
+ const defensive=F.Tactics.defensiveOrders({...d,userTeam:1,ctrl:d.players.map(p=>p.team===1?1:0)},'press');
+ assert.ok(Object.keys(defensive).length>=4);
+ for(const [i,o]of Object.entries(defensive))assert.ok(Math.hypot(o.tx-d.players[i].x,o.ty-d.players[i].y)<=F.AI.radius(wd,+i)+1e-8);
+ // Fatigue and tempo are real mechanics and do not alter the opponent secretly.
+ const fresh=F.Engine.createMatch(config),w0=F.Model.makeWorld(fresh),radius=F.AI.radius(w0,1);
+ fresh.players[1].stamina=20;assert.ok(F.AI.radius(F.Model.makeWorld(fresh),1)<radius);
+ fresh.players[1].stamina=100;fresh.tactics.tempo='burst';assert.ok(F.AI.radius(F.Model.makeWorld(fresh),1)>radius);
+ const sx=Float64Array.from(fresh.players.map(p=>p.x)),sy=Float64Array.from(fresh.players.map(p=>p.y)),ex=Float64Array.from(sx);ex[1]+=radius;
+ F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex,ey:sy});assert.ok(fresh.players[1].stamina<100);
+ const stamina=fresh.players[1].stamina;F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex:sx,ey:sy});assert.ok(fresh.players[1].stamina>stamina);
+ for(const scenario of Object.keys(F.Tactics.scenarios)){
+  const game=F.Engine.createMatch({...config,scenario});for(const p of game.players)assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y));
+  if(scenario==='comeback'){assert.deepEqual(game.score,[0,1]);assert.equal(game.maxTurns,16);}
+ }
+ // Network mocks only: no real provider or credential is needed for API validation.
+ const a=F.Engine.createMatch(config);F.Engine.kickoff(a,1);const wa=F.Model.makeWorld(a),pa=F.Engine.prepare(a).plan,c=a.ball.owner;
+ const choices=F.AI.tacticalOptions(a,wa,pa.px,pa.py,pa.acts,c,'kick',3,pa.acts[c].ball);
+ const before=JSON.stringify(pa);
+ assert.throws(()=>F.RemoteAI.apply(a,wa,pa,choices,{actionId:0,moves:[{player:1,x:4,y:4}]}));assert.equal(JSON.stringify(pa),before);
+ F.RemoteAI.apply(a,wa,pa,choices,{actionId:0,moves:[{player:6,x:9999,y:-9999}]});
+ assert.ok(Math.hypot(pa.acts[6].tx-pa.px[6],pa.acts[6].ty-pa.py[6])<=F.AI.radius(wa,6)+1e-7);
+ assert.throws(()=>F.RemoteAI.configure({endpoint:'http://example.test',model:'test'},'dummy'));
+ F.RemoteAI.configure({endpoint:'https://example.test/v1',model:'test'},'test-key-only');
+ const result=await F.RemoteAI.request({test:true},async(url,options)=>{
+  assert.equal(url,'https://example.test/v1/chat/completions');assert.equal(options.headers.Authorization,'Bearer test-key-only');
+  assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');
+  return {ok:true,json:async()=>({choices:[{message:{content:'{"actionId":0,"moves":[]}'}}]})};
+ });assert.deepEqual(result,{actionId:0,moves:[]});
+ await assert.rejects(F.RemoteAI.request({},async()=>({ok:false,status:401})),/401/);
+ await assert.rejects(F.RemoteAI.request({},async()=>({ok:true,json:async()=>({choices:[{message:{content:'broken'}}]})})));
+ assert.ok(!JSON.stringify(F.RemoteAI).includes('test-key-only'));F.RemoteAI.disconnect();await assert.rejects(F.RemoteAI.request({}));
+ // Match smoke tests: both rulesets, repeated result and finite positions.
+ for(const mode of ['4v4','5v5','11v11']){
+   const cfg={...config,mode,rules:mode==='4v4'?'street':'fifa',level:'queen',formation:Object.keys(F.FORMATIONS[mode])[0]};
+   const left=F.Engine.createMatch(cfg),right=F.Engine.createMatch({...cfg,seed:900});
+   for(const game of [left,right])game.rng=()=>{throw Error('Randomness used')};
+   for(let i=0;i<3;i++){F.Engine.playTeamTurn(left,{});F.Engine.playTeamTurn(right,{});assert.deepEqual(left.players,right.players);assert.deepEqual(left.score,right.score);}
+   console.log('PASS match',mode);
+ }
+ console.log('PASS defence, combination grading, stamina, scenarios, API constraints/errors and deterministic matches');
+}
+main().catch(e=>{console.error(e);process.exit(1)});

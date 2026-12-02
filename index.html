@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Шах и Гол</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/mobile.css">
+  <meta name="theme-color" content="#237a34">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand"><span class="logo">♞</span><span>ШАХ И ГОЛ</span></div>
+      <div id="scoreboard" class="hidden">
+        <span class="team"><i class="chip w"></i>Белые <small>(вы)</small></span>
+        <span id="score">0 : 0</span>
+        <span class="team">Чёрные<i class="chip b"></i></span>
+        <span class="sep"></span>
+        <span id="clock">0'</span>
+        <span id="turninfo">Ход 1/50</span>
+      </div>
+      <div id="badges"></div>
+      <div class="top-actions">
+        <button id="btnHelpTop" class="ghost" title="Как играть">?</button>
+        <button id="btnMenu" class="ghost">Меню</button>
+      </div>
+    </header>
+
+    <main id="main">
+      <div id="evalwrap" title="Кто лидирует: счёт + позиционное преимущество">
+        <div id="evalbar"><div id="evalfill"></div><span id="evaltext">0.0</span></div>
+      </div>
+      <div id="pitchwrap">
+        <canvas id="pitch"></canvas>
+        <div id="viewbanner" class="hidden">Позиция до хода: <b class="c-run">синим</b> — ваш ход, <b class="c-ghost">бирюзовым</b> — лучший. <kbd>H</kbd> — вернуться</div>
+        <div id="coachbox" class="hidden"></div>
+        <div id="toasts"></div>
+        <div id="goalflash" class="hidden">ГОЛ!</div>
+        <div id="passmenu" class="popup hidden"></div>
+      </div>
+      <aside id="side">
+        <section id="sitcard" class="card"></section>
+        <section id="actions" class="card"></section>
+        <section id="analysis" class="card hidden"></section>
+        <section id="historycard" class="card">
+          <h3>Ходы</h3>
+          <ol id="history"></ol>
+        </section>
+      </aside>
+    </main>
+    <footer id="hintbar"></footer>
+  </div>
+
+  <!-- ====================== Экраны ====================== -->
+  <div id="screen-menu" class="screen pitchbg">
+    <div class="menu-card">
+      <div class="title"><span class="logo big">♞</span><h1>ШАХ И ГОЛ</h1></div>
+      <p class="subtitle">Футбол, в котором думают как в шахматах. Каждый ваш ход оценивается: от <b class="c-brilliant">!!</b> до <b class="c-blunder">??</b>.</p>
+      <div id="menuProfile" class="menu-profile"></div>
+      <div class="menu-buttons">
+        <button class="primary big" data-go="setup">Играть</button>
+        <div class="menu-row"><button id="btnMenuCareer">🏆 Карьера</button><button id="btnMenuPuzzles">🧩 Задачи</button></div>
+        <button data-go="profile">Профиль и рейтинг</button>
+        <button data-go="help">Как играть</button>
+        <button data-go="settings">Настройки</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="screen-setup" class="screen hidden">
+    <div class="panel wide">
+      <div class="panel-head"><h2>Новый матч</h2><button class="ghost" data-go="menu">✕</button></div>
+      <div id="setupBody"></div>
+      <div class="panel-foot">
+        <button data-go="menu">Назад</button>
+        <button class="primary" id="btnToPick">Дальше: выбрать позицию →</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="screen-review" class="screen hidden">
+    <div class="panel"><div id="reviewBody"></div></div>
+  </div>
+
+  <div id="screen-career" class="screen hidden">
+    <div class="panel wide">
+      <div class="panel-head"><h2>🏆 Карьера</h2><button class="ghost" data-go="menu">✕</button></div>
+      <div id="careerBody"></div>
+    </div>
+  </div>
+
+  <div id="screen-profile" class="screen hidden">
+    <div class="panel wide">
+      <div class="panel-head"><h2>Профиль и рейтинг</h2><button class="ghost" data-go="back">✕</button></div>
+      <div id="profileBody"></div>
+    </div>
+  </div>
+
+  <div id="screen-settings" class="screen hidden">
+    <div class="panel">
+      <div class="panel-head"><h2>Настройки</h2><button class="ghost" data-go="back">✕</button></div>
+      <div id="settingsBody"></div>
+    </div>
+  </div>
+
+  <div id="screen-help" class="screen hidden">
+    <div class="panel wide">
+      <div class="panel-head"><h2>Как играть</h2><button class="ghost" data-go="back">✕</button></div>
+      <div id="helpBody" class="help"></div>
+    </div>
+  </div>
+
+  <div id="screen-pause" class="screen hidden">
+    <div class="panel narrow">
+      <div class="panel-head"><h2>Пауза</h2></div>
+      <div class="col-buttons">
+        <button class="primary" data-go="back">Продолжить</button>
+        <button id="btnRestart">Начать матч заново</button>
+        <button data-go="help">Как играть</button>
+        <button data-go="settings">Настройки</button>
+        <button id="btnQuit" class="danger">Выйти в меню (матч не засчитается)</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/core.js"></script>
+  <script src="js/tactics.js"></script>
+  <script src="js/model.js"></script>
+  <script src="js/evalfn.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/worker-client.js"></script>
+  <script src="js/remote-ai.js"></script>
+  <script src="js/profile.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="js/career.js"></script>
+  <script src="js/puzzles-data.js"></script>
+  <script src="js/puzzles.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/combos.js"></script>
+  <script src="js/ui.js"></script>
+  <script>FC.UI.init();</script>
+</body>
+</html>
