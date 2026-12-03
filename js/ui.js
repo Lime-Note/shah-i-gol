@@ -2019,7 +2019,7 @@
       <div class="form-row"><label>Скорость анимации хода</label><select id="selSpeed"><option value="slow">Медленно</option><option value="normal">Обычно</option><option value="fast">Быстро</option></select></div>
       <div class="form-row"><label>Адрес сервера онлайн-рейтинга <small class="note">(необязательно, когда выложите сайт)</small><br><input type="text" id="inServer" placeholder="https://ваш-сайт.ru" value="${esc(s.serverUrl || '')}" style="width:100%"></label></div>
 ${remoteSettings()}
-      <div class="panel-foot"><button class="danger" id="btnReset">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
+      <div class="panel-foot"><button class="danger" id="btnResetProfiles">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
     bindRemoteSettings();
     $('selSpeed').value = s.speed;
     $('settingsBody').querySelectorAll('[data-s]').forEach((c) => (c.onchange = () => { s[c.dataset.s] = c.checked; FC.Profile.save(); UI.dirty = true; }));
@@ -2027,7 +2027,7 @@ ${remoteSettings()}
     $('inVol').oninput = (e) => { s.volume = +e.target.value; FC.Profile.save(); FC.Sound.click(); };
     $('settingsBody').querySelectorAll('[data-s="crowd"],[data-s="sound"]').forEach((c) => c.addEventListener('change', () => FC.Sound.crowd(!!(UI.match && !UI.match.over && s.sound && s.crowd))));
     $('inServer').onchange = (e) => { s.serverUrl = e.target.value.trim(); FC.Profile.save(); };
-    $('btnReset').onclick = () => {
+    $('btnResetProfiles').onclick = () => {
       if (confirm('Удалить все профили, рейтинг и историю матчей? Это необратимо.')) {
         try { localStorage.removeItem('shahigol.v1'); } catch (e) { /* */ }
         FC.Profile.load(); renderSettings();
