@@ -12,6 +12,7 @@ input,select,option { color:var(--text);color-scheme:light; }
 #app { height:100dvh; }
 #pitchwrap.zoomed { overflow:auto;touch-action:pan-x pan-y; }
 #pitchwrap.zoomed #pitch { min-width:720px; }
+#mobileControls,#mobileWindowHead,#mobileRoster,#mobileBackdrop,#mobilePopupBackdrop,#rotatePhone,.mobile-action-shortcuts { display:none; }
 .screen .note { line-height:1.5; }
 button:focus-visible,select:focus-visible,input:focus-visible { outline:3px solid #214eaf;outline-offset:2px; }
 @media (max-width:900px) {
@@ -64,3 +65,68 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  #hintbar { display:none; }
 }
 @media (max-width:380px) { .opts{grid-template-columns:1fr;} .brand{display:none;} }
+
+/* Landscape phone controls: pitch first, commands in separate touch windows. */
+@media (max-width:1000px), (pointer:coarse) and (max-width:1400px) {
+ html,body { font-size:16px; }
+ button,select,input[type=text],input[type=url],input[type=password] { min-height:52px;font-size:16px; }
+ #topbar { height:42px;min-height:42px;gap:8px;padding:0 10px;flex-wrap:nowrap; }
+ #topbar button { min-height:40px;padding:8px 14px; }
+ .brand,#badges,#clock,#scoreboard .team,#scoreboard .sep,#evalwrap { display:none; }
+ #scoreboard { flex:1;justify-content:flex-start;gap:14px; }
+ #main { padding:4px 8px;display:flex;min-height:0;overflow:hidden; }
+ #pitchwrap { flex:1;width:100%;height:100%;min-height:0; }
+ #hintbar { display:none; }
+ body.match-visible #mobileControls { display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(124px,1.3fr);gap:6px;flex:none;padding:5px max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));background:#fff; }
+ #mobileControls button { min-height:54px;padding:8px 5px;font-weight:650;font-size:15px; }
+ #side { display:none; }
+ #side[data-mobile-window] { display:flex;position:fixed;inset:10px auto 10px 50%;transform:translateX(-50%);width:calc(100vw - 24px);max-width:840px;height:auto;max-height:calc(100dvh - 20px);padding:0 14px 16px;border:1px solid #d5ded8;border-radius:16px;background:#fff;box-shadow:0 18px 80px #0006;z-index:61;overflow:auto;gap:8px; }
+ #side > * { display:none;flex:none; }
+ #side[data-mobile-window] #mobileWindowHead { display:flex;position:sticky;top:0;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;background:#fff;z-index:4;border-bottom:1px solid var(--line); }
+ #mobileWindowHead h2 { margin:0;font-size:20px; }
+ #mobileWindowClose { flex:none;min-width:132px;background:#eef5ef; }
+ #mobileBackdrop:not(.hidden),#mobilePopupBackdrop:not(.hidden) { display:block;position:fixed;inset:0;background:#10251caa;z-index:60; }
+ #mobilePopupBackdrop:not(.hidden) { z-index:65; }
+ #side[data-mobile-window="roster"] #mobileRoster,#side[data-mobile-window="pass"] #mobileRoster,#side[data-mobile-window="defend"] #mobileRoster { display:block; }
+ .mobile-roster-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px; }
+ .mobile-roster-grid button { display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;min-height:92px;padding:12px; }
+ .mobile-roster-grid b { font-size:20px; }.mobile-roster-grid small { color:#526052;font-size:13px; }
+ #side[data-mobile-window="actions"] #actions { display:block; }
+ #side[data-mobile-window="actions"] #sitcard { display:block; }
+ #side[data-mobile-window="actions"] #actions > .tactics-panel,#side[data-mobile-window="actions"] #actions > .combo-panel,#side[data-mobile-window="actions"] #actions > .pchips,#side #btnGo { display:none; }
+ #side[data-mobile-window="actions"] .mobile-action-shortcuts { display:flex; }
+ #side[data-mobile-window="tactics"] #actions,#side[data-mobile-window="combos"] #actions { display:block; }
+ #side[data-mobile-window="tactics"] #actions > *,#side[data-mobile-window="combos"] #actions > * { display:none; }
+ #side[data-mobile-window="tactics"] #actions > .tactics-panel,#side[data-mobile-window="combos"] #actions > .combo-panel { display:block; }
+ #side[data-mobile-window="tactics"] .tactics-panel summary { display:none; }
+ #side[data-mobile-window="review"] #sitcard,#side[data-mobile-window="review"] #analysis,#side[data-mobile-window="review"] #historycard { display:block; }
+ #side[data-mobile-window="review"] #historycard { max-height:none; }
+ #side .card { padding:12px;border:0;box-shadow:none; }
+ #side .act-row { gap:10px;flex-wrap:wrap; }
+ #side .act-row button { flex:1;min-width:145px;min-height:56px;padding:12px; }
+ #side .act-row .lbl { width:100%;font-size:15px; }
+ #side .note,#side .sit-sub { font-size:15px;line-height:1.45; }
+ #side .tactics-panel { padding:12px; }
+ #side .combo-panel { margin:0; }
+ #pitchwrap .popup { position:fixed;inset:12px auto auto 50% !important;transform:translateX(-50%);width:calc(100vw - 24px);max-width:840px;min-width:0;max-height:calc(100dvh - 24px);padding:12px;z-index:66;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:auto; }
+ #pitchwrap .popup h4,#pitchwrap .popup .desc { grid-column:1/-1;font-size:16px; }
+ #pitchwrap .popup button { min-height:56px;border:1px solid var(--line);background:#f4f7f4;padding:12px;font-size:16px; }
+ #pitchwrap .popup button small { font-size:13px; }
+ #pitchwrap .popup .mobile-popup-close { grid-column:1/-1;position:sticky;top:0;justify-self:end;width:auto;min-width:140px;background:#fff;z-index:2; }
+ #pitchwrap .popup .desc { min-height:0; }
+ .screen { padding:8px; }
+ .panel,.menu-card { max-height:calc(100dvh - 16px);overflow:auto;padding:16px; }
+ .opts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .opt { min-height:60px;padding:14px; }
+ .panel-head { position:sticky;top:-16px;background:#fff;z-index:2;padding:8px 0; }
+ .panel-foot { gap:12px; }
+ .panel-foot button { min-height:54px; }
+ #rotatePhone .rotate-icon { font-size:80px;color:#75d187; }
+ #rotatePhone h2 { font-size:27px;margin:12px 0; }
+ #rotatePhone p { line-height:1.6; }
+ #rotatePhone .note { color:#b9cbbf;max-width:280px;margin:20px auto; }
+}
+@media (max-width:1000px) and (orientation:portrait), (pointer:coarse) and (max-width:1400px) and (orientation:portrait) {
+ body.match-visible #rotatePhone { display:grid;place-items:center;position:fixed;inset:0;padding:24px;text-align:center;background:#142b20;color:#fff;z-index:1000; }
+ body.match-visible #app { visibility:hidden; }
+}

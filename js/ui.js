@@ -18,8 +18,8 @@
     UI.cfg = Object.assign({ mode: '11v11', rules: 'fifa', length: 'normal', formation: '4-3-3', userSlot: 6, control: 'team', idle: 'auto', level: 'oracle', oppStyle:'adaptive', scenario:'match' }, st.lastCfg || {});
     if (!FC.FORMATIONS[UI.cfg.mode][UI.cfg.formation]) UI.cfg.formation = Object.keys(FC.FORMATIONS[UI.cfg.mode])[0];
     UI.R = new FC.Renderer($('pitch'));
-    bindStatic(); bindCanvas();
-    window.addEventListener('resize', () => { UI.R.resize(); UI.dirty = true; closePassMenu(); });
+    bindStatic(); bindCanvas(); bindMobile();
+    window.addEventListener('resize', () => { UI.R.resize(); UI.dirty = true; closePassMenu(); syncMobile(); });
     window.addEventListener('keydown', onKey);
     UI.show('menu');
     requestAnimationFrame(loop);
@@ -29,6 +29,8 @@
     if(name && UI.comboDraft) comboCancel();
     for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
     UI.screen = name;
+    if(name){closeMobileWindow();closePassMenu();}
+    syncMobile();
     if (name === 'menu') renderMenu();
     if (name === 'setup') renderSetup();
     if (name === 'profile') renderProfile();
@@ -384,9 +386,16 @@
       b.onclick = () => select(+b.dataset.selp);
     });
   }
-  function closePassMenu() { const pm = $('passmenu'); if (pm) pm.classList.add('hidden'); if (UI.oppPreview) { UI.oppPreview = null; UI.dirty = true; } }
+  function closePassMenu() { const pm = $('passmenu'); if (pm) pm.classList.add('hidden'); $('mobilePopupBackdrop')?.classList.add('hidden'); if (UI.oppPreview) { UI.oppPreview = null; UI.dirty = true; } }
   function placePopup(pm, wx, wy) {
     pm.classList.remove('hidden');
+    if(mobileLayout()){
+      closeMobileWindow();
+      const close=document.createElement('button');close.className='mobile-popup-close';close.textContent='На поле ✕';close.onclick=closePassMenu;pm.prepend(close);
+      pm.setAttribute('role','dialog');pm.setAttribute('aria-modal','true');pm.setAttribute('aria-label',pm.querySelector('h4')?.textContent||'Выберите действие');
+      $('mobilePopupBackdrop').classList.remove('hidden');close.focus();return;
+    }
+    pm.removeAttribute('role');pm.removeAttribute('aria-modal');
     const host=$('pitchwrap'),wrap = host.getBoundingClientRect();
     let X = UI.R.X(wx) - host.scrollLeft + 22, Y = UI.R.Y(wy) - host.scrollTop - 30;
     const bw = pm.offsetWidth, bh = pm.offsetHeight;
@@ -654,6 +663,7 @@
   }
   async function confirmTurn() {
     if (UI.state !== 'play' || UI.anim || UI.viewPrev) return;
+    closeMobileWindow();
     if(UI.comboDraft){comboSave();return;}
     if (team()) { confirmTeamTurn(); return; }
     const m = UI.match, u = m.userIdx, pu = m.players[u];
@@ -690,6 +700,7 @@
     const before = { x: pos.x, y: pos.y, ball: Object.assign({}, m.ball), minute: FC.Engine.minute(m), down: m.players.map((p) => p.down) };
     const snap = takeSnapshot();
     UI.state = 'thinking';
+    syncMobile();
     closePassMenu();
     $('actions').querySelectorAll('button,select').forEach((b) => (b.disabled = true));
     $('hintbar').innerHTML = '<span>Анализ решений…</span>';
@@ -1572,6 +1583,7 @@
     $('btnGo').onclick = confirmTurn;
     const bu = $('btnUndo'); if (bu) bu.onclick = undoTurn;
     if (UI.state !== 'play') $('actions').querySelectorAll('button,select').forEach((b) => (b.disabled = true));
+    syncMobile();
   }
   function renderHint() {
     const pl = UI.plan;
@@ -2149,6 +2161,80 @@ ${remoteSettings()}
   function bindCombo(){
     const handlers={comboStart,comboNext,comboBack,comboSave,comboCancel,comboStop:()=>{UI.comboQueue=null;renderActions();}};
     for(const [id,fn]of Object.entries(handlers)){const b=$(id);if(b)b.onclick=fn;}
+  }
+
+  // Touch navigation uses separate windows, leaving the full landscape pitch visible.
+  function mobileLayout(){return window.matchMedia('(max-width:1000px), (pointer:coarse) and (max-width:1400px)').matches;}
+  function closeMobileWindow(){
+    UI.mobileWindow=null;
+    $('side').removeAttribute('data-mobile-window');$('side').removeAttribute('role');$('side').removeAttribute('aria-modal');
+    $('mobileBackdrop').classList.add('hidden');
+  }
+  function openMobileWindow(name){
+    if(!mobileLayout())return;
+    closePassMenu();UI.mobileWindow=name;
+    $('side').dataset.mobileWindow=name;$('side').setAttribute('role','dialog');$('side').setAttribute('aria-modal','true');$('side').setAttribute('aria-labelledby','mobileWindowTitle');
+    $('mobileBackdrop').classList.remove('hidden');
+    if(name==='tactics'){UI.tacticsOpen=true;const d=$('actions').querySelector('.tactics-panel');if(d)d.open=true;}
+    syncMobile();$('side').scrollTop=0;$('mobileWindowClose').focus();
+  }
+  function renderMobileRoster(){
+    const m=UI.match,name=UI.mobileWindow;
+    if(!m||!['roster','pass','defend'].includes(name))return;
+    const list=m.players.map((p,i)=>({p,i})).filter(({p,i})=>name==='defend'?p.team!==m.userTeam:p.team===m.userTeam&&(name!=='pass'||i!==cu()));
+    $('mobileRoster').innerHTML='<p class="note">'+(name==='pass'?'Выберите получателя, затем тип передачи.':name==='defend'?'Выберите соперника. Приказ получит выбранный вами игрок.':'Выберите игрока крупной кнопкой, затем задайте движение на поле или откройте «Действия».')+'</p><div class="mobile-roster-grid">'+list.map(({p,i})=>`<button data-mobile-player="${i}" class="${i===cu()?'on':''}"><b>№${p.num}${m.ball.owner===i?' ⚽':''}</b><span>${esc(FC.ROLES[p.role].name)}</span><small>Силы ${Math.round(p.stamina??100)}%${hasOrder(i)?' · приказ задан':''}</small></button>`).join('')+'</div>';
+  }
+  function syncMobile(){
+    const active=!UI.screen&&!!(UI.match||UI.state==='pick');
+    document.body.classList.toggle('match-visible',active);
+    if(!mobileLayout()){closeMobileWindow();return;}
+    const m=UI.match,busy=UI.state!=='play';
+    $('mobileControls').querySelectorAll('button').forEach(b=>b.disabled=(busy&&b.dataset.mobileWindow!=='review'&&UI.state!=='pick')||(!team()&&['roster','tactics','combos'].includes(b.dataset.mobileWindow)));
+    $('mobileGo').disabled=UI.state!=='play'&&UI.state!=='pick';
+    $('mobileGo').textContent=UI.state==='thinking'?'ИИ думает…':UI.state==='anim'||UI.state==='goal'?'Розыгрыш…':UI.state==='pick'?'Начать матч':UI.comboDraft?'Сохранить план':'Сделать ход';
+    $('mobileCombo').textContent=UI.comboDraft?'Фаза '+(UI.comboDraft.phases.length+1)+'/4':UI.comboQueue?'Фаза '+(UI.comboQueue.index+1)+'/'+UI.comboQueue.phases.length:'Комбинация';
+    const titles={roster:'Выбор игрока',pass:'Кому передать мяч?',defend:'Против кого защищаться?',actions:'Действия',tactics:'Тактика команды',combos:'Комбинация',review:'Обзор матча'};
+    const p=m&&m.players[cu()];
+    $('mobileWindowTitle').textContent=(titles[UI.mobileWindow]||'Действия')+(UI.mobileWindow==='actions'&&p?' · №'+p.num+' '+FC.ROLES[p.role].short:'');
+    if(m){
+      const actions=$('actions');
+      if(!actions.querySelector('.mobile-action-shortcuts')){
+        const shortcuts=document.createElement('div');shortcuts.className='mobile-action-shortcuts act-row';
+        const ours=m.ball.owner>=0&&m.players[m.ball.owner].team===m.userTeam;
+        shortcuts.innerHTML=ours?'<button data-mobile-pass>Передать мяч →</button>':'<button data-mobile-defend>Выбрать соперника →</button>';
+        actions.prepend(shortcuts);
+        shortcuts.querySelector('button').disabled=busy||(ours&&(forcedCarrier()===m.ball.owner||(!team()&&!hasBall())));
+      }
+      renderMobileRoster();
+    }
+  }
+  function bindMobile(){
+    $('mobileWindowClose').onclick=closeMobileWindow;$('mobileBackdrop').onclick=closeMobileWindow;$('mobilePopupBackdrop').onclick=closePassMenu;
+    $('mobileGo').onclick=()=>UI.state==='pick'?startMatch():confirmTurn();
+    document.body.addEventListener('click',e=>{
+      if(!mobileLayout())return;
+      const b=e.target.closest('button');if(!b||b.disabled)return;
+      if(b.dataset.mobileWindow){openMobileWindow(b.dataset.mobileWindow);return;}
+      if(b.hasAttribute('data-mobile-pass')){const c=UI.match.ball.owner;if(team())select(c);openMobileWindow('pass');return;}
+      if(b.hasAttribute('data-mobile-defend')){openMobileWindow('defend');return;}
+      if(b.hasAttribute('data-mobile-player')){
+        const i=+b.dataset.mobilePlayer,name=UI.mobileWindow;closeMobileWindow();
+        if(name==='pass')openPassMenu(i);else if(name==='defend')openOppMenu(i);else select(i);return;
+      }
+      if(b.matches('[data-st],[data-dt],[data-rv],[data-rvj],#comboStart,#comboNext,#comboBack,#comboSave,#comboCancel,#comboStop,#btnZoomPitch,[data-pan]'))closeMobileWindow();
+      if(b.hasAttribute('data-defend')&&UI.match.ball.owner>=0&&UI.match.players[UI.match.ball.owner].team!==UI.match.userTeam)closeMobileWindow();
+    });
+    document.body.addEventListener('change',e=>{if(mobileLayout()&&['moveGroup','zoneMove'].includes(e.target.id))closeMobileWindow();});
+    document.addEventListener('keydown',e=>{
+      if(!mobileLayout())return;
+      const popup=!$('passmenu').classList.contains('hidden'),panel=UI.mobileWindow;
+      if(e.key==='Escape'&&(popup||panel)){e.preventDefault();e.stopImmediatePropagation();closePassMenu();closeMobileWindow();}
+      if(e.key==='Tab'&&(popup||panel)){
+        const host=popup?$('passmenu'):$('side'),items=[...host.querySelectorAll('button:not(:disabled),select:not(:disabled),input:not(:disabled)')].filter(el=>el.getClientRects().length);
+        const first=items[0],last=items[items.length-1];
+        if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}
+      }
+    },true);
   }
 
   function tacticsPanel(){

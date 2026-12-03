@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Шах и Гол</title>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="css/style.css?v=20261203-4">
-  <link rel="stylesheet" href="css/mobile.css?v=20261203-4">
+  <link rel="stylesheet" href="css/style.css?v=20261203-5">
+  <link rel="stylesheet" href="css/mobile.css?v=20261203-5">
   <meta name="theme-color" content="#237a34">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -43,6 +43,8 @@
         <div id="passmenu" class="popup hidden"></div>
       </div>
       <aside id="side">
+        <div id="mobileWindowHead"><h2 id="mobileWindowTitle">Действия</h2><button id="mobileWindowClose">На поле ✕</button></div>
+        <section id="mobileRoster"></section>
         <section id="sitcard" class="card"></section>
         <section id="actions" class="card"></section>
         <section id="analysis" class="card hidden"></section>
@@ -52,7 +54,20 @@
         </section>
       </aside>
     </main>
+    <nav id="mobileControls" aria-label="Управление матчем">
+      <button data-mobile-window="roster">Игроки</button>
+      <button data-mobile-window="actions">Действия</button>
+      <button data-mobile-window="tactics">Тактика</button>
+      <button data-mobile-window="combos" id="mobileCombo">Комбинация</button>
+      <button data-mobile-window="review">Обзор</button>
+      <button id="mobileGo" class="primary">Сделать ход</button>
+    </nav>
     <footer id="hintbar"></footer>
+  </div>
+  <div id="mobileBackdrop" class="hidden"></div>
+  <div id="mobilePopupBackdrop" class="hidden"></div>
+  <div id="rotatePhone" role="dialog" aria-modal="true" aria-label="Поверните телефон">
+    <div><span class="rotate-icon" aria-hidden="true">↻</span><h2>Поверните телефон</h2><p>Матч играется горизонтально.<br>Так поле крупнее, а кнопки удобнее.</p><p class="note">Если экран не повернулся, включите автоповорот телефона.</p></div>
   </div>
 
   <!-- ====================== Экраны ====================== -->
@@ -127,23 +142,23 @@
     </div>
   </div>
 
-  <script src="js/core.js?v=20261203-4"></script>
-  <script src="js/tactics.js?v=20261203-4"></script>
-  <script src="js/model.js?v=20261203-4"></script>
-  <script src="js/evalfn.js?v=20261203-4"></script>
-  <script src="js/rules.js?v=20261203-4"></script>
-  <script src="js/ai.js?v=20261203-4"></script>
-  <script src="js/engine.js?v=20261203-4"></script>
-  <script src="js/worker-client.js?v=20261203-4"></script>
-  <script src="js/remote-ai.js?v=20261203-4"></script>
-  <script src="js/profile.js?v=20261203-4"></script>
-  <script src="js/sound.js?v=20261203-4"></script>
-  <script src="js/career.js?v=20261203-4"></script>
-  <script src="js/puzzles-data.js?v=20261203-4"></script>
-  <script src="js/puzzles.js?v=20261203-4"></script>
-  <script src="js/render.js?v=20261203-4"></script>
-  <script src="js/combos.js?v=20261203-4"></script>
-  <script src="js/ui.js?v=20261203-4"></script>
+  <script src="js/core.js?v=20261203-5"></script>
+  <script src="js/tactics.js?v=20261203-5"></script>
+  <script src="js/model.js?v=20261203-5"></script>
+  <script src="js/evalfn.js?v=20261203-5"></script>
+  <script src="js/rules.js?v=20261203-5"></script>
+  <script src="js/ai.js?v=20261203-5"></script>
+  <script src="js/engine.js?v=20261203-5"></script>
+  <script src="js/worker-client.js?v=20261203-5"></script>
+  <script src="js/remote-ai.js?v=20261203-5"></script>
+  <script src="js/profile.js?v=20261203-5"></script>
+  <script src="js/sound.js?v=20261203-5"></script>
+  <script src="js/career.js?v=20261203-5"></script>
+  <script src="js/puzzles-data.js?v=20261203-5"></script>
+  <script src="js/puzzles.js?v=20261203-5"></script>
+  <script src="js/render.js?v=20261203-5"></script>
+  <script src="js/combos.js?v=20261203-5"></script>
+  <script src="js/ui.js?v=20261203-5"></script>
   <script>FC.UI.init();</script>
 </body>
 </html>
