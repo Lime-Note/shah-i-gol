@@ -667,7 +667,8 @@
     const before = { x: pos.x, y: pos.y, ball: Object.assign({}, m.ball), minute: FC.Engine.minute(m), down: m.players.map((p) => p.down) };
     let out;
     UI.state='thinking';renderActions();$('hintbar').textContent='Расчёт соперника…';
-    try { out = await FC.Engine.playTurnAsync(m, ua); } catch (err) { console.error(err); UI.state='play';renderActions();toast('Ошибка движка: ' + err.message); return; }
+    try { out = await FC.Engine.playTurnAsync(m, ua); } catch (err) { if(UI.match!==m)return;console.error(err); UI.state='play';renderActions();toast('Ошибка движка: ' + err.message); return; }
+    if(UI.match!==m)return;
     const tgX = Float64Array.from(out.plan.acts.map((a) => a.tx)), tgY = Float64Array.from(out.plan.acts.map((a) => a.ty));
     tgX[u] = ua.tx; tgY[u] = ua.ty;
     UI.lastTurn = { before, ua, eval: out.eval, desc, events: out.res.events, anim: out.res.anim, goalFor: out.res.goalFor, targets: { x: tgX, y: tgY } };
@@ -690,10 +691,11 @@
     const snap = takeSnapshot();
     UI.state = 'thinking';
     closePassMenu();
-    $('actions').querySelectorAll('button').forEach((b) => (b.disabled = true));
+    $('actions').querySelectorAll('button,select').forEach((b) => (b.disabled = true));
     $('hintbar').innerHTML = '<span>Анализ решений…</span>';
-    FC.Engine.playTeamTurnAsync(m, input, (d, t) => { $('hintbar').innerHTML = `<span>Анализ решений: ${d}/${t} игроков…</span>`; })
+    FC.Engine.playTeamTurnAsync(m, input, (d, t) => { if(UI.match===m)$('hintbar').innerHTML = `<span>Анализ решений: ${d}/${t} игроков…</span>`; })
       .then((out) => {
+        if(UI.match!==m)return;
         const ev = out.eval;
         const desc = ev.items.length ? 'Оценено игроков: ' + ev.items.length : 'Без оценки: игроки играли сами';
         UI.lastTurn = { before, orders: out.orders, eval: ev, desc, events: out.res.events, anim: out.res.anim, goalFor: out.res.goalFor, team: true, targets: ev.targets };
@@ -702,7 +704,7 @@
         UI.undo = snap;
         startAnim(out);
       })
-      .catch((err) => { console.error(err); toast('Ошибка движка: ' + err.message); UI.state = 'play'; renderActions(); renderHint(); });
+      .catch((err) => { if(UI.match!==m)return;console.error(err); toast('Ошибка движка: ' + err.message); UI.state = 'play'; renderActions(); renderHint(); });
   }
   // ---- откат на один ход: снимок всего, что меняет ход, плюс ваши стрелки
   function takeSnapshot() {
@@ -1569,7 +1571,7 @@
     }));
     $('btnGo').onclick = confirmTurn;
     const bu = $('btnUndo'); if (bu) bu.onclick = undoTurn;
-    if (UI.state !== 'play') $('actions').querySelectorAll('button').forEach((b) => (b.disabled = true));
+    if (UI.state !== 'play') $('actions').querySelectorAll('button,select').forEach((b) => (b.disabled = true));
   }
   function renderHint() {
     const pl = UI.plan;
