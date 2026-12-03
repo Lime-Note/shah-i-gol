@@ -387,12 +387,12 @@
   function closePassMenu() { const pm = $('passmenu'); if (pm) pm.classList.add('hidden'); if (UI.oppPreview) { UI.oppPreview = null; UI.dirty = true; } }
   function placePopup(pm, wx, wy) {
     pm.classList.remove('hidden');
-    const wrap = $('pitchwrap').getBoundingClientRect();
-    let X = UI.R.X(wx) + 22, Y = UI.R.Y(wy) - 30;
+    const host=$('pitchwrap'),wrap = host.getBoundingClientRect();
+    let X = UI.R.X(wx) - host.scrollLeft + 22, Y = UI.R.Y(wy) - host.scrollTop - 30;
     const bw = pm.offsetWidth, bh = pm.offsetHeight;
-    if (X + bw > wrap.width - 8) X = UI.R.X(wx) - bw - 22;
+    if (X + bw > wrap.width - 8) X = UI.R.X(wx) - host.scrollLeft - bw - 22;
     X = M.clamp(X, 8, wrap.width - bw - 8); Y = M.clamp(Y, 8, wrap.height - bh - 8);
-    pm.style.left = X + 'px'; pm.style.top = Y + 'px';
+    pm.style.left = (X+host.scrollLeft) + 'px'; pm.style.top = (Y+host.scrollTop) + 'px';
   }
 
   // ============================================================ оборона: меню по клику на соперника
@@ -2184,13 +2184,15 @@ ${remoteSettings()}
   }
   function drawZoneOverlay(){
     if(!UI.zoneOverlay||!UI.match||!FC.Tactics)return;
-    const R=UI.R,g=R.ctx;
+    const R=UI.R,g=R.ctx,placed=[];
     for(const z of FC.Tactics.zones){
       if(UI.zoneOverlay===1&&!FC.Tactics.major.has(z[0]))continue;
       const p=FC.Tactics.zonePoint(UI.match.m,z,UI.match.userTeam),x=R.X(p.x),y=R.Y(p.y);
       g.save();g.fillStyle='rgba(12,40,28,.72)';g.font='600 12px Segoe UI, sans-serif';
-      const w=g.measureText(z[0]).width+10;g.fillRect(x-w/2,y-9,w,18);g.restore();
-      R.label(z[0],x,y,{size:12,color:'#fff',bold:true});
+      const w=g.measureText(z[0]).width+10,box={x:x-w/2,y:y-9,w,h:18};
+      if(placed.some(b=>box.x<b.x+b.w+4&&box.x+box.w+4>b.x&&box.y<b.y+b.h+3&&box.y+box.h+3>b.y)){g.restore();continue;}
+      placed.push(box);g.fillRect(box.x,box.y,w,18);
+      g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.fillText(z[0],x,y);g.restore();
     }
   }
   function remoteSettings(){

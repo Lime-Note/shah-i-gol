@@ -7,6 +7,8 @@ input[type=password],input[type=url] { font:inherit; border:1px solid var(--line
 .tactics-panel summary { cursor:pointer;font-weight:650;line-height:1.5; }
 .tactics-panel[open] summary { margin-bottom:10px; }
 .tactics-panel select { width:100%; }
+input,select,option { color:var(--text);color-scheme:light; }
+.popup { max-height:calc(100% - 16px);overflow-y:auto;overscroll-behavior:contain; }
 #app { height:100dvh; }
 #pitchwrap.zoomed { overflow:auto;touch-action:pan-x pan-y; }
 #pitchwrap.zoomed #pitch { min-width:720px; }
@@ -45,7 +47,7 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  .opt .elo { margin-left:0; }
  .form-row { flex-wrap:wrap; }
  .review-grid { grid-template-columns:1fr; }
- .popup { min-width:210px;max-width:min(290px,calc(100vw - 24px));max-height:70dvh;overflow:auto; }
+ .popup { min-width:210px;max-width:min(290px,calc(100vw - 24px));max-height:calc(100% - 16px);overflow:auto; }
  .popup button { min-height:44px; }
  #goalflash { font-size:48px; }
  #coachbox { max-width:calc(100% - 12px); }
