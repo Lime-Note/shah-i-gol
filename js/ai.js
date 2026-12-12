@@ -23,7 +23,7 @@
   AI.profile = (match, t) => (t === match.userTeam ? FC.TEAM_AI : match.lvl.opp);
 
   AI.aiTypes = function (match, t) {
-    const lv = t === match.userTeam ? FC.LEVELS.queen : match.lvl;
+    const lv = t === match.userTeam && !match.duel ? FC.LEVELS.queen : match.lvl;
     const a = lv.arsenal;
     return { pass: a.pass.slice(), shot: a.shot.slice(), dribble: a.dribble.slice() };
   };

@@ -1,0 +1,172 @@
+/* Шах и Гол — соединение двух браузеров напрямую (WebRTC).
+   Бесплатный сервер PeerJS нужен только для знакомства: через него проходят случайные номера комнат и
+   технические данные соединения (включая сетевые адреса). Имена, приказы и ходы идут между игроками
+   зашифрованным каналом. Хозяин создаёт комнату, гость подключается и сам восстанавливает связь. */
+(function (G) {
+  'use strict';
+  const FC = G.FC;
+  const N = FC.DuelNet = {
+    version: 1,
+    signal: 'wss://0.peerjs.com/peerjs',
+    // Только прямое соединение. Для сетей, где оно невозможно, сюда можно добавить свой TURN-сервер.
+    ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
+    pingMs: 3000, deadMs: 16000, tryMs: 20000
+  };
+  const PREFIX = 'shahigol-';
+  N.supported = () => typeof G.RTCPeerConnection !== 'undefined' && typeof G.WebSocket !== 'undefined';
+  N.random = function (len) {
+    const abc = 'abcdefghijkmnpqrstuvwxyz23456789', b = new Uint8Array(len);
+    G.crypto.getRandomValues(b);
+    return Array.from(b, (v) => abc[v % 32]).join('');
+  };
+  N.roomFrom = function (text) {
+    const s = String(text || '').trim(), m = /[#&]duel=([a-z0-9]{12,32})(?![a-z0-9])/.exec(s) || /^([a-z0-9]{12,32})$/.exec(s);
+    return m ? m[1] : null;
+  };
+
+  // ------------------------------------------------------------ знакомство через сервер
+  function openSignal(id, on) {
+    const token = N.random(16);
+    let ws = null, beat = 0, retry = 0, delay = 1000, closed = false, open = false;
+    const queue = [];
+    const connect = () => {
+      if (closed) return;
+      try { ws = new WebSocket(`${N.signal}?key=peerjs&id=${encodeURIComponent(id)}&token=${token}&version=1.5.4`); } catch (e) { again(); return; }
+      const me = ws;
+      me.onmessage = (ev) => {
+        if (me !== ws) return;
+        let d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+        if (d.type === 'OPEN') {
+          open = true; delay = 1000;
+          clearInterval(beat); beat = setInterval(() => raw({ type: 'HEARTBEAT' }), 5000);
+          queue.splice(0).forEach(raw);
+          on.open();
+        } else if (d.type === 'OFFER' || d.type === 'ANSWER' || d.type === 'CANDIDATE') { if (d.src && d.payload) on.signal(d.type, d.src, { cid: d.payload.connectionId, sdp: d.payload.sdp, candidate: d.payload.candidate }); }
+        else if (d.type === 'EXPIRE') on.absent(d.src);
+      };
+      me.onclose = () => { if (me === ws) { open = false; clearInterval(beat); on.down(); again(); } };
+    };
+    const again = () => { if (closed) return; clearTimeout(retry); retry = setTimeout(connect, delay); delay = Math.min(delay * 2, 10000); };
+    const raw = (o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+    connect();
+    return {
+      // Поля сообщений заданы протоколом PeerJS: на незнакомый формат сервер закрывает соединение.
+      send(type, dst, p) {
+        const payload = { type: 'data', connectionId: p.cid };
+        if (p.sdp) payload.sdp = p.sdp; else payload.candidate = p.candidate;
+        if (type === 'OFFER') Object.assign(payload, { label: 'duel', reliable: true, serialization: 'json', metadata: null });
+        const o = { type, dst, payload }; if (open) raw(o); else if (queue.length < 60) queue.push(o);
+      },
+      close() { closed = true; clearTimeout(retry); clearInterval(beat); const w = ws; ws = null; if (w) w.close(); }
+    };
+  }
+
+  // Соединение + канал. Кандидаты, пришедшие раньше описания, ждут в очереди.
+  function makeLink(cid, sendSignal, on) {
+    const pc = new RTCPeerConnection({ iceServers: N.ice });
+    const L = { cid, pc, ch: null, dead: false, seen: Date.now() };
+    const early = []; let ready = false, timer = 0;
+    pc.onicecandidate = (e) => { if (e.candidate && !L.dead) sendSignal('CANDIDATE', { cid, candidate: e.candidate.toJSON() }); };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') L.drop('failed'); };
+    L.candidate = (c) => { if (!ready) early.push(c); else pc.addIceCandidate(c).catch(() => {}); };
+    L.remote = async (sdp) => { await pc.setRemoteDescription(sdp); ready = true; early.splice(0).forEach((c) => pc.addIceCandidate(c).catch(() => {})); };
+    L.use = (ch) => {
+      L.ch = ch;
+      ch.onopen = () => {
+        L.seen = Date.now();
+        timer = setInterval(() => { if (Date.now() - L.seen > N.deadMs) L.drop('silent'); else L.send({ t: 'ping' }); }, N.pingMs);
+        on.open(L);
+      };
+      ch.onmessage = (e) => {
+        if (L.dead) return;
+        L.seen = Date.now();
+        let d; try { d = JSON.parse(e.data); } catch (err) { return; }
+        if (d && typeof d.t === 'string' && d.t !== 'ping') on.message(L, d);
+      };
+      ch.onclose = () => L.drop('closed');
+      if (ch.readyState === 'open') ch.onopen();
+    };
+    L.send = (o) => { if (L.dead || !L.ch || L.ch.readyState !== 'open') return false; try { L.ch.send(JSON.stringify(o)); return true; } catch (e) { return false; } };
+    L.drop = (why, quiet) => {
+      if (L.dead) return; L.dead = true; clearInterval(timer);
+      // дать последнему сообщению («вышел») уйти до закрытия
+      setTimeout(() => { try { pc.close(); } catch (e) { /* уже закрыто */ } }, quiet ? 400 : 0);
+      if (!quiet) on.drop(L, why);
+    };
+    return L;
+  }
+
+  // ------------------------------------------------------------ хозяин
+  // h: status(имя), hello(сообщение) → false, чтобы отказать; message(m); lost()
+  N.host = function (room, h) {
+    const links = new Map(); let cur = null, guest = null, closed = false;
+    const on = {
+      open() {},
+      message(L, d) {
+        if (closed) return;
+        if (L === cur) { h.message(d); return; }
+        if (d.t !== 'hello') return;
+        if (guest && d.token !== guest) { L.send({ t: 'busy' }); setTimeout(() => L.drop('busy', true), 300); return; }
+        if (d.v !== N.version) { L.send({ t: 'version' }); setTimeout(() => L.drop('version', true), 300); return; }
+        guest = String(d.token); const old = cur; cur = L; if (old) old.drop('replaced', true);
+        h.hello(d);
+      },
+      drop(L) { links.delete(L.cid); if (L === cur) { cur = null; if (!closed) h.lost(); } }
+    };
+    const sig = openSignal(PREFIX + room, {
+      open: () => h.status('ready'), down: () => h.status('signal'), absent() {},
+      async signal(type, src, p) {
+        if (closed || typeof p.cid !== 'string') return;
+        if (type === 'OFFER') {
+          if (links.has(p.cid) || links.size > 6) return;
+          const L = makeLink(p.cid, (t, x) => sig.send(t, src, x), on);
+          links.set(p.cid, L);
+          L.pc.ondatachannel = (e) => L.use(e.channel);
+          setTimeout(() => { if (L !== cur) L.drop('timeout', true), links.delete(p.cid); }, 30000);
+          try { await L.remote(p.sdp); await L.pc.setLocalDescription(await L.pc.createAnswer()); sig.send('ANSWER', src, { cid: p.cid, sdp: L.pc.localDescription.toJSON() }); } catch (e) { L.drop('sdp'); }
+        } else if (type === 'CANDIDATE') { const L = links.get(p.cid); if (L) L.candidate(p.candidate); }
+      }
+    });
+    return {
+      send: (o) => !!cur && cur.send(o), connected: () => !!cur,
+      close() { closed = true; links.forEach((L) => L.drop('bye', true)); links.clear(); cur = null; setTimeout(() => sig.close(), 100); }
+    };
+  };
+
+  // ------------------------------------------------------------ гость
+  // h: hello() → данные приветствия; status(имя); message(m); lost()
+  N.join = function (room, h) {
+    const key = 'shahigol.duel.' + room; let token = null;
+    try { token = sessionStorage.getItem(key); } catch (e) { /* хранилище недоступно */ }
+    if (!token) { token = N.random(20); try { sessionStorage.setItem(key, token); } catch (e) { /* хранилище недоступно */ } }
+    let cur = null, up = false, closed = false, timer = 0, fails = 0;
+    const host = PREFIX + room;
+    const later = (ms) => { clearTimeout(timer); if (!closed) timer = setTimeout(attempt, ms); };
+    const on = {
+      open(L) { if (L !== cur || closed) return; up = true; fails = 0; clearTimeout(timer); L.send(Object.assign({ t: 'hello', v: N.version, token }, h.hello())); h.status('open'); },
+      message(L, d) { if (L === cur && !closed) h.message(d); },
+      drop(L) { if (L !== cur || closed) return; const was = up; cur = null; up = false; if (was) h.lost(); else if (++fails >= 2) h.status('blocked'); later(was ? 500 : 2500); }
+    };
+    async function attempt() {
+      if (closed || up) return;
+      if (cur) { const old = cur; cur = null; old.drop('retry', true); if (++fails >= 2) h.status('blocked'); }
+      const L = cur = makeLink(N.random(12), (t, x) => sig.send(t, host, x), on);
+      L.use(L.pc.createDataChannel('duel'));
+      later(N.tryMs);
+      try { await L.pc.setLocalDescription(await L.pc.createOffer()); if (L === cur) sig.send('OFFER', host, { cid: L.cid, sdp: L.pc.localDescription.toJSON() }); } catch (e) { L.drop('sdp'); }
+    }
+    const sig = openSignal(PREFIX + 'g-' + N.random(16), {
+      open() { if (!up && !cur) attempt(); },
+      down() { if (!up) h.status('signal'); },
+      absent() { if (!up && !closed) { const old = cur; cur = null; fails = 0; if (old) old.drop('absent', true); h.status('absent'); later(4000); } },
+      signal(type, src, p) {
+        if (src !== host || !cur || p.cid !== cur.cid) return;
+        if (type === 'ANSWER') { h.status('found'); cur.remote(p.sdp).catch(() => { if (cur) cur.drop('sdp'); }); } else if (type === 'CANDIDATE') cur.candidate(p.candidate);
+      }
+    });
+    return {
+      send: (o) => up && !!cur && cur.send(o), connected: () => up,
+      close() { closed = true; clearTimeout(timer); if (cur) cur.drop('bye', true); cur = null; up = false; setTimeout(() => sig.close(), 100); }
+    };
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

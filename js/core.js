@@ -212,6 +212,9 @@
   // ИИ партнёров по команде: всегда отдаёт мяч тому, кто в лучшей позиции (без памяти о прошлом).
   FC.TEAM_AI = { temp: 0, noise: 0.5, cand: 3, skill: { pass: 1.0, intercept: 1.0, tackle: 1.0, gk: 1.0, shot: 1.0 } };
 
+  // Матч двух людей: у обеих команд одинаковая техника и полный арсенал.
+  FC.DUEL_LEVEL = { id: 'duel', name: 'Друг', icon: '🤝', tag: 'Матч с другом', elo: 1200, opp: FC.TEAM_AI, arsenal: FC.LEVELS.oracle.arsenal };
+
   FC.LENGTHS = {
     short: { id: 'short', name: 'Короткий', turns: 30 },
     normal: { id: 'normal', name: 'Обычный', turns: 50 },

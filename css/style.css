@@ -224,3 +224,11 @@ input[type=text], select { font: inherit; padding: 7px 10px; border: 1px solid v
 
 .combo-panel { border: 1px solid #61cab0; border-radius: 9px; padding: 10px; margin-bottom: 12px; background: rgba(57,150,125,.09); }
 .combo-panel .note { margin: 7px 0; }
+/* матч с другом */
+.duelbar { position: absolute; left: 10px; top: 8px; z-index: 6; max-width: 55%; padding: 5px 12px; border-radius: 999px; background: rgba(20,32,26,.82); color: #fff; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.duelbar.ok { background: #1f7a33; }
+.duelbar.wait { background: #2848a8; }
+.duelbar.bad { background: #a32019; }
+.duel-row input { flex: 1; min-width: 0; }
+.duel-status { font-weight: 600; padding: 10px 12px; border-radius: 10px; background: #eef3ff; border: 1px solid #c9d6f5; }
+#scoreboard .team small { display: inline-block; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

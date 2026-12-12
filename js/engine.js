@@ -8,7 +8,7 @@
   Engine.createMatch = function (cfg) {
     const m = FC.MODES[cfg.mode];
     // в карьере ваш арсенал — открытые приёмы, а сила соперника — по лиге
-    const lvl = cfg.arsenal ? Object.assign({}, FC.LEVELS[cfg.level], { arsenal: cfg.arsenal }) : FC.LEVELS[cfg.level];
+    const lvl = cfg.duel ? FC.DUEL_LEVEL : cfg.arsenal ? Object.assign({}, FC.LEVELS[cfg.level], { arsenal: cfg.arsenal }) : FC.LEVELS[cfg.level];
     const forms = FC.FORMATIONS[cfg.mode];
     const seed = cfg.seed != null ? cfg.seed : (Date.now() & 0x7fffffff);
     const oppKeys = Object.keys(forms);
@@ -19,7 +19,7 @@
     oppForm.forEach((s) => players.push(mk(1, s)));
     const control = cfg.control === 'team' ? 'team' : 'single';
     const match = {
-      cfg, m, rules: cfg.rules, lvl, userTeam: 0, userIdx: control === 'team' ? -1 : cfg.userSlot, players,
+      cfg, m, rules: cfg.rules, lvl, userTeam: cfg.duel && cfg.side === 1 ? 1 : 0, duel: !!cfg.duel, userIdx: control === 'team' ? -1 : cfg.userSlot, players,
       control, idle: cfg.idle === 'auto' ? 'auto' : 'stay',
       ball: { owner: -1, x: m.L / 2, y: m.W / 2 }, score: [0, 0], turn: 0,
       maxTurns: cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
@@ -29,9 +29,9 @@
       stats: { poss: [0, 0], shots: [0, 0], onTarget: [0, 0], passes: [0, 0], passesOk: [0, 0], tackles: [0, 0] }
     };
     // ctrl[i] = 1 — игроком управляет пользователь (в «Тренере» — вся команда)
-    match.ctrl = players.map((p, i) => (control === 'team' ? (p.team === 0 ? 1 : 0) : (i === match.userIdx ? 1 : 0)));
+    match.ctrl = players.map((p, i) => (control === 'team' ? (p.team === match.userTeam ? 1 : 0) : (i === match.userIdx ? 1 : 0)));
     if (control !== 'team') players[match.userIdx].user = true;
-    Engine.kickoff(match, 0);
+    Engine.kickoff(match, cfg.duel && cfg.first === 1 ? 1 : 0);
     if(FC.Tactics)FC.Tactics.initialize(match);
     return match;
   };
@@ -128,7 +128,7 @@
         if (!ua.ball) ua.ball = { kind: 'hold', dtype: 'carry', tx: px[i], ty: py[i] };
         if (PASS_ONLY[restart] && ua.ball.kind !== 'pass') {
           // со стандарта можно только пасовать — если приказа нет, пас выбирает ИИ (без оценки)
-          const opts = FC.AI.evalBallActions(W, px, py, i, restart, FC.AI.genBallActions(W, px, py, i, restart, FC.AI.aiTypes(match, 0), {}));
+          const opts = FC.AI.evalBallActions(W, px, py, i, restart, FC.AI.genBallActions(W, px, py, i, restart, FC.AI.aiTypes(match, W.team[i]), {}));
           orders[i] = { tx: px[i], ty: py[i], ball: FC.AI.choose(opts, 0, null), auto: true };
           continue;
         }
@@ -452,7 +452,7 @@
     }
     const acc = accN ? accSum / accN : 0;
     const [a, b] = match.score;
-    const result = a > b ? 1 : a === b ? 0.5 : 0;
+    const result = a === b ? 0.5 : (a > b) === (match.userTeam === 0) ? 1 : 0;
     return { counts, acc, result, score: [a, b], gameRating: Engine.ratingFromAcc(acc), stats: match.stats };
   };
   Engine.ratingFromAcc = function (acc) {

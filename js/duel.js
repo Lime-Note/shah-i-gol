@@ -1,0 +1,194 @@
+/* Шах и Гол — матч двух людей: розыгрыш хода по приказам обеих сторон, оценка, проверка присланных данных.
+   Ход считает только хозяин матча, гость получает готовый результат: разные браузеры могут
+   по-разному округлять числа, и два независимых расчёта со временем разошлись бы. */
+(function (G) {
+  'use strict';
+  const FC = G.FC, M = FC.M;
+  const D = FC.Duel = {};
+  const copy = (x) => JSON.parse(JSON.stringify(x));
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const num = (v, def) => (typeof v === 'number' && Number.isFinite(v) ? v : def === undefined ? 0 : def);
+  const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+  const bad = (text) => { throw new Error(text); };
+
+  // ------------------------------------------------------------ проверка данных от второго игрока
+  D.cleanName = (s) => (String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f​-‏‪-‮]/g, '').trim().slice(0, 24) || 'Друг');
+
+  D.cleanCfg = function (c) {
+    if (!c || !has(FC.MODES, c.mode) || !has(FC.RULES, c.rules) || !has(FC.LENGTHS, c.length)) bad('Неизвестные настройки матча');
+    const forms = FC.FORMATIONS[c.mode], first = Object.keys(forms)[0];
+    return {
+      mode: c.mode, rules: c.rules, length: c.length, idle: c.idle === 'stay' ? 'stay' : 'auto',
+      formation: has(forms, c.formation) ? c.formation : first, oppFormation: has(forms, c.oppFormation) ? c.oppFormation : first,
+      first: c.first === 1 ? 1 : 0
+    };
+  };
+  D.cleanTactics = (t) => ({
+    tempo: t && has(FC.Tactics.tempo, t.tempo) ? t.tempo : 'balanced',
+    defense: t && ['compact', 'press'].includes(t.defense) ? t.defense : 'balanced'
+  });
+
+  function cleanBall(match, i, b) {
+    if (!b) return null;
+    const ars = match.lvl.arsenal, m = match.m, p = match.players[i];
+    const mate = (j) => Number.isInteger(j) && j !== i && match.players[j] && match.players[j].team === p.team;
+    if (b.kind === 'pass') {
+      if (!mate(b.to) || !ars.pass.includes(b.type)) return null;
+      const o = { kind: 'pass', type: b.type, to: b.to };
+      if (isNum(b.qx) && isNum(b.qy)) { o.qx = b.qx; o.qy = b.qy; }
+      return o;
+    }
+    if (b.kind === 'shot') {
+      if (!ars.shot.includes(b.type)) return null;
+      const inner = m.goalW / 2;
+      return { kind: 'shot', type: b.type, aimY: M.clamp(num(b.aimY, m.W / 2), m.W / 2 - inner, m.W / 2 + inner) };
+    }
+    if (b.kind === 'dribble' || b.kind === 'hold') {
+      return { kind: b.kind, dtype: ars.dribble.includes(b.dtype) ? b.dtype : 'carry', tx: num(b.tx, p.x), ty: num(b.ty, p.y) };
+    }
+    return null;
+  }
+  function cleanAct(match, i, a) {
+    const p = match.players[i], o = { tx: num(a.tx, p.x), ty: num(a.ty, p.y) };
+    const b = cleanBall(match, i, a.ball); if (b) o.ball = b;
+    if (a.slide === true) o.slide = true;
+    if (a.auto === true) o.auto = true;
+    if (a.autoMove === true) o.autoMove = true;
+    const r = a.recv;
+    if (r && match.lvl.arsenal.recv.includes(r.type)) {
+      const mate = Number.isInteger(r.to) && r.to !== i && match.players[r.to] && match.players[r.to].team === p.team;
+      if (mate) o.recv = { type: r.type, to: r.to };
+      else if (isNum(r.dx) && isNum(r.dy)) o.recv = { type: r.type, dx: r.dx, dy: r.dy };
+    }
+    return o;
+  }
+  // Приказы одной стороны: чужими игроками командовать нельзя.
+  D.cleanInput = function (match, side, input) {
+    const out = {};
+    if (!input || typeof input !== 'object') return out;
+    match.players.forEach((p, i) => {
+      if (p.team === side && has(input, i) && input[i] && typeof input[i] === 'object') out[i] = cleanAct(match, i, input[i]);
+    });
+    return out;
+  };
+
+  function cleanState(match, s) {
+    const n = match.players.length, m = match.m;
+    if (!s || !Array.isArray(s.players) || s.players.length !== n || !s.ball) bad('Неверная позиция');
+    const pair = (a) => [num(a && a[0]), num(a && a[1])];
+    const idx = (i) => (Number.isInteger(i) && i >= -1 && i < n ? i : -1);
+    const stats = {};
+    for (const k of Object.keys(match.stats)) stats[k] = pair(s.stats && s.stats[k]);
+    return {
+      players: s.players.map((p) => ({ x: M.clamp(num(p.x), 0, m.L), y: M.clamp(num(p.y), 0, m.W), down: p.down ? 1 : 0, stamina: M.clamp(num(p.stamina, 100), 0, 100) })),
+      ball: { owner: idx(s.ball.owner), x: num(s.ball.x), y: num(s.ball.y) },
+      score: pair(s.score), turn: Math.max(0, Math.floor(num(s.turn))), over: s.over === true,
+      restart: s.restart && ['throw', 'goalkick', 'gk', 'corner', 'kick', 'free'].includes(s.restart.type) ? { type: s.restart.type, team: s.restart.team === 1 ? 1 : 0 } : null,
+      pendingReturn: s.pendingReturn && idx(s.pendingReturn.from) >= 0 && idx(s.pendingReturn.to) >= 0 ? { from: s.pendingReturn.from, to: s.pendingReturn.to } : null,
+      stats
+    };
+  }
+  D.cleanState = cleanState;
+  D.cleanPacket = function (match, pk) {
+    const n = match.players.length;
+    if (!pk || !Array.isArray(pk.acts) || pk.acts.length !== n || !pk.orders || !pk.anim) bad('Неверный результат хода');
+    const list = (a) => { if (!Array.isArray(a) || a.length !== n) bad('Неверный результат хода'); return a.map((v) => num(v)); };
+    const orders = {};
+    for (let i = 0; i < n; i++) if (has(pk.orders, i) && pk.orders[i]) orders[i] = cleanAct(match, i, pk.orders[i]);
+    const a = pk.act;
+    return {
+      orders, graded: (Array.isArray(pk.graded) ? pk.graded : []).filter((i) => Number.isInteger(i) && orders[i]),
+      acts: pk.acts.map((x, i) => { const p = match.players[i]; return [num(x && x[0], p.x), num(x && x[1], p.y)]; }),
+      tactics: [D.cleanTactics(pk.tactics && pk.tactics[0]), D.cleanTactics(pk.tactics && pk.tactics[1])],
+      events: (Array.isArray(pk.events) ? pk.events : []).slice(0, 12).map((e) => ({ type: String(e.type), text: String(e.text).slice(0, 200) })),
+      anim: {
+        from: { x: list(pk.anim.from.x), y: list(pk.anim.from.y) }, to: { x: list(pk.anim.to.x), y: list(pk.anim.to.y) },
+        ball: (Array.isArray(pk.anim.ball) ? pk.anim.ball : []).slice(0, 12).map((k) => {
+          const o = { t: num(k.t), x: num(k.x), y: num(k.y), loft: !!k.loft, high: !!k.high };
+          if (Number.isInteger(k.att) && k.att >= 0 && k.att < n) o.att = k.att;
+          return o;
+        }),
+        owner: Number.isInteger(pk.anim.owner) && pk.anim.owner < n ? pk.anim.owner : -1
+      },
+      goalFor: pk.goalFor === 0 || pk.goalFor === 1 ? pk.goalFor : -1,
+      act: a && ((a.kind === 'pass' && has(FC.PASS_TYPES, a.type)) || (a.kind === 'shot' && has(FC.SHOT_TYPES, a.type))) ? { kind: a.kind, type: a.type } : null,
+      via: !!pk.via, state: cleanState(match, pk.state)
+    };
+  };
+
+  // ------------------------------------------------------------ розыгрыш
+  D.snapshot = (match) => copy({
+    players: match.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stamina: p.stamina == null ? 100 : p.stamina })),
+    ball: match.ball, score: match.score, turn: match.turn, over: match.over,
+    restart: match.restart, pendingReturn: match.pendingReturn, stats: match.stats
+  });
+  D.apply = function (match, s) {
+    s.players.forEach((p, i) => Object.assign(match.players[i], p));
+    match.ball = Object.assign({}, s.ball); match.score = s.score.slice(); match.turn = s.turn; match.over = s.over;
+    match.restart = s.restart ? Object.assign({}, s.restart) : null;
+    match.pendingReturn = s.pendingReturn ? Object.assign({}, s.pendingReturn) : null;
+    match.stats = copy(s.stats);
+  };
+  // Копия матча, где людьми управляются обе команды. Исходный матч розыгрыш не меняет.
+  function viewFor(match, side, tactics) {
+    const s = D.snapshot(match);
+    return Object.assign({}, match, s, {
+      players: match.players.map((p) => Object.assign({}, p)), history: [], userTeam: side, userIdx: -1,
+      ctrl: match.players.map(() => 1), tactics: tactics[side], oppTactics: tactics[1 - side]
+    });
+  }
+  // inputs и tactics — [белые, чёрные]. Возвращает результат для каждой стороны: отличаются только тексты событий.
+  D.resolve = function (match, inputs, tactics) {
+    const tc = [D.cleanTactics(tactics[0]), D.cleanTactics(tactics[1])];
+    const white = viewFor(match, 0, tc), black = viewFor(match, 1, tc);
+    const input = Object.assign({}, D.cleanInput(match, 0, inputs[0]), D.cleanInput(match, 1, inputs[1]));
+    const prep = FC.Engine.prepare(white), W = prep.W, plan = prep.plan;
+    const { orders, graded } = FC.Engine.teamOrders(white, W, plan, input);
+    const resB = FC.Engine.resolve(black, W, plan, copy(orders));
+    const res = FC.Engine.resolve(white, W, plan, orders);
+    white.turn++;
+    if (white.turn >= white.maxTurns) white.over = true;
+    const arr = (v) => Array.from(v);
+    const common = copy({
+      orders, graded, acts: plan.acts.map((a) => [a.tx, a.ty]), tactics: tc, goalFor: res.goalFor,
+      anim: { from: { x: arr(res.anim.from.x), y: arr(res.anim.from.y) }, to: { x: arr(res.anim.to.x), y: arr(res.anim.to.y) }, ball: res.anim.ball, owner: res.anim.owner },
+      act: res.act && (res.act.kind === 'pass' || res.act.kind === 'shot') ? { kind: res.act.kind, type: res.act.type } : null,
+      via: !!(res.o && res.o.via), state: D.snapshot(white)
+    });
+    return [Object.assign({ events: res.events }, common), Object.assign({ events: resB.events }, common)];
+  };
+
+  // ------------------------------------------------------------ оценка своих приказов (каждый считает у себя)
+  // match — позиция до хода; ответ соперника уже известен, поэтому сравниваем с лучшим ходом против него.
+  D.evaluate = async function (match, pk, onProgress) {
+    const side = match.userTeam, c = match.ball.owner;
+    match.tactics = pk.tactics[side]; match.oppTactics = pk.tactics[1 - side];
+    const W = FC.Model.makeWorld(match);
+    const px = Float64Array.from(match.players.map((p) => p.x)), py = Float64Array.from(match.players.map((p) => p.y));
+    const acts = match.players.map((p, i) => {
+      const o = pk.orders[i];
+      return { tx: o ? o.tx : pk.acts[i][0], ty: o ? o.ty : pk.acts[i][1], ball: i === c && o ? o.ball || null : null };
+    });
+    let oppDist = null;
+    if (c >= 0) {
+      const b = acts[c].ball = acts[c].ball || { kind: 'hold', dtype: 'carry', tx: acts[c].tx, ty: acts[c].ty };
+      if (W.team[c] !== side) {
+        const r = b.kind === 'pass' && pk.orders[b.to] ? pk.orders[b.to].recv : null;
+        oppDist = [{ act: r ? Object.assign({}, b, { recv: r }) : b, p: 1 }];
+      }
+    }
+    const own = {};
+    for (const k of Object.keys(pk.orders)) {
+      if (W.team[k] === side) own[k] = pk.orders[k]; else if (pk.orders[k].slide && +k !== c) W.slide[k] = 1;
+    }
+    const plan = { acts, oppDist, px, py, forced: -1, called: null };
+    const st = FC.Engine.teamEvalState(match, W, plan, own, pk.graded.filter((i) => W.team[i] === side));
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+    while (st.items.length < st.queue.length) {
+      if (onProgress) onProgress(st.items.length, st.queue.length);
+      await tick();
+      FC.Engine.teamEvalStep(st);
+    }
+    return { orders: own, eval: FC.Engine.teamEvalFinish(st) };
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

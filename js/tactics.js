@@ -12,6 +12,7 @@
   T.major=new Set(['угол','bench','inside','ближа','edge','z/центр','далька','cb']);
   T.zonePoint=(m,z,team=0)=>({x:(team===0?1-z[1]:z[1])*m.L,y:(team===0?1-z[2]:z[2])*m.W});
   T.activeStyle=function(match,t){
+    if(match.duel&&t!==match.userTeam)return match.oppTactics?.defense||'balanced';
     let style=t===match.userTeam?(match.tactics?.defense||'balanced'):(match.cfg.oppStyle||'adaptive');
     if(style==='adaptive'){
       const fatigue=match.players.filter(p=>p.team===t&&!p.gk).reduce((s,p)=>s+(p.stamina??100),0)/(match.m.n-1);
@@ -22,6 +23,7 @@
   };
   T.teamTempo=function(match,t){
     if(t===match.userTeam)return match.tactics?.tempo||'balanced';
+    if(match.duel)return match.oppTactics?.tempo||'balanced';
     const style=T.activeStyle(match,t);
     const tired=match.players.filter(p=>p.team===t).some(p=>(p.stamina??100)<35);
     return tired?'patient':style==='press'?'burst':'balanced';
