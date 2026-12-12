@@ -109,8 +109,27 @@ const ROUTES = {
   'POST /api/register': register, 'POST /api/login': enter, 'POST /api/logout': leave, 'POST /api/match': match,
   'GET /api/me': async (db, req) => ({ user: view(await auth(db, req)) }), 'GET /api/top': top
 };
+// Посредник для матчей, когда сети игроков не пускают прямое соединение: два сокета с общим
+// случайным номером, всё пришедшее от одного уходит другому. Ничего не хранится.
+export class Relay {
+  constructor(ctx) { this.ctx = ctx; }
+  async fetch(req) {
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response(null, { status: 426 });
+    const old = this.ctx.getWebSockets(); if (old.length > 1) return new Response(null, { status: 409 });
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server);
+    if (old.length) [...old, server].forEach((w) => w.send('{"t":"relay"}'));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  others(ws, fn) { this.ctx.getWebSockets().forEach((w) => { if (w !== ws) try { fn(w); } catch (e) { /* уже закрыт */ } }); }
+  webSocketMessage(ws, msg) { if (typeof msg !== 'string' || msg.length > 300000) ws.close(1009); else this.others(ws, (w) => w.send(msg)); }
+  webSocketClose(ws) { this.others(ws, (w) => w.close(1000)); }
+  webSocketError(ws) { this.others(ws, (w) => w.close(1000)); }
+}
 export default {
   async fetch(req, env) {
+    const relay = /^\/relay\/([a-z0-9]{12})$/.exec(new URL(req.url).pathname);
+    if (relay && env.RELAY) return env.RELAY.get(env.RELAY.idFromName(relay[1])).fetch(req);
     const send = (code, data) => new Response(data === null ? null : JSON.stringify(data), { status: code, headers: HEADERS });
     if (req.method === 'OPTIONS') return send(204, null);
     const fn = ROUTES[req.method + ' ' + new URL(req.url).pathname];

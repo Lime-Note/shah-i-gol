@@ -1,15 +1,16 @@
 /* Шах и Гол — соединение двух браузеров напрямую (WebRTC).
    Бесплатный сервер PeerJS нужен только для знакомства: через него проходят случайные номера комнат и
    технические данные соединения (включая сетевые адреса). Имена, приказы и ходы идут между игроками
-   зашифрованным каналом. Хозяин создаёт комнату, гость подключается и сам восстанавливает связь. */
+   зашифрованным каналом, а если сети не пускают прямое соединение — через наш сервер (server/accounts). Хозяин создаёт комнату, гость подключается и сам восстанавливает связь. */
 (function (G) {
   'use strict';
   const FC = G.FC;
   const N = FC.DuelNet = {
     version: 4,
     signal: 'wss://0.peerjs.com/peerjs',
-    // Только прямое соединение. Для сетей, где оно невозможно, сюда можно добавить свой TURN-сервер.
     ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
+    // Запасной путь: если прямой не открылся за relayMs, те же сообщения идут через сервер.
+    relay: 'wss://shahigol.shah-i-gol.workers.dev/relay/', relayMs: 2500,
     pingMs: 3000, deadMs: 16000, tryMs: 20000
   };
   const PREFIX = 'shahigol-';
@@ -66,32 +67,41 @@
   function makeLink(cid, sendSignal, on) {
     const pc = new RTCPeerConnection({ iceServers: N.ice });
     const L = { cid, pc, ch: null, dead: false, seen: Date.now() };
-    const early = []; let ready = false, timer = 0;
+    const early = []; let ready = false, timer = 0, ws = null;
+    const wait = setTimeout(() => relay(), N.relayMs);
     pc.onicecandidate = (e) => { if (e.candidate && !L.dead) sendSignal('CANDIDATE', { cid, candidate: e.candidate.toJSON() }); };
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') L.drop('failed'); };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && !L.dead) { if (L.ch && L.ch !== ws) L.drop('failed'); else relay(); } };
     L.candidate = (c) => { if (!ready) early.push(c); else pc.addIceCandidate(c).catch(() => {}); };
     L.remote = async (sdp) => { await pc.setRemoteDescription(sdp); ready = true; early.splice(0).forEach((c) => pc.addIceCandidate(c).catch(() => {})); };
-    L.use = (ch) => {
-      L.ch = ch;
-      ch.onopen = () => {
-        L.seen = Date.now();
+    // Слушаем оба пути, а отправляем в тот, что открылся первым: сторонам не нужно договариваться.
+    const opened = (ch) => {
+        if (L.dead || L.ch) return;
+        L.ch = ch; L.seen = Date.now(); clearTimeout(wait);
         timer = setInterval(() => { if (Date.now() - L.seen > N.deadMs) L.drop('silent'); else L.send({ t: 'ping' }); }, N.pingMs);
         on.open(L);
-      };
+    };
+    function relay() {
+      if (ws || L.dead || L.ch || !N.relay || !/^[a-z0-9]{12}$/.test(cid)) return;
+      try { ws = new WebSocket(N.relay + cid); } catch (e) { return; }
+      L.use(ws);
+    }
+    L.use = (ch) => {
+      ch.onopen = () => { if (ch !== ws) opened(ch); }; // сервер открыт сразу, но второй игрок ещё не там
       ch.onmessage = (e) => {
         if (L.dead) return;
         L.seen = Date.now();
         let d; try { d = JSON.parse(e.data); } catch (err) { return; }
+        if (d && d.t === 'relay') { if (ch === ws) opened(ch); return; }
         if (d && typeof d.t === 'string' && d.t !== 'ping') on.message(L, d);
       };
-      ch.onclose = () => L.drop('closed');
+      ch.onclose = () => { if (L.ch === ch) L.drop('closed'); };
       if (ch.readyState === 'open') ch.onopen();
     };
-    L.send = (o) => { if (L.dead || !L.ch || L.ch.readyState !== 'open') return false; try { L.ch.send(JSON.stringify(o)); return true; } catch (e) { return false; } };
+    L.send = (o) => { if (L.dead || !L.ch || (L.ch.readyState !== 'open' && L.ch.readyState !== 1)) return false; try { L.ch.send(JSON.stringify(o)); return true; } catch (e) { return false; } };
     L.drop = (why, quiet) => {
-      if (L.dead) return; L.dead = true; clearInterval(timer);
+      if (L.dead) return; L.dead = true; clearInterval(timer); clearTimeout(wait);
       // дать последнему сообщению («вышел») уйти до закрытия
-      setTimeout(() => { try { pc.close(); } catch (e) { /* уже закрыто */ } }, quiet ? 400 : 0);
+      setTimeout(() => { try { pc.close(); if (ws) ws.close(); } catch (e) { /* уже закрыто */ } }, quiet ? 400 : 0);
       if (!quiet) on.drop(L, why);
     };
     return L;

@@ -4,5 +4,7 @@
   "compatibility_date": "2026-06-01",
   "workers_dev": true,
   "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "RELAY", "class_name": "Relay" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Relay"] }],
   "d1_databases": [{ "binding": "DB", "database_name": "shahigol", "database_id": "0be1f8e8-e032-46d7-987e-54a8b0bc6d93" }]
 }
