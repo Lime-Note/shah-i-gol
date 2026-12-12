@@ -1444,7 +1444,7 @@
     $('score').textContent = m.score[0] + ' : ' + m.score[1];
     paintSides(m.puzzle ? null : matchSides(), m.userTeam);
     $('clock').textContent = FC.Engine.minute(m) + "'";
-    $('turninfo').textContent = 'Ход ' + Math.min(m.turn + 1, m.maxTurns) + '/' + m.maxTurns;
+    $('turninfo').textContent = m.maxTurns >= FC.Engine.ENDLESS ? 'Ход ' + (m.turn + 1) : 'Ход ' + Math.min(m.turn + 1, m.maxTurns) + '/' + m.maxTurns;
     renderSit(); renderActions(); renderHistory(); renderHint();
     updateEvalBar();
   }
@@ -2669,7 +2669,7 @@ ${remoteSettings()}
   const duelName = () => FC.Duel.cleanName(FC.Profile.settings().duelName || FC.Profile.cur().name);
   const optCards = (g, list, cur) => '<div class="opts">' + list.map(([k, t, s]) => `<button class="opt${cur === k ? ' sel' : ''}" data-dg="${g}" data-dk="${esc(k)}"><span class="t">${esc(t)}</span>${s ? `<span class="s">${esc(s)}</span>` : ''}</button>`).join('') + '</div>';
   const formCards = (mode, cur) => optCards('formation', Object.entries(FC.FORMATIONS[mode]).map(([k, f]) => [k, k, f.map((s) => FC.ROLES[s.r].short).join(' · ')]), cur);
-  const duelDesc = (c) => `${FC.MODES[c.mode].title} · ${FC.RULES[c.rules].title} · ${FC.LENGTHS[c.length].turns} ходов · ${c.clock === 'none' ? 'без часов' : 'часы: ' + FC.CLOCKS[c.clock].desc} · без приказа ${c.idle === 'stay' ? 'стоят на месте' : 'держат позицию сами'} · ${c.rated === false ? 'товарищеский' : 'на Эло'}`;
+  const duelDesc = (c) => `${FC.MODES[c.mode].title} · ${FC.RULES[c.rules].title} · ${c.clock === 'none' ? FC.LENGTHS[c.length].turns + ' ходов · без часов' : 'без лимита ходов · часы: ' + FC.CLOCKS[c.clock].desc} · без приказа ${c.idle === 'stay' ? 'стоят на месте' : 'держат позицию сами'} · ${c.rated === false ? 'товарищеский' : 'на Эло'}`;
 
   function renderDuel() {
     const d = UI.duel, el = $('duelBody'); if (!el) return;
@@ -2685,8 +2685,8 @@ ${remoteSettings()}
       <div class="setup-sec"><h3>Ваше имя</h3><div class="form-row duel-row"><input type="text" id="duelNameIn" maxlength="24" value="${esc(duelName())}" aria-label="Ваше имя"></div></div>
       <div class="setup-sec"><h3>Формат</h3>${optCards('mode', ['5v5', '11v11', '4v4'].map((k) => [k, FC.MODES[k].title, FC.MODES[k].sub]), c.mode)}</div>
       <div class="setup-sec"><h3>Правила</h3>${optCards('rules', Object.values(FC.RULES).map((r) => [r.id, r.title, r.desc]), c.rules)}</div>
-      <div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>
-      <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">Как в шахматах: часы идут, пока вы думаете, и стоят, когда приказы отданы. У кого вышло время, тот проиграл при любом счёте.</p></div>
+      ${(c.clock || 'none') === 'none' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>` : ''}
+      <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">С часами лимита ходов нет: играете, пока у кого-то не выйдет время. Как в шахматах: часы идут, пока вы думаете, и стоят, когда приказы отданы. У кого вышло время, тот проиграл при любом счёте.</p></div>
       <div class="setup-sec"><h3>Рейтинг</h3>${optCards('rated', [['yes', 'На Эло', 'Победа прибавляет, поражение отнимает. Выход посреди матча — поражение.'], ['no', 'Товарищеский', 'Рейтинг не меняется.']], c.rated === false ? 'no' : 'yes')}${FC.Account.on() && !FC.Account.me() ? '<p class="note">Вы играете без аккаунта: Эло хранится только в этом браузере. <button data-go="account">Войти</button></p>' : ''}</div>
       <div class="setup-sec"><h3>Игроки без приказа</h3>${optCards('idle', [['auto', 'Держат позицию сами', 'Без приказа игрок играет как ИИ и не оценивается.'], ['stay', 'Стоят на месте', 'Двигается только тот, кому дан приказ.']], c.idle)}</div>
       <div class="setup-sec"><h3>Ваша схема (вы за белых)</h3>${formCards(c.mode, c.formation)}</div>

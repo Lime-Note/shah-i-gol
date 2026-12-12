@@ -6,7 +6,7 @@
   'use strict';
   const FC = G.FC;
   const N = FC.DuelNet = {
-    version: 4,
+    version: 5,
     signal: 'wss://0.peerjs.com/peerjs',
     ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
     // Запасной путь: если прямой не открылся за relayMs, те же сообщения идут через сервер.

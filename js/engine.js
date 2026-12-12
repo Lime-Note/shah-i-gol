@@ -22,7 +22,7 @@
       cfg, m, rules: cfg.rules, lvl, userTeam: cfg.duel && cfg.side === 1 ? 1 : 0, duel: !!cfg.duel, userIdx: control === 'team' ? -1 : cfg.userSlot, players,
       control, idle: cfg.idle === 'auto' ? 'auto' : 'stay',
       ball: { owner: -1, x: m.L / 2, y: m.W / 2 }, score: [0, 0], turn: 0,
-      maxTurns: cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
+      maxTurns: cfg.duel && cfg.clock && cfg.clock !== 'none' ? Engine.ENDLESS : cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
       restart: null, pendingReturn: null, history: [], over: false,
       rng: FC.rng(seed), seed,
       skill: [{ pass: 1, intercept: 1, tackle: 1, gk: 1, shot: 1 }, lvl.opp.skill],
@@ -250,7 +250,9 @@
     return Engine.finishTeamTurn(match, prep, orders, Engine.evaluateTeam(match, W, plan, orders, graded));
   };
 
-  Engine.minute = (match) => Math.min(match.m.minutes, Math.round((match.turn / match.maxTurns) * match.m.minutes));
+  // Матч на время идёт без счёта ходов: вместо игровой минуты показываем номер хода.
+  Engine.ENDLESS = 99999;
+  Engine.minute = (match) => match.maxTurns >= Engine.ENDLESS ? match.turn : Math.min(match.m.minutes, Math.round((match.turn / match.maxTurns) * match.m.minutes));
 
   // Куда в итоге бегут игроки пользователя (с повторным ограничением радиуса).
   Engine.clampOrder = function (W, i, px, py, ua, hasB) {
