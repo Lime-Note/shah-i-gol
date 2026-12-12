@@ -464,8 +464,9 @@
     }
     const acc = accN ? accSum / accN : 0;
     const [a, b] = match.score;
-    // просроченное время важнее счёта, как в шахматах
-    const result = match.flag >= 0 ? (match.flag === match.userTeam ? 0 : 1) : a === b ? 0.5 : (a > b) === (match.userTeam === 0) ? 1 : 0;
+    // просроченное время и сдача важнее счёта, как в шахматах
+    const lost = match.resign >= 0 ? match.resign : match.flag;
+    const result = lost >= 0 ? (lost === match.userTeam ? 0 : 1) : a === b ? 0.5 : (a > b) === (match.userTeam === 0) ? 1 : 0;
     return { counts, acc, graded: accN, result, score: [a, b], gameRating: Engine.ratingFromAcc(acc), stats: match.stats };
   };
   Engine.ratingFromAcc = function (acc) {

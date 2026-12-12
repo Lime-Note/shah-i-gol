@@ -6,7 +6,7 @@
   'use strict';
   const FC = G.FC;
   const N = FC.DuelNet = {
-    version: 2,
+    version: 3,
     signal: 'wss://0.peerjs.com/peerjs',
     // Только прямое соединение. Для сетей, где оно невозможно, сюда можно добавить свой TURN-сервер.
     ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
@@ -43,6 +43,7 @@
           on.open();
         } else if (d.type === 'OFFER' || d.type === 'ANSWER' || d.type === 'CANDIDATE') { if (d.src && d.payload) on.signal(d.type, d.src, { cid: d.payload.connectionId, sdp: d.payload.sdp, candidate: d.payload.candidate }); }
         else if (d.type === 'EXPIRE') on.absent(d.src);
+        else if (d.type === 'ID-TAKEN' && on.taken) on.taken();
       };
       me.onclose = () => { if (me === ws) { open = false; clearInterval(beat); on.down(); again(); } };
     };
@@ -130,6 +131,56 @@
     return {
       send: (o) => !!cur && cur.send(o), connected: () => !!cur, quiet: () => (cur ? Date.now() - cur.seen : Infinity),
       close() { closed = true; links.forEach((L) => L.drop('bye', true)); links.clear(); cur = null; setTimeout(() => sig.close(), 100); }
+    };
+  };
+
+  // ------------------------------------------------------------ почтовый ящик игрока: «кто в игре» и приглашения
+  // h: status('on' | 'connect' | 'taken'), message(от кого, d, reply, link).
+  // Отправителя называет сервер знакомств: занять чужой код, пока его хозяин в игре, нельзя.
+  N.hub = function (uid, h) {
+    const BOX = PREFIX + 'u-', out = new Map(), inn = new Map(); let closed = false;
+    const peer = (src) => (String(src).startsWith(BOX) ? String(src).slice(BOX.length) : null);
+    const finish = (a, why) => { if (a.over) return; a.over = true; clearTimeout(a.timer); out.delete(a.L.cid); a.L.drop(why || 'done', true); };
+    const fail = (a, why) => { if (a.over) return; finish(a, why); if (!closed) a.cb.fail(why); };
+    const sig = openSignal(BOX + uid, {
+      open: () => h.status('on'), down: () => h.status('connect'), taken: () => h.status('taken'),
+      absent(src) { [...out.values()].forEach((a) => { if (BOX + a.to === src && !a.open) fail(a, 'absent'); }); },
+      async signal(type, src, p) {
+        if (closed || typeof p.cid !== 'string') return;
+        const a = out.get(p.cid), from = peer(src);
+        if (a) {
+          if (from !== a.to) return;
+          if (type === 'ANSWER') a.L.remote(p.sdp).catch(() => fail(a, 'sdp')); else if (type === 'CANDIDATE') a.L.candidate(p.candidate);
+          return;
+        }
+        if (type === 'OFFER') {
+          if (!from || inn.has(p.cid) || inn.size > 11) return;
+          const L = makeLink(p.cid, (t, x) => sig.send(t, src, x), {
+            open() {}, message(l, d) { if (!closed) h.message(from, d, (o) => l.send(o), l); },
+            drop(l) { inn.delete(l.cid); if (l.ondrop) l.ondrop(); }
+          });
+          inn.set(p.cid, L);
+          L.pc.ondatachannel = (e) => L.use(e.channel);
+          setTimeout(() => L.drop('old'), 90000);
+          try { await L.remote(p.sdp); await L.pc.setLocalDescription(await L.pc.createAnswer()); sig.send('ANSWER', src, { cid: p.cid, sdp: L.pc.localDescription.toJSON() }); } catch (e) { L.drop('sdp'); }
+        } else if (type === 'CANDIDATE') { const L = inn.get(p.cid); if (L) L.candidate(p.candidate); }
+      }
+    });
+    return {
+      ask(to, msg, cb) {
+        const a = { to, cb, over: false, open: false, close: () => finish(a, 'done') };
+        a.L = makeLink(N.random(12), (t, x) => sig.send(t, BOX + to, x), {
+          open(L) { a.open = true; clearTimeout(a.timer); L.send(msg); },
+          message(L, d) { if (!a.over && !closed) cb.reply(d, a); },
+          drop() { fail(a, 'lost'); }
+        });
+        out.set(a.L.cid, a);
+        a.L.use(a.L.pc.createDataChannel('duel'));
+        a.timer = setTimeout(() => fail(a, 'timeout'), 15000);
+        (async () => { try { await a.L.pc.setLocalDescription(await a.L.pc.createOffer()); sig.send('OFFER', BOX + to, { cid: a.L.cid, sdp: a.L.pc.localDescription.toJSON() }); } catch (e) { fail(a, 'sdp'); } })();
+        return a;
+      },
+      close() { closed = true; [...out.values()].forEach((a) => finish(a, 'bye')); inn.forEach((L) => L.drop('bye', true)); inn.clear(); setTimeout(() => sig.close(), 300); }
     };
   };
 

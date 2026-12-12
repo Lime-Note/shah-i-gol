@@ -20,9 +20,11 @@
     return {
       mode: c.mode, rules: c.rules, length: c.length, idle: c.idle === 'stay' ? 'stay' : 'auto',
       formation: has(forms, c.formation) ? c.formation : first, oppFormation: has(forms, c.oppFormation) ? c.oppFormation : first,
-      first: c.first === 1 ? 1 : 0, clock: has(FC.CLOCKS, c.clock) ? c.clock : 'none'
+      first: c.first === 1 ? 1 : 0, clock: has(FC.CLOCKS, c.clock) ? c.clock : 'none', rated: c.rated !== false
     };
   };
+  // Рейтинги сторон на начало матча [белые, чёрные]; null — матч без рейтинга.
+  D.cleanRate = (r) => (Array.isArray(r) && r.length === 2 && r.every(isNum) ? r.map((v) => Math.round(M.clamp(v, 100, 4000))) : null);
   D.cleanTactics = (t) => ({
     tempo: t && has(FC.Tactics.tempo, t.tempo) ? t.tempo : 'balanced',
     defense: t && ['compact', 'press'].includes(t.defense) ? t.defense : 'balanced'
@@ -203,5 +205,21 @@
       FC.Engine.teamEvalStep(st);
     }
     return { orders: own, eval: FC.Engine.teamEvalFinish(st) };
+  };
+  // Разбор хода соперника после матча: та же позиция и та же оценка, но с его стороны.
+  // pre — снимок до хода, pk — результат хода. Сам матч не меняется.
+  D.evaluateFoe = function (match, pre, pk) {
+    const side = 1 - match.userTeam;
+    const m = Object.assign({}, match, { players: match.players.map((p) => Object.assign({}, p)), history: [], userTeam: side, ctrl: match.players.map((p) => (p.team === side ? 1 : 0)) });
+    D.apply(m, pre);
+    return D.evaluate(m, pk);
+  };
+
+  // ------------------------------------------------------------ Эло за матчи с друзьями
+  // Обычная формула шахмат, K = 32 у всех: сколько один получил, столько другой потерял.
+  // За победу всегда дают хотя бы 1 очко, даже если соперник намного слабее.
+  D.eloDelta = function (mine, foe, result) {
+    const v = 32 * (result - 1 / (1 + Math.pow(10, (foe - mine) / 400)));
+    return Math.sign(v) * Math.max(result === 0.5 ? 0 : 1, Math.round(Math.abs(v))) || 0;
   };
 })(typeof window !== 'undefined' ? window : globalThis);

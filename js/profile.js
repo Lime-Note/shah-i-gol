@@ -7,7 +7,7 @@
 
   const defaults = () => ({
     current: null, profiles: {},
-    settings: { labels: true, offside: true, trails: true, lanes: true, speed: 'normal', serverUrl: '', autoBest: false, sound: true, volume: 0.7, crowd: true, quiet: true, fx: true, theme: 'light' }
+    settings: { labels: true, offside: true, trails: true, lanes: true, speed: 'normal', serverUrl: '', autoBest: false, sound: true, volume: 0.7, crowd: true, quiet: true, fx: true, theme: 'light', online: true }
   });
   P.load = function () {
     let d = null;
@@ -17,17 +17,47 @@
     d.settings = Object.assign(def.settings, d.settings || {});
     d.profiles = d.profiles || {};
     P.data = d;
+    let fresh = false;
+    for (const p of Object.values(d.profiles)) { if (!p.uid) fresh = true; P.upgrade(p); }
     if (!d.current || !d.profiles[d.current]) {
       const ids = Object.keys(d.profiles);
       if (ids.length) d.current = ids[0]; else P.create('Игрок');
     }
+    if (fresh) P.save(); // код игрока должен пережить перезагрузку
     return d;
+  };
+  // Поля, появившиеся в новых версиях: код игрока, рейтинг матчей с друзьями, последние партии.
+  P.upgrade = function (p) {
+    if (!FC.Friends.isUid(p.uid)) p.uid = FC.Friends.newUid();
+    for (const k of ['elo', 'games', 'wins', 'draws', 'losses']) if (p[k + 'D'] == null) p[k + 'D'] = k === 'elo' ? 1200 : 0;
+    if (!Array.isArray(p.recent)) p.recent = [];
+    if (!p.people || typeof p.people !== 'object') p.people = {};
+    return p;
+  };
+  // Запись партии: entry.id защищает от повторного начисления, если итоги открылись ещё раз.
+  P.recentMax = 50;
+  P.findRecent = (id) => P.cur().recent.find((x) => x.id === id) || null;
+  P.addRecent = function (entry) {
+    const r = P.cur().recent;
+    r.unshift(entry); r.length = Math.min(r.length, P.recentMax);
+    P.save(); return entry;
+  };
+  // Матч с другом. pair — рейтинги обоих на начало матча: [мой, соперника], чтобы у обоих вышло одно и то же число.
+  P.applyDuel = function (result, pair) {
+    const p = P.cur(), before = p.eloD, delta = FC.Duel.eloDelta(pair[0], pair[1], result);
+    p.eloD = Math.max(100, before + delta); p.gamesD++;
+    p[result === 1 ? 'winsD' : result === 0.5 ? 'drawsD' : 'lossesD']++;
+    p.history.push({ t: Date.now(), elo: p.eloD, delta, result, control: 'duel' });
+    if (p.history.length > 200) p.history.shift();
+    P.save();
+    return { before, after: p.eloD, delta: p.eloD - before };
   };
   P.save = function () { try { localStorage.setItem(KEY, JSON.stringify(P.data)); } catch (e) { /* хранилище недоступно */ } };
   P.create = function (name) {
     const id = 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
     P.data.profiles[id] = { id, name: (name || 'Игрок').slice(0, 24), elo: 1200, games: 0, wins: 0, draws: 0, losses: 0, bestAcc: 0, history: [],
       eloT: 1200, gamesT: 0, winsT: 0, drawsT: 0, lossesT: 0, bestAccT: 0 };
+    P.upgrade(P.data.profiles[id]);
     P.data.current = id; P.save();
     return P.data.profiles[id];
   };

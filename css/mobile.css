@@ -21,7 +21,7 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  .brand { font-size:12px;letter-spacing:0; }
  .brand .logo { display:none; }
  #scoreboard { gap:6px;flex:1;justify-content:center; }
- #scoreboard .team,#scoreboard .sep,#badges,#clock { display:none; }
+ #scoreboard .sep,#badges,#clock { display:none; }
  #score { font-size:22px;min-width:60px; }
  #turninfo { font-size:12px; }
  .top-actions { margin-left:auto; }
@@ -72,8 +72,10 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  button,select,input[type=text],input[type=url],input[type=password] { min-height:52px;font-size:16px; }
  #topbar { height:42px;min-height:42px;gap:8px;padding:0 10px;flex-wrap:nowrap; }
  #topbar button { min-height:40px;padding:8px 14px; }
- .brand,#badges,#clock,#scoreboard .team,#scoreboard .sep,#evalwrap { display:none; }
- #scoreboard { flex:1;justify-content:flex-start;gap:14px; }
+ .brand,#badges,#clock,#scoreboard .sep,#evalwrap { display:none; }
+ #scoreboard { flex:1;min-width:0;justify-content:flex-start;gap:10px; }
+ #scoreboard .team { min-width:0;flex:0 1 auto; } .who b { max-width:118px;font-size:13px; } #scoreboard .who small { font-size:11.5px; }
+ #scoreboard #score { min-width:58px; } #turninfo { white-space:nowrap;font-size:13px; }
  #main { padding:4px 8px;display:flex;min-height:0;overflow:hidden; }
  #pitchwrap { flex:1;width:100%;height:100%;min-height:0; }
  #hintbar { display:none; }
@@ -140,3 +142,23 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  #scoreboard .tc { font-size:16px; }
 }
 
+
+@media (max-width:1000px), (pointer:coarse) and (max-width:1400px) {
+ body.match-visible.replaying #mobileControls { display:none; }
+ body.replaying #viewbanner { left:58px;right:8px;width:auto;max-width:none;transform:none;bottom:6px;font-size:12px;padding:5px 12px; }
+ #replaybar { gap:8px;padding:5px max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); }
+ #replaybar button { min-height:46px;padding:6px 9px;font-size:14px; }
+ .rp-btns { gap:4px; }
+ #rpPlay { min-width:104px; } #rpInfo { display:block; }
+ #rpPrevK,#rpNextK { display:none; }
+ .rp-seek { flex-direction:column;gap:0; } .rp-seek input { width:100%;min-height:24px;flex:none; }
+ .rp-li button { min-height:46px; }
+ button.link { min-height:36px; }
+ .match-row { gap:9px; } .match-row button { padding:8px 12px; }
+}
+@media (max-width:560px) {
+ .match-row { flex-wrap:wrap; } .match-row .mr-main { flex:1 1 60%; }
+ #invite { flex-wrap:wrap; } #invite div { flex:1 1 100%; } #invite button { flex:1; }
+ .friend-offer { flex-wrap:wrap; } .friend-offer span { flex:1 1 100%; }
+ .an-pl { display:block;overflow-x:auto; }
+}

@@ -9,7 +9,7 @@
   const SPEED = { slow: 1500, normal: 950, fast: 550 };
   const PASS_ONLY = { throw: 1, goalkick: 1, gk: 1, corner: 1, kick: 1 };
   const RESTART_NAMES = { throw: 'Аут', goalkick: 'Удар от ворот', gk: 'Мяч у вратаря', corner: 'Угловой', kick: 'Начальный удар', free: 'Штрафной' };
-  const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'career', 'duel'];
+  const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'career', 'duel', 'report', 'matches', 'friends'];
 
   // ============================================================ init & screens
   UI.init = function () {
@@ -23,7 +23,7 @@
     window.addEventListener('resize', () => { UI.R.resize(); UI.dirty = true; closePassMenu(); syncMobile(); });
     window.addEventListener('keydown', onKey);
     UI.show('menu');
-    bindDuel();
+    bindFriends(); bindDuel();
     requestAnimationFrame(loop);
   };
 
@@ -42,7 +42,8 @@
   UI.show = function (name) {
     if(name && UI.comboDraft) comboCancel();
     if (name === 'menu') duelLeave();
-    if (name === 'pause') $('btnRestart').classList.toggle('hidden', duelOn());
+    if (name === 'pause') { $('btnRestart').classList.toggle('hidden', duelOn()); $('btnQuit').textContent = duelQuitText(); }
+    document.body.classList.toggle('replaying', !name && UI.state === 'replay');
     for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
     UI.screen = name;
     if(name){closeMobileWindow();closePassMenu();}
@@ -54,6 +55,10 @@
     if (name === 'help') renderHelp();
     if (name === 'career') renderCareer();
     if (name === 'duel') renderDuel();
+    if (name === 'report') renderReport();
+    if (name === 'matches') renderMatches();
+    if (name === 'friends') renderFriends();
+    if (name === 'review') duelAgainPaint();
     if (!name) { UI.R.resize(); UI.dirty = true; }
   };
   function go(target) {
@@ -78,13 +83,15 @@
     $('btnRestart').onclick = () => { UI.backStack = []; if (UI.match && UI.match.puzzle) startPuzzleMatch(UI.match.puzzle, true); else startMatch(UI.curCfg); };
     $('btnMenuPuzzles').onclick = () => nextPuzzle();
     $('btnMenuCareer').onclick = () => go('career');
-    $('btnQuit').onclick = () => { UI.comboDraft=null; UI.comboQueue=null; FC.Sound.crowd(false); UI.match = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); UI.backStack = []; UI.show('menu'); };
+    $('btnQuit').onclick = () => { duelLeave(); UI.comboDraft=null; UI.comboQueue=null; FC.Sound.crowd(false); UI.match = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); UI.backStack = []; UI.show('menu'); };
   }
 
   // ============================================================ menu
   function renderMenu() {
     const p = FC.Profile.cur();
-    $('menuProfile').innerHTML = `<span>👤 ${esc(p.name)}</span><span class="badge">Эло ${p.elo}</span><span class="badge">Тренер ${p.eloT || 1200}</span><span class="badge">🧩 ${p.puzElo || 1200}</span>`;
+    $('menuProfile').innerHTML = `<span>👤 ${esc(p.name)}</span><span class="badge">Эло ${p.elo}</span><span class="badge">Тренер ${p.eloT || 1200}</span><span class="badge" title="Эло матчей с друзьями">🤝 ${p.eloD}</span><span class="badge">🧩 ${p.puzElo || 1200}</span>`;
+    const asks = FC.Friends.requests().length, on = FC.Friends.list().filter((x) => FC.Friends.status(x.uid) === 'on').length;
+    $('btnMenuFriends').textContent = '👥 Друзья' + (asks ? ' · заявок: ' + asks : on ? ' · в игре: ' + on : '');
     UI.state = 'menu';
   }
 
@@ -646,7 +653,9 @@
     if (UI.state === 'replay') {
       if (e.key === 'ArrowRight') stepReplay(1);
       else if (e.key === 'ArrowLeft') stepReplay(-1);
-      else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); playReplay(); }
+      else if (e.key === ' ') { e.preventDefault(); autoReplay(!UI.rpPlay); }
+      else if (e.key === 'Enter') { e.preventDefault(); autoReplay(false); playReplay(); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); gotoReplay(e.key === 'Home' ? 0 : UI.turnLog.length - 1); }
       else if (e.key === 'Escape') closeReplay();
       return;
     }
@@ -890,7 +899,7 @@
   function loop(now) {
     if (UI.anim && now - UI.anim.t0 >= UI.anim.dur) {
       UI.dirty = true;
-      if (UI.anim.replay) { UI.anim = null; UI.viewPrev = true; } else finishAnim();
+      if (UI.anim.replay) replayAnimEnd(); else finishAnim();
     }
     const fxOn = !!UI.fx || (UI.popT && now - UI.popT < 650);
     if (UI.dirty || UI.anim || fxOn) { draw(now); UI.dirty = false; }
@@ -968,7 +977,7 @@
       }
       // ваш ход — полупрозрачной стрелкой
       drawTurnActs(UI.lastTurn, 0.35, false);
-    } else if (UI.state === 'goal') {
+    } else if (UI.state === 'goal' || UI.rpHold) {
       const a = UI.lastTurn.anim; px = a.to.x; py = a.to.y;
       ballPos = ballAt(a, 1, px, py);
     } else if (UI.viewPrev && UI.lastTurn) {
@@ -1040,6 +1049,7 @@
       }
     }
     if (UI.viewPrev && UI.lastTurn) {
+      if (UI.lastTurn.other) drawTurnActs({ team: true, before: UI.lastTurn.before, orders: UI.lastTurn.other }, 0.35, false);
       drawTurnActs(UI.lastTurn, 1, false);
       if (UI.lastTurn.team) {
         const tgt = lastTgt(UI.lastTurn);
@@ -1429,13 +1439,31 @@
   function refreshAll() {
     const m = UI.match;
     $('score').textContent = m.score[0] + ' : ' + m.score[1];
-    const foe = m.duel && UI.duel ? '(' + UI.duel.foe + ')' : '';
-    $('whoW').textContent = m.userTeam === 0 ? '(вы)' : foe;
-    $('whoB').textContent = m.userTeam === 1 ? '(вы)' : foe;
+    paintSides(m.puzzle ? null : matchSides(), m.userTeam);
     $('clock').textContent = FC.Engine.minute(m) + "'";
     $('turninfo').textContent = 'Ход ' + Math.min(m.turn + 1, m.maxTurns) + '/' + m.maxTurns;
     renderSit(); renderActions(); renderHistory(); renderHint();
     updateEvalBar();
+  }
+  // Кто играет: имена и Эло [белые, чёрные]. В матче с другом Эло — на момент старта, как и для расчёта рейтинга.
+  function matchSides() {
+    const m = UI.match, d = UI.duel, p = FC.Profile.cur(), c = UI.curCfg || UI.cfg, me = m.userTeam;
+    let mine, foe;
+    if (m.duel && d) {
+      mine = { name: duelName(), elo: d.rate ? d.rate[me] : p.eloD };
+      foe = { name: d.foe, elo: d.rate ? d.rate[1 - me] : d.card ? d.card.elo : null };
+    } else {
+      mine = { name: p.name, elo: c.control === 'team' ? p.eloT || 1200 : p.elo };
+      foe = { name: c.career ? c.oppName : 'ИИ «' + FC.LEVELS[c.level].name + '»', elo: FC.LEVELS[c.level].elo };
+    }
+    return me === 0 ? [mine, foe] : [foe, mine];
+  }
+  function paintSides(sides, me) {
+    ['W', 'B'].forEach((k, i) => {
+      const s = sides && sides[i], name = s ? s.name : i ? 'Чёрные' : 'Белые';
+      $('who' + k).textContent = name + (i === me ? ' (вы)' : ''); $('who' + k).title = name;
+      $('elo' + k).textContent = s && s.elo ? 'Эло ' + s.elo : '';
+    });
   }
   function renderBadges(c) {
     if (c.career) {
@@ -1456,6 +1484,9 @@
       E = (m.score[m.userTeam] - m.score[1 - m.userTeam]) + M.clamp(2.5 * v, -0.95, 0.95);
     }
     UI.lastE = E;
+    paintEval(E);
+  }
+  function paintEval(E) {
     const frac = 0.5 + 0.5 * Math.tanh(E / 1.6);
     $('evalfill').style.height = (frac * 100).toFixed(1) + '%';
     const t = $('evaltext');
@@ -1723,10 +1754,8 @@
   function showReview() {
     const m = UI.match;
     FC.Sound.whistle(3); FC.Sound.crowd(false);
-    const sum = FC.Engine.summary(m);
     const C0 = UI.curCfg || UI.cfg, duel = !!m.duel;
-    const rated = !m.undos && !duel;
-    const elo = rated ? FC.Profile.applyMatch(sum, C0) : null;
+    const { sum, elo, entry } = finishMatch(m);
     const prof = FC.Profile.cur();
     let careerHtml = '', seasonRes = null;
     if (C0.career && prof.career) {
@@ -1747,7 +1776,7 @@
       careerHtml += '<div class="ach-new">🎖 Новые достижения: ' + newAch.map((a) => '<b>' + esc(a.name) + '</b>' + (FC.Career.unlockText(a) ? ' (в карьере открыто: ' + esc(FC.Career.unlockText(a)) + ')' : '')).join('; ') + '</div>';
       setTimeout(() => FC.Sound.grade('brilliant'), 900);
     }
-    const resTxt = m.flag >= 0 ? (m.flag === m.userTeam ? 'Поражение: ваше время вышло' : 'Победа: у соперника вышло время') : sum.result === 1 ? 'Победа!' : sum.result === 0.5 ? 'Ничья' : 'Поражение';
+    const resTxt = m.resign >= 0 ? 'Победа: соперник вышел из матча' : m.flag >= 0 ? (m.flag === m.userTeam ? 'Поражение: ваше время вышло' : 'Победа: у соперника вышло время') : sum.result === 1 ? 'Победа!' : sum.result === 0.5 ? 'Ничья' : 'Поражение';
     const rows = FC.CLASS_ORDER.map((k) => {
       const c = FC.CLASSES[k];
       return `<tr><td><span class="cls-dot" style="background:${c.color}">${c.sym}</span></td><td>${c.name}</td><td>${sum.counts[k]}</td></tr>`;
@@ -1757,15 +1786,16 @@
     const dcls = elo && elo.delta >= 0 ? 'delta-pos' : 'delta-neg';
     const tm = C0.control === 'team';
     $('reviewBody').innerHTML = `
-      <div class="panel-head"><h2>Итоги матча</h2><span class="badge">${C0.career ? '🏆 Карьера · ' : ''}${tm ? '📋 Тренер · ' : ''}${FC.MODES[C0.mode].title} · ${duel ? '🤝 ' + esc(UI.duel ? UI.duel.foe : 'Друг') : FC.LEVELS[C0.level].icon + ' ' + FC.LEVELS[C0.level].name}</span></div>
+      <div class="panel-head"><h2>Итоги матча</h2><span class="badge">${C0.career ? '🏆 Карьера · ' : ''}${tm ? '📋 Тренер · ' : ''}${FC.MODES[C0.mode].title} · ${duel ? '🤝 ' + esc(entry.foe) : FC.LEVELS[C0.level].icon + ' ' + FC.LEVELS[C0.level].name}</span></div>
       <div class="review-score"><span class="chip w"></span>${sum.score[0]} : ${sum.score[1]}<span class="chip b"></span></div>
       <div class="review-res">${resTxt}</div>
       <div class="stat-big">
         <div><b>${sum.graded ? sum.acc.toFixed(1) + '%' : '—'}</b><span>точность решений</span></div>
         <div><b>${sum.graded ? sum.gameRating : '—'}</b><span>рейтинг игры</span></div>
-        ${elo ? `<div><b>${elo.after} <span class="${dcls}">${elo.delta >= 0 ? '+' : ''}${elo.delta}</span></b><span>${tm ? 'Эло тренера' : 'Эло'} (было ${elo.before})</span></div>` : `<div><b>—</b><span>${duel ? 'матч с другом: без рейтинга' : 'без рейтинга: откатов ' + m.undos}</span></div>`}
+        ${elo ? `<div><b>${elo.after} <span class="${dcls}">${elo.delta >= 0 ? '+' : ''}${elo.delta}</span></b><span>${duel ? 'Эло с друзьями' : tm ? 'Эло тренера' : 'Эло'} (было ${elo.before})</span></div>` : `<div><b>—</b><span>${duel ? 'товарищеский матч' : 'без рейтинга: откатов ' + m.undos}</span></div>`}
       </div>
       ${careerHtml}
+      <div id="reviewFriend">${duel ? friendOffer() : ''}</div>
       ${reviewExtras()}
       <div class="review-grid">
         <div><h3 style="margin:0 0 6px">${tm ? 'Приказы игрокам' : 'Ваши ходы'}</h3><table class="cls">${rows}</table></div>
@@ -1776,13 +1806,14 @@
             <tr><td></td><td>Точные пасы</td><td>${s.passesOk[0]}/${s.passes[0]} — ${s.passesOk[1]}/${s.passes[1]}</td></tr>
             <tr><td></td><td>Отборы</td><td>${s.tackles[0]} — ${s.tackles[1]}</td></tr>
           </table>
-          <p class="note">${duel ? 'Матч с другом не меняет рейтинг и достижения.' : tm ? 'Эло тренера меняется по результату (50%) и по точности приказов (50%): здесь вся команда — ваша.' : 'Эло меняется по результату (35%) и по точности ваших решений (65%): счёт зависит и от ИИ-партнёров, а решения — только ваши.'}</p>
+          <p class="note">${duel ? (elo ? 'Эло с друзьями меняется только по результату: сколько один получил, столько другой потерял. Победа над сильным соперником стоит дороже.' : 'Товарищеский матч не меняет рейтинг.') + ' Достижения за матчи с друзьями не даются.' : tm ? 'Эло тренера меняется по результату (50%) и по точности приказов (50%): здесь вся команда — ваша.' : 'Эло меняется по результату (35%) и по точности ваших решений (65%): счёт зависит и от ИИ-партнёров, а решения — только ваши.'}</p>
         </div>
       </div>
       <div class="panel-foot"><button data-go="menu">В меню</button><span>${tm || C0.career ? '' : '<button id="btnAgainPos">Сменить позицию</button> '}<button class="primary" id="btnAgain">${C0.career ? 'Продолжить карьеру' : duel ? 'Реванш' : 'Ещё матч'}</button></span></div>`;
     $('btnAgain').onclick = () => { if (duel) { duelAgain(); return; } UI.backStack = []; if (C0.career) { UI.match = null; $('scoreboard').classList.add('hidden'); go('career'); } else startMatch(C0); };
     $('reviewBody').querySelectorAll('[data-rk]').forEach((b) => (b.onclick = () => openReplay(+b.dataset.rk)));
-    const brp = $('btnReplay'); if (brp) brp.onclick = () => openReplay(0);
+    const brp = $('btnReplay'); if (brp) { brp.onclick = () => { openReplay(0); autoReplay(true); }; $('btnReport').onclick = () => go('report'); }
+    bindGraph($('reviewBody')); bindFriendOffer();
     if ($('btnAgainPos')) $('btnAgainPos').onclick = () => { startPick(); };
     UI.state = 'review';
     UI.backStack = [];
@@ -1950,57 +1981,223 @@
     if (!UI.turnLog || !UI.turnLog.length) return '';
     const km = keyMoments();
     const list = km.slice(0, 10).map((x) => { const c = FC.CLASSES[x.cls]; return `<button class="km" data-rk="${x.k}"><span class="cls-dot" style="background:${c.color}">${c.sym}</span><span class="min">${x.minute}'</span><span>${esc(x.text)}</span></button>`; }).join('');
-    return `<h3 style="margin:14px 0 6px">Ход матча</h3>${advGraph()}<div class="note">Белое — преимущество вашей команды, точки — ключевые моменты, ⚽ — голы.</div>
+    return `<div class="act-row review-go"><button id="btnReport" class="primary">🔍 Подробный разбор</button><button id="btnReplay">▶ Повтор партии</button></div>
+      <h3 style="margin:14px 0 6px">Ход матча</h3>${advGraph()}<div class="note">Белое — преимущество вашей команды, точки — ключевые моменты, ⚽ — голы. Нажмите на график, чтобы открыть этот ход.</div>
       <div class="review-km"><h3 style="margin:10px 0 6px">Ключевые моменты</h3>${list || '<p class="note">Ни зевков, ни гениальных ходов — ровный матч.</p>'}
-      <button id="btnReplay" class="primary" style="margin-top:6px">▶ Разобрать матч по ходам</button></div>`;
+</div>`;
   }
-  function openReplay(k) {
+  function bindGraph(box) {
+    const g = box.querySelector('.advgraph'); if (!g) return;
+    g.onclick = (e) => { const r = g.getBoundingClientRect(); openReplay(Math.round((e.clientX - r.left) / r.width * (UI.advHist.length - 1)) - 1); };
+  }
+
+  // ---- итог партии: рейтинг, запись в «Мои матчи» и повтор. Считается один раз, даже если итоги открылись снова.
+  function finishMatch(m, why) {
+    if (m.done) return m.done;
+    const P = FC.Profile, C0 = UI.curCfg || UI.cfg, d = UI.duel, duel = !!m.duel, cut = why === 'cut';
+    const sum = FC.Engine.summary(m), id = duel ? d.room + '-' + d.game : 'm' + Date.now().toString(36) + FC.DuelNet.random(6);
+    const old = P.findRecent(id);
+    if (old) { UI.entry = old; return (m.done = { sum, elo: old.elo, entry: old }); }
+    const before = matchSides(); // имена и Эло до начисления
+    let elo = null;
+    if (duel && !cut) {
+      if (d.rate) elo = P.applyDuel(sum.result, [d.rate[m.userTeam], d.rate[1 - m.userTeam]]);
+      const x = d.card && FC.Friends.touch(d.card);
+      if (x) x[sum.result === 1 ? 'w' : sum.result === 0 ? 'l' : 'd']++;
+    } else if (!duel && !m.undos) { const r = P.applyMatch(sum, C0); elo = { before: r.before, after: r.after, delta: r.delta }; }
+    const entry = P.addRecent({
+      sides: before,
+      id, t: Date.now(), kind: duel ? 'duel' : C0.control === 'team' ? 'team' : 'single', rep: false,
+      foe: duel ? d.foe : C0.career ? C0.oppName : 'ИИ «' + FC.LEVELS[C0.level].name + '»', uid: duel && d.card ? d.card.uid : '',
+      score: sum.score, side: m.userTeam, result: cut ? null : sum.result, why: m.resign >= 0 ? 'resign' : m.flag >= 0 ? 'flag' : '',
+      acc: sum.graded ? Math.round(sum.acc * 10) / 10 : null, elo, mode: C0.mode, rules: C0.rules
+    });
+    UI.entry = entry; saveGame(entry);
+    return (m.done = { sum, elo, entry });
+  }
+  // Полная запись для повтора. Места в браузере может не хватить: матч останется в списке, но без разбора.
+  function saveGame(entry) {
+    if (!UI.turnLog || !UI.turnLog.length) return;
+    let rec;
+    try { rec = FC.Archive.pack(entry.id, { match: UI.match, turnLog: UI.turnLog, advHist: UI.advHist.slice(), cfg: UI.curCfg }); } catch (e) { console.error(e); return; }
+    FC.Archive.put(rec).then(() => {
+      const P = FC.Profile, keep = [].concat(...Object.values(P.data.profiles).map((p) => p.recent.filter((x) => x.rep || x.id === entry.id).slice(0, FC.Archive.keep).map((x) => x.id)));
+      const live = P.findRecent(entry.id); if (live) live.rep = true;
+      Object.values(P.data.profiles).forEach((p) => p.recent.forEach((x) => { if (x.rep && !keep.includes(x.id)) x.rep = false; }));
+      P.save(); if (UI.screen === 'matches') renderMatches();
+      return FC.Archive.trim(keep);
+    }).catch((e) => console.error('Повтор не сохранён:', e));
+  }
+
+  // ---- ходы соперника оцениваются после матча, когда открыт разбор: во время игры это тормозило бы розыгрыш
+  const noEval = (lt) => ({ team: true, items: [], acc: null, cls: null, targets: { x: lt.before.x, y: lt.before.y } });
+  async function foeJob() {
+    const m = UI.match, log = UI.turnLog, adv = UI.advHist, entry = UI.entry, cfg = UI.curCfg;
+    if (!m || !m.duel || !m.over || m.foeJob) return;
+    const todo = log.filter((lt) => lt.foe && !lt.foe.eval); if (!todo.length) return;
+    m.foeJob = true;
+    for (let k = 0; k < todo.length; k++) {
+      const lt = todo[k]; m.foeDone = [k, todo.length];
+      const w = $('reportBody').querySelector('.duel-status'); if (w && UI.screen === 'report') w.textContent = `Разбираем ходы соперника: ${k + 1} из ${todo.length}…`;
+      let r;
+      try { r = await FC.Duel.evaluateFoe(m, lt.raw.pre, lt.raw.pk); } catch (e) { console.error(e); r = { orders: lt.foe.orders, eval: noEval(lt) }; }
+      lt.foe = { orders: r.orders, eval: r.eval }; lt.raw = null;
+      if (UI.match !== m) { m.foeJob = false; return; }
+      if (UI.state === 'replay' && UI.rpSide === 'foe' && !UI.rpPlay && !UI.anim && !UI.rpHold && log[UI.replayK] === lt) showReplayTurn();
+    }
+    m.foeJob = false; m.foeDone = null;
+    if (UI.screen === 'report') renderReport(); else if (UI.state === 'replay' && UI.rpSide === 'foe') renderReplayList();
+    if (entry && entry.rep) FC.Archive.put(FC.Archive.pack(entry.id, { match: m, turnLog: log, advHist: adv.slice(), cfg })).catch(() => {});
+  }
+
+  function renderReport() {
+    const m = UI.match, e = UI.entry; if (!m || !e) return;
+    const g = { turnLog: UI.turnLog, advHist: UI.advHist, players: m.players, userTeam: m.userTeam, userIdx: m.userIdx };
+    const r = FC.Analysis.report(g), box = $('screen-report').firstElementChild, y = box.scrollTop;
+    $('reportHead').innerHTML = `<span class="chip ${m.userTeam === 0 ? 'w' : 'b'}"></span><b>${FC.Views.score(e)}</b><span>${esc(FC.Views.result(e))} · ${esc(e.foe)}</span>${e.elo ? '<span>Эло ' + FC.Views.delta(e.elo) + '</span>' : ''}`;
+    const wait = m.duel && !r.foe && UI.turnLog.some((lt) => lt.foe);
+    $('reportBody').innerHTML = FC.Views.report(r, g, { foeName: 'точность: ' + e.foe, graph: advGraph() + '<div class="note">Белое — ваше преимущество. Нажмите на график или на любой момент ниже, чтобы открыть этот ход на поле.</div>', progress: wait ? m.foeDone || [0, UI.turnLog.length] : null });
+    $('reportBody').querySelectorAll('[data-rk]').forEach((b) => (b.onclick = () => openReplay(+b.dataset.rk, b.dataset.rs)));
+    bindGraph($('reportBody'));
+    $('btnReportPlay').onclick = () => { openReplay(0); autoReplay(true); };
+    box.scrollTop = y;
+    foeJob();
+  }
+
+  // ---- повтор на поле
+  // UI.rpSide — чьи приказы показаны ярко, UI.rpPlay — идёт просмотр всей партии, UI.rpHold — пауза после хода.
+  const RP_SPEED = [0.5, 1, 2, 4];
+  function openReplay(k, side) {
     if (!UI.turnLog || !UI.turnLog.length) return;
     if (!UI.bannerHTML) UI.bannerHTML = $('viewbanner').innerHTML;
-    UI.state = 'replay'; drawReset();
+    UI.replayFrom = UI.screen || 'review';
+    UI.state = 'replay'; drawReset(); UI.fx = null;
+    UI.rpPlay = false; UI.rpHold = false; UI.rpSide = side === 'foe' && UI.match.duel ? 'foe' : 'me'; UI.rpSpeed = UI.rpSpeed || 1;
     UI.replayK = M.clamp(k, 0, UI.turnLog.length - 1);
-    UI.show(null);
-    showReplayTurn();
+    renderReplayBar(); UI.show(null); showReplayTurn();
+    foeJob();
+  }
+  function replayTurn(k) {
+    const lt = UI.turnLog[k];
+    if (UI.rpSide !== 'foe' || !lt.foe) return Object.assign({}, lt, { other: lt.foe && lt.foe.orders });
+    const ev = lt.foe.eval || noEval(lt);
+    return Object.assign({}, lt, { orders: lt.foe.orders, eval: ev, targets: ev.targets, other: lt.orders, desc: '' });
+  }
+  function renderReplayBar() {
+    const N = UI.turnLog.length, duel = !!UI.match.duel, kms = keyMoments().map((x) => x.k);
+    $('replaybar').innerHTML = `<div class="rp-btns"><button id="rpPrevK" title="Предыдущий ключевой момент" aria-label="Предыдущий ключевой момент">⏮</button><button id="rpPrev" title="Ход назад (←)" aria-label="Ход назад">◀</button><button id="rpPlay" class="primary"></button><button id="rpNext" title="Ход вперёд (→)" aria-label="Ход вперёд">▶</button><button id="rpNextK" title="Следующий ключевой момент" aria-label="Следующий ключевой момент">⏭</button></div>
+      <div class="rp-seek"><input type="range" id="rpSeek" min="0" max="${N - 1}" step="1" aria-label="Ход партии"><span id="rpText"></span></div>
+      <div class="rp-btns"><button id="rpSpeed" title="Скорость просмотра"></button>${duel ? '<button data-rps="me" title="Разбирать мои приказы">Мои</button><button data-rps="foe" title="Разбирать приказы соперника">Соперник</button>' : ''}<button id="rpInfo" data-mobile-window="review">Разбор</button><button id="rpExit" title="Закрыть повтор (Esc)">Закрыть</button></div>`;
+    $('rpPrev').onclick = () => stepReplay(-1); $('rpNext').onclick = () => stepReplay(1);
+    $('rpPlay').onclick = () => autoReplay(!UI.rpPlay);
+    $('rpPrevK').onclick = () => { const p = kms.filter((x) => x < UI.replayK).pop(); if (p != null) gotoReplay(p); };
+    $('rpNextK').onclick = () => { const p = kms.find((x) => x > UI.replayK); if (p != null) gotoReplay(p); };
+    $('rpSeek').oninput = (e) => gotoReplay(+e.target.value); $('rpSeek').onchange = (e) => e.target.blur();
+    $('rpSpeed').onclick = () => { UI.rpSpeed = RP_SPEED[(RP_SPEED.indexOf(UI.rpSpeed) + 1) % RP_SPEED.length]; paintReplayBar(); };
+    $('replaybar').querySelectorAll('[data-rps]').forEach((b) => (b.onclick = () => { autoReplay(false); UI.rpSide = b.dataset.rps; showReplayTurn(); }));
+    $('rpExit').onclick = closeReplay;
+  }
+  function paintReplayBar() {
+    const N = UI.turnLog.length, k = UI.replayK; if (!$('rpPlay')) return;
+    $('rpPlay').textContent = UI.rpPlay ? '⏸ Пауза' : '▶ Смотреть';
+    $('rpSeek').value = k; $('rpText').textContent = `Ход ${k + 1}/${N} · ${UI.turnLog[k].before.minute}'`;
+    $('rpSpeed').textContent = String(UI.rpSpeed).replace('.', ',') + '×';
+    $('rpPrev').disabled = k === 0; $('rpNext').disabled = k === N - 1;
+    $('replaybar').querySelectorAll('[data-rps]').forEach((b) => { b.classList.toggle('on', b.dataset.rps === UI.rpSide); b.setAttribute('aria-pressed', b.dataset.rps === UI.rpSide); });
+  }
+  // Счёт, минута и шкала преимущества — на выбранный ход, а не на конец матча.
+  function paintReplayScore(after) {
+    const k = UI.replayK, lt = UI.turnLog[k], h = UI.match.history[k], s = (h ? h.score : UI.match.score).slice();
+    if (!after && lt.goalFor >= 0) s[lt.goalFor]--;
+    $('score').textContent = s.join(' : ');
+    $('clock').textContent = lt.before.minute + "'";
+    $('turninfo').textContent = 'Ход ' + (k + 1) + '/' + UI.turnLog.length;
+    const E = UI.advHist[after ? k + 1 : k]; if (E) paintEval(E.E);
+  }
+  function renderReplayList() {
+    const h = UI.match.history, ol = $('history');
+    ol.innerHTML = UI.turnLog.map((lt, k) => {
+      const ev = UI.rpSide === 'foe' && lt.foe ? lt.foe.eval : lt.eval, info = ev && ev.cls ? FC.CLASSES[ev.cls] : { color: '#9aa3ad', sym: '–', name: 'Без оценки' };
+      const evs = lt.events.filter((e) => e.type !== 'pass').map((e) => esc(e.text)).join(' · ');
+      return `<li class="rp-li${k === UI.replayK ? ' on' : ''}"><button data-k="${k}"><span class="cls-dot" style="background:${info.color}" title="${info.name}">${info.sym}</span><span class="min">${lt.before.minute}'</span><span>${lt.goalFor >= 0 && h[k] ? `<b>⚽ ${h[k].score[0]} : ${h[k].score[1]}</b> ` : ''}${ev && ev.acc != null ? 'Точность ' + ev.acc + '%' : 'Без оценки'}${evs ? '<em>' + evs + '</em>' : ''}</span></button></li>`;
+    }).join('');
+    ol.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => gotoReplay(+b.dataset.k)));
+    const on = ol.querySelector('.on'); if (on) ol.scrollTop += on.getBoundingClientRect().top - ol.getBoundingClientRect().top - (ol.clientHeight - on.clientHeight) / 2;
   }
   function showReplayTurn() {
-    const N = UI.turnLog.length, k = UI.replayK, lt = UI.turnLog[k], m = UI.match;
-    UI.lastTurn = lt; UI.viewPrev = true; UI.anim = null; UI.popT = 0; UI.cbOpen = true; UI.anOpen = true;
-    const vb = $('viewbanner');
-    vb.classList.remove('hidden');
-    vb.innerHTML = 'Разбор: ход ' + (k + 1) + '/' + N + ' · <b class="c-run">синим</b> — ход, <b class="c-ghost">бирюзовым</b> — лучший';
-    const sc = m.history[k] ? m.history[k].score : m.score;
-    $('sitcard').innerHTML = `<div class="sit-title"><span class="pill att">Разбор матча</span><span>Ход ${k + 1} из ${N} · ${lt.before.minute}'</span></div><div class="sit-sub">Счёт после хода: ${sc[0]} : ${sc[1]}. ${lt.eval && lt.eval.auto ? 'Это был авто-ход — без оценки.' : 'Позиция до хода: синим — ваш ход, бирюзовым — лучший.'}</div>`;
-    $('actions').innerHTML = `<div class="act-row"><button id="rpPrevK" title="Предыдущий ключевой момент">⏮</button><button id="rpPrev">◀ Ход</button><button id="rpPlay">▶ Проиграть</button><button id="rpNext">Ход ▶</button><button id="rpNextK" title="Следующий ключевой момент">⏭</button></div><button id="rpExit" class="primary" style="width:100%">К итогам матча</button>`;
-    $('rpPrev').onclick = () => stepReplay(-1);
-    $('rpNext').onclick = () => stepReplay(1);
-    $('rpPlay').onclick = playReplay;
-    $('rpExit').onclick = closeReplay;
-    const kms = keyMoments().map((x) => x.k);
-    $('rpPrevK').onclick = () => { const p = kms.filter((x) => x < k).pop(); if (p != null) { UI.replayK = p; showReplayTurn(); } };
-    $('rpNextK').onclick = () => { const p = kms.find((x) => x > k); if (p != null) { UI.replayK = p; showReplayTurn(); } };
-    $('hintbar').innerHTML = '<span><kbd>←</kbd>/<kbd>→</kbd> — ходы</span><span><kbd>Пробел</kbd> — проиграть ход</span><span><kbd>Esc</kbd> — к итогам</span>';
-    if (lt.eval && !lt.eval.auto) { renderAnalysis(); renderCoachBox(); } else { renderAnalysis(); $('coachbox').classList.add('hidden'); UI.gifs = []; }
+    const k = UI.replayK, lt = UI.lastTurn = replayTurn(k), foe = UI.rpSide === 'foe', duel = !!UI.match.duel, quick = UI.rpPlay;
+    UI.viewPrev = true; UI.anim = null; UI.rpHold = false; UI.popT = 0; UI.anOpen = true; UI.cbOpen = false; FC.Marks.reset();
+    $('goalflash').classList.add('hidden');
+    const vb = $('viewbanner'); vb.classList.toggle('hidden', quick);
+    vb.innerHTML = `<b class="c-run">Синим</b> — ${foe ? 'приказы соперника' : 'ваш ход'}, <b class="c-ghost">бирюзовым</b> — лучше${duel ? ', бледным — ' + (foe ? 'ваши приказы' : 'приказы соперника') : ''}`;
+    const a = UI.advHist[k], b = UI.advHist[k + 1], d = a && b ? b.E - a.E : 0;
+    const pending = duel && foe && UI.turnLog[k].foe && !UI.turnLog[k].foe.eval;
+    $('sitcard').innerHTML = `<div class="sit-title"><span class="pill att">Повтор</span><span>Ход ${k + 1} из ${UI.turnLog.length} · ${foe ? 'соперник' : 'вы'}</span></div><div class="sit-sub">${pending ? 'Оцениваем ход соперника…' : lt.eval && lt.eval.auto ? 'Это был авто-ход, он не оценивался.' : b ? `Преимущество: ${FC.Views.sgn(a.E)} → ${FC.Views.sgn(b.E)}${Math.abs(d) >= 0.2 ? (d > 0 ? ', ход в вашу пользу.' : ', ход в пользу соперника.') : '.'}` : ''}${foe && !pending ? ' В тексте разбора «ваш» — это сторона соперника.' : ''}</div>`;
+    $('actions').innerHTML = '';
+    $('hintbar').innerHTML = '<span><kbd>←</kbd>/<kbd>→</kbd> — ходы</span><span><kbd>Пробел</kbd> — смотреть / пауза</span><span><kbd>Enter</kbd> — показать один ход</span><span><kbd>Esc</kbd> — закрыть</span>';
+    if (pending) $('analysis').classList.add('hidden'); else renderAnalysis();
+    if (!quick && lt.eval && !lt.eval.auto && !pending) renderCoachBox(); else { $('coachbox').classList.add('hidden'); UI.gifs = []; }
+    paintReplayScore(false); paintReplayBar(); renderReplayList();
     UI.dirty = true;
   }
-  function stepReplay(d) {
+  function gotoReplay(k) {
     if (UI.state !== 'replay') return;
-    const k = M.clamp(UI.replayK + d, 0, UI.turnLog.length - 1);
-    if (k !== UI.replayK) { UI.replayK = k; showReplayTurn(); }
+    clearTimeout(UI.rpTimer); UI.rpPlay = false;
+    UI.replayK = M.clamp(k, 0, UI.turnLog.length - 1); showReplayTurn();
   }
-  function playReplay() {
+  function stepReplay(d) { const k = UI.replayK + d; if (UI.state === 'replay' && k >= 0 && k < UI.turnLog.length) gotoReplay(k); }
+  // Смотреть всю партию подряд: приказы, розыгрыш, короткая пауза, следующий ход.
+  function autoReplay(on) {
     if (UI.state !== 'replay') return;
-    const lt = UI.turnLog[UI.replayK];
-    UI.viewPrev = false;
-    UI.trail = [];
-    UI.anim = { t0: performance.now(), dur: 1200, a: lt.anim, replay: true };
+    clearTimeout(UI.rpTimer);
+    const was = UI.rpPlay; UI.rpPlay = on;
+    if (on) { if (!was && UI.replayK === UI.turnLog.length - 1) UI.replayK = 0; runReplay(); } else if (was) showReplayTurn();
+    paintReplayBar();
+  }
+  function runReplay() { showReplayTurn(); UI.rpTimer = setTimeout(playReplay, 900 / UI.rpSpeed); }
+  function playReplay() {
+    if (UI.state !== 'replay' || UI.anim) return;
+    clearTimeout(UI.rpTimer);
+    UI.viewPrev = false; UI.rpHold = false; UI.trail = []; $('viewbanner').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
+    UI.anim = { t0: performance.now(), dur: 1200 / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
+  }
+  function replayAnimEnd() {
+    const lt = UI.lastTurn, goal = lt.goalFor >= 0, k = UI.replayK, sp = UI.rpPlay ? UI.rpSpeed : 1;
+    UI.anim = null; UI.rpHold = true; paintReplayScore(true);
+    if (goal) { const gf = $('goalflash'); gf.textContent = lt.goalFor === UI.match.userTeam ? 'ГОЛ!' : 'ГОЛ соперника'; gf.classList.remove('hidden'); }
+    clearTimeout(UI.rpTimer);
+    UI.rpTimer = setTimeout(() => {
+      if (UI.state !== 'replay' || UI.replayK !== k) return;
+      if (UI.rpPlay && k < UI.turnLog.length - 1) { UI.replayK++; runReplay(); } else { UI.rpPlay = false; showReplayTurn(); }
+    }, (goal ? 1300 : UI.rpPlay ? 250 : 700) / sp);
   }
   function closeReplay() {
-    UI.viewPrev = false; UI.anim = null;
+    clearTimeout(UI.rpTimer); UI.rpPlay = false; UI.rpHold = false;
+    UI.viewPrev = false; UI.anim = null; $('goalflash').classList.add('hidden');
     const vb = $('viewbanner'); vb.classList.add('hidden'); if (UI.bannerHTML) vb.innerHTML = UI.bannerHTML;
     $('coachbox').classList.add('hidden'); UI.gifs = [];
     UI.state = 'review';
-    UI.show('review');
-    duelAgainPaint();
+    UI.show(UI.replayFrom || 'review');
+  }
+
+  // ============================================================ мои матчи
+  function renderMatches() {
+    const p = FC.Profile.cur(), tab = UI.mTab || 'all';
+    $('matchesBody').innerHTML = FC.Views.matches(p.recent, tab, p, sparkline(p.history.filter((h) => h.control === 'duel'), '#d29a2a'));
+    $('matchesBody').querySelectorAll('[data-mtab]').forEach((b) => (b.onclick = () => { UI.mTab = b.dataset.mtab; renderMatches(); }));
+    $('matchesBody').querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openSaved(b.dataset.open)));
+  }
+  async function openSaved(id) {
+    const e = FC.Profile.findRecent(id); let rec = null;
+    try { rec = await FC.Archive.get(id); } catch (err) { console.error(err); }
+    if (!e || UI.screen !== 'matches') return;
+    if (!rec) { e.rep = false; FC.Profile.save(); renderMatches(); toast('Запись этой партии не сохранилась'); return; }
+    Object.assign(UI, { match: rec.match, turnLog: rec.turnLog, advHist: rec.advHist, curCfg: rec.cfg, entry: e, history: [], lastTurn: null, anim: null, gifs: [], undo: null, comboDraft: null, comboQueue: null, orders: {}, sel: -1, plan: newPlan(), pitchZoom: false, viewPrev: false, state: 'review' });
+    UI._W = null; $('pitchwrap').classList.remove('zoomed');
+    UI.R.walls = rec.cfg.rules === 'street'; UI.R.setMode(rec.match.m);
+    paintSides(e.sides, rec.match.userTeam);
+    $('scoreboard').classList.remove('hidden'); renderBadges(rec.cfg);
+    go('report');
   }
 
   // ============================================================ profile
@@ -2021,10 +2218,14 @@
         <div class="form-row"><label>Имя игрока<br><input type="text" id="inName" maxlength="24" value="${esc(p.name)}" style="width:100%"></label><button id="btnSaveName" style="align-self:flex-end">Сохранить</button></div>
         <h3 style="margin:10px 0 4px">⚽ Один игрок</h3>
         <div class="stat-big"><div><b>${p.elo}</b><span>Эло</span></div><div><b>${p.games}</b><span>матчей</span></div><div><b>${p.wins}/${p.draws}/${p.losses}</b><span>В/Н/П</span></div><div><b>${p.bestAcc || 0}%</b><span>лучшая точность</span></div></div>
-        ${sparkline(p.history.filter((h) => h.control !== 'team'))}
+        ${sparkline(p.history.filter((h) => h.control !== 'team' && h.control !== 'duel'))}
         <h3 style="margin:10px 0 4px">📋 Тренер</h3>
         <div class="stat-big"><div><b>${p.eloT || 1200}</b><span>Эло тренера</span></div><div><b>${p.gamesT || 0}</b><span>матчей</span></div><div><b>${p.winsT || 0}/${p.drawsT || 0}/${p.lossesT || 0}</b><span>В/Н/П</span></div><div><b>${p.bestAccT || 0}%</b><span>лучшая точность</span></div></div>
         ${sparkline(p.history.filter((h) => h.control === 'team'), '#1d3fd9')}
+        <h3 style="margin:10px 0 4px">🤝 С друзьями</h3>
+        <div class="stat-big"><div><b>${p.eloD}</b><span>Эло с друзьями</span></div><div><b>${p.gamesD}</b><span>матчей</span></div><div><b>${p.winsD}/${p.drawsD}/${p.lossesD}</b><span>В/Н/П</span></div></div>
+        ${p.gamesD ? sparkline(p.history.filter((h) => h.control === 'duel'), '#d29a2a') : ''}
+        <div class="act-row"><button data-go="matches">🕘 Мои матчи</button><button data-go="friends">👥 Друзья</button></div>
         <h3 style="margin:10px 0 4px">🧩 Задачи</h3>
         <div class="stat-big"><div><b>${p.puzElo || 1200}</b><span>рейтинг задач</span></div><div><b>${p.puzSolved || 0}/${p.puzTried || 0}</b><span>решено</span></div><div><b>${p.puzBest || 0}</b><span>лучшая серия</span></div></div>
         <h3 style="margin:10px 0 4px">🎖 Достижения</h3>
@@ -2037,8 +2238,8 @@
       </div></div>`;
     $('profileBody').innerHTML = h;
     $('btnSaveName').onclick = () => { p.name = ($('inName').value || 'Игрок').trim().slice(0, 24) || 'Игрок'; P.save(); P.pushOnline(p); renderProfile(); };
-    $('btnNewProfile').onclick = () => { const nm = prompt('Имя нового игрока:', 'Игрок ' + (Object.keys(P.data.profiles).length + 1)); if (nm) { P.create(nm.trim()); renderProfile(); } };
-    $('selProfile').onchange = (e) => { if (e.target.value) { P.data.current = e.target.value; P.save(); renderProfile(); } };
+    $('btnNewProfile').onclick = () => { const nm = prompt('Имя нового игрока:', 'Игрок ' + (Object.keys(P.data.profiles).length + 1)); if (nm) { P.create(nm.trim()); friendsSync(); renderProfile(); } };
+    $('selProfile').onchange = (e) => { if (e.target.value) { P.data.current = e.target.value; P.save(); friendsSync(); renderProfile(); } };
     $('tabLocal').onclick = () => renderProfile('local');
     $('tabOnline').onclick = () => renderProfile('online');
     $('tabCoach').onclick = () => renderProfile('coach');
@@ -2072,6 +2273,7 @@
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
       ${chk('quiet', 'Тихий режим: после хода — только оценка и одна строка (подробности по клику)')}
       ${chk('fx', 'Эффекты: замедление удара, след мяча, конфетти и встряска на гол')}
+      ${chk('online', 'Друзья видят, что я в игре, и могут позвать в матч')}
       ${chk('sound', 'Звук')}
       ${chk('crowd', 'Шум трибун во время матча')}
       <div class="form-row setting-range"><label>Громкость</label><input type="range" id="inVol" min="0" max="1" step="0.05" value="${s.volume != null ? s.volume : 0.7}"></div>
@@ -2082,15 +2284,16 @@ ${remoteSettings()}
     bindRemoteSettings();
     $('selSpeed').value = s.speed;
     $('selTheme').value = s.theme; $('selTheme').onchange = (e) => setTheme(e.target.value);
-    $('settingsBody').querySelectorAll('[data-s]').forEach((c) => (c.onchange = () => { s[c.dataset.s] = c.checked; FC.Profile.save(); UI.dirty = true; }));
+    $('settingsBody').querySelectorAll('[data-s]').forEach((c) => (c.onchange = () => { s[c.dataset.s] = c.checked; FC.Profile.save(); UI.dirty = true; if (c.dataset.s === 'online') friendsSync(); }));
     $('selSpeed').onchange = (e) => { s.speed = e.target.value; FC.Profile.save(); };
     $('inVol').oninput = (e) => { s.volume = +e.target.value; FC.Profile.save(); FC.Sound.click(); };
     $('settingsBody').querySelectorAll('[data-s="crowd"],[data-s="sound"]').forEach((c) => c.addEventListener('change', () => FC.Sound.crowd(!!(UI.match && !UI.match.over && s.sound && s.crowd))));
     $('inServer').onchange = (e) => { s.serverUrl = e.target.value.trim(); FC.Profile.save(); };
     $('btnResetProfiles').onclick = () => {
-      if (confirm('Удалить все профили, рейтинг и историю матчей? Это необратимо.')) {
+      if (confirm('Удалить все профили, рейтинг, друзей и историю матчей? Это необратимо.')) {
         try { localStorage.removeItem('shahigol.v1'); } catch (e) { /* */ }
-        FC.Profile.load(); applyTheme(); renderSettings();
+        FC.Archive.trim([]).catch(() => {});
+        FC.Profile.load(); applyTheme(); friendsSync(); renderSettings();
       }
     };
   }
@@ -2124,7 +2327,8 @@ ${remoteSettings()}
       <ul>
         <li><b>🧩 Задачи</b> — позиции из матчей, где есть один явно сильный ход. Один ход — решено, если он оценён как «Лучший» или выше. У задач свой рейтинг и серии; подбираются под ваш уровень.</li>
         <li><b>🏆 Карьера</b> — четыре лиги от «Дворовой» до «Лиги Оракула», сезоны по 5 туров. Двое лучших повышаются, последний вылетает. Приёмы в карьере открываются за достижения (список — в профиле).</li>
-        <li><b>Разбор после матча</b> — график преимущества, ключевые моменты и пошаговый повтор всех ходов с оценками.</li>
+<li><b>Разбор после матча</b> — точность, голы и что к ним привело, переломные моменты, самые дорогие ошибки, игроки и ситуации. Клик по моменту открывает этот ход на поле.</li>
+        <li><b>Повтор партии</b> — смотрите матч целиком или по ходам: <kbd>Пробел</kbd> — пуск и пауза, <kbd>←</kbd>/<kbd>→</kbd> — ходы. После матча с другом видны и его приказы. Старые партии лежат в «Мои матчи».</li>
         <li><b>🙋 Дай пас!</b> (один игрок) — партнёр отдаст мяч вам, если такой пас почти не хуже его лучшего варианта. <b>⏩ Промотать</b> (<kbd>F</kbd>) — ваш игрок ходит сам, без оценки, пока мяч далеко.</li>
         <li><b>Тихий режим</b> (по умолчанию) — после хода только оценка и одна строка, подробности по клику. Звук, шум трибун и эффекты настраиваются в настройках.</li>
       </ul>
@@ -2133,6 +2337,8 @@ ${remoteSettings()}
       <h3>🤝 Матч с другом</h3>
       <p>В меню нажмите «Играть с другом по ссылке», создайте матч и отправьте ссылку. Друг открывает её в браузере и играет за чёрных. Оба расставляют приказы одновременно и не видят чужих; ход разыгрывается, когда готовы оба. Пока соперник не походил, приказы можно изменить. Если связь прервётся, она восстановится сама. Комната существует, пока игра открыта у того, кто её создал.</p>
       <p><b>Часы</b> выбирает создатель матча. Часы каждого идут, только пока он думает: во время показа хода и после отправки приказов они стоят. За разыгранный ход время добавляется обоим. У кого оно вышло, тот проиграл при любом счёте. Если связь прервалась, часы ждут.</p>
+      <p><b>Эло с друзьями</b> — отдельный рейтинг: он меняется только по результату и одинаково у обоих. Выход посреди матча и просроченное время — поражение; если связь пропала, матч не засчитывается. Можно создать и товарищеский матч, без рейтинга.</p>
+      <p><b>Друзья:</b> добавьте соперника после матча или отправьте ему свою ссылку с экрана «Друзья». Когда игра открыта у обоих, друг виден «в игре», и его можно позвать без ссылки. Друзья и рейтинг хранятся в этом браузере.</p>
       <h3>Откат хода</h3>
       <p>Кнопка «↶ Отменить прошлый ход» (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) или «↶ Переходить» в панели «Как можно было лучше» возвращает позицию до последнего хода вместе с вашими стрелками — можно сыграть иначе. Откатить можно только один, последний ход. При повторении того же хода результат будет тем же, а матч с откатами не меняет рейтинг Эло.</p>
       <h3>Как оценивается ход</h3>
@@ -2453,7 +2659,7 @@ ${remoteSettings()}
   const duelName = () => FC.Duel.cleanName(FC.Profile.settings().duelName || FC.Profile.cur().name);
   const optCards = (g, list, cur) => '<div class="opts">' + list.map(([k, t, s]) => `<button class="opt${cur === k ? ' sel' : ''}" data-dg="${g}" data-dk="${esc(k)}"><span class="t">${esc(t)}</span>${s ? `<span class="s">${esc(s)}</span>` : ''}</button>`).join('') + '</div>';
   const formCards = (mode, cur) => optCards('formation', Object.entries(FC.FORMATIONS[mode]).map(([k, f]) => [k, k, f.map((s) => FC.ROLES[s.r].short).join(' · ')]), cur);
-  const duelDesc = (c) => `${FC.MODES[c.mode].title} · ${FC.RULES[c.rules].title} · ${FC.LENGTHS[c.length].turns} ходов · ${c.clock === 'none' ? 'без часов' : 'часы: ' + FC.CLOCKS[c.clock].desc} · без приказа ${c.idle === 'stay' ? 'стоят на месте' : 'держат позицию сами'}`;
+  const duelDesc = (c) => `${FC.MODES[c.mode].title} · ${FC.RULES[c.rules].title} · ${FC.LENGTHS[c.length].turns} ходов · ${c.clock === 'none' ? 'без часов' : 'часы: ' + FC.CLOCKS[c.clock].desc} · без приказа ${c.idle === 'stay' ? 'стоят на месте' : 'держат позицию сами'} · ${c.rated === false ? 'товарищеский' : 'на Эло'}`;
 
   function renderDuel() {
     const d = UI.duel, el = $('duelBody'); if (!el) return;
@@ -2462,20 +2668,23 @@ ${remoteSettings()}
       else if (d.role === 'host') renderDuelHost(el, d); else renderDuelGuest(el, d);
       return;
     }
-    const c = duelCfg();
-    el.innerHTML = `<p class="note">Каждый командует своей командой с любого устройства: компьютера или телефона. Оба расставляют приказы, чужих не видно; когда готовы оба, ход разыгрывается. Техника команд одинаковая. Рейтинг Эло не меняется.</p>
+    const c = duelCfg(), inviteTo = UI.inviteTo && FC.Friends.get(UI.inviteTo);
+    el.innerHTML = `<p class="note">Каждый командует своей командой с любого устройства: компьютера или телефона. Оба расставляют приказы, чужих не видно; когда готовы оба, ход разыгрывается. Техника команд одинаковая.</p>
+      ${inviteTo ? `<p class="duel-status friend-offer"><span>Выберите настройки, и приглашение получит ${esc(inviteTo.name)}.</span><button id="duelNoInvite">Отменить</button></p>` : ''}
       <div class="setup-sec"><h3>Есть ссылка от друга?</h3><div class="form-row duel-row"><input type="text" id="duelPaste" placeholder="Вставьте ссылку сюда" autocomplete="off" aria-label="Ссылка от друга"><button id="duelJoin">Войти в матч</button></div></div>
       <div class="setup-sec"><h3>Ваше имя</h3><div class="form-row duel-row"><input type="text" id="duelNameIn" maxlength="24" value="${esc(duelName())}" aria-label="Ваше имя"></div></div>
       <div class="setup-sec"><h3>Формат</h3>${optCards('mode', ['5v5', '11v11', '4v4'].map((k) => [k, FC.MODES[k].title, FC.MODES[k].sub]), c.mode)}</div>
       <div class="setup-sec"><h3>Правила</h3>${optCards('rules', Object.values(FC.RULES).map((r) => [r.id, r.title, r.desc]), c.rules)}</div>
       <div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>
       <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">Как в шахматах: часы идут, пока вы думаете, и стоят, когда приказы отданы. У кого вышло время, тот проиграл при любом счёте.</p></div>
+      <div class="setup-sec"><h3>Рейтинг</h3>${optCards('rated', [['yes', 'На Эло', 'Победа прибавляет, поражение отнимает. Выход посреди матча — поражение.'], ['no', 'Товарищеский', 'Рейтинг не меняется.']], c.rated === false ? 'no' : 'yes')}</div>
       <div class="setup-sec"><h3>Игроки без приказа</h3>${optCards('idle', [['auto', 'Держат позицию сами', 'Без приказа игрок играет как ИИ и не оценивается.'], ['stay', 'Стоят на месте', 'Двигается только тот, кому дан приказ.']], c.idle)}</div>
       <div class="setup-sec"><h3>Ваша схема (вы за белых)</h3>${formCards(c.mode, c.formation)}</div>
-      <div class="panel-foot"><button data-go="menu">Назад</button><button class="primary" id="duelCreate">Создать матч и получить ссылку →</button></div>`;
-    bindDuelCards(el, (g, k) => { c[g] = k; if (g === 'mode') c.formation = Object.keys(FC.FORMATIONS[k])[0]; FC.Profile.save(); renderDuel(); });
+      <div class="panel-foot"><button data-go="menu">Назад</button><button class="primary" id="duelCreate">${inviteTo ? 'Создать матч и позвать →' : 'Создать матч и получить ссылку →'}</button></div>`;
+    bindDuelCards(el, (g, k) => { c[g] = g === 'rated' ? k === 'yes' : k; if (g === 'mode') c.formation = Object.keys(FC.FORMATIONS[k])[0]; FC.Profile.save(); renderDuel(); });
     bindDuelName();
     $('duelCreate').onclick = duelHost;
+    if (inviteTo) $('duelNoInvite').onclick = () => { UI.inviteTo = null; renderDuel(); };
     const join = () => { const r = FC.DuelNet.roomFrom($('duelPaste').value); if (r) duelJoin(r); else toast('Это не похоже на ссылку на матч'); };
     $('duelJoin').onclick = join; $('duelPaste').onkeydown = (e) => { if (e.key === 'Enter') join(); };
   }
@@ -2492,13 +2701,11 @@ ${remoteSettings()}
       <div class="form-row duel-row"><input type="text" id="duelLinkOut" readonly value="${esc(link)}" aria-label="Ссылка на матч"><button class="primary" id="duelCopy">Скопировать</button>${navigator.share ? '<button id="duelShare">Поделиться</button>' : ''}</div>
       <p class="note">${esc(duelDesc(d.cfg))}. Вы за белых, схема ${esc(d.cfg.formation)}.</p>
       <p class="duel-status" role="status">${esc(d.foe ? d.foe + ' в комнате и выбирает схему…' : d.status === 'ready' ? 'Ждём друга…' : 'Открываем комнату… Если это надолго, проверьте интернет.')}</p>
+      <div id="duelInvites"></div>
       <p class="note">Не закрывайте и не перезагружайте игру: комната живёт, пока она открыта у вас.</p>
       <div class="panel-foot"><button data-go="menu">Отменить матч</button></div>`;
-    $('duelCopy').onclick = async () => {
-      const i = $('duelLinkOut');
-      try { await navigator.clipboard.writeText(link); } catch (e) { i.focus(); i.select(); if (!document.execCommand('copy')) { toast('Скопируйте выделенную ссылку вручную'); return; } }
-      const b = $('duelCopy'); if (b) b.textContent = 'Скопировано ✓';
-    };
+    $('duelCopy').onclick = () => copyFrom($('duelLinkOut'), $('duelCopy'));
+    paintInvites();
     const sh = $('duelShare'); if (sh) sh.onclick = () => navigator.share({ title: 'Шах и Гол', text: 'Сыграем?', url: link }).catch(() => {});
   }
   const JOIN_STATUS = {
@@ -2511,23 +2718,24 @@ ${remoteSettings()}
       el.innerHTML = `<p class="duel-status" role="status">${esc(JOIN_STATUS[d.status] || JOIN_STATUS.signal)}</p><div class="panel-foot"><button data-go="menu">Отмена</button></div>`;
       return;
     }
-    el.innerHTML = `<p><b>${esc(d.foe)}</b> зовёт вас на матч. Вы за чёрных, атакуете справа налево.</p><p class="note">${esc(duelDesc(d.cfg))}</p>
+    el.innerHTML = `<p><b>${esc(d.foe)}</b>${d.card ? ' (Эло ' + d.card.elo + ')' : ''} зовёт вас на матч. Вы за чёрных, атакуете справа налево.</p><p class="note">${esc(duelDesc(d.cfg))}</p>
       <div class="setup-sec"><h3>Ваше имя</h3><div class="form-row duel-row"><input type="text" id="duelNameIn" maxlength="24" value="${esc(duelName())}" aria-label="Ваше имя"></div></div>
       <div class="setup-sec"><h3>Ваша схема</h3>${formCards(d.cfg.mode, d.formation)}</div>
       <div class="panel-foot"><button data-go="menu">Отказаться</button><button class="primary" id="duelReady" ${d.sentReady ? 'disabled' : ''}>${d.sentReady ? 'Начинаем…' : 'Начать матч →'}</button></div>`;
     bindDuelCards(el, (g, k) => { d.formation = k; renderDuel(); });
     bindDuelName();
-    $('duelReady').onclick = () => { d.sentReady = d.net.send({ t: 'ready', formation: d.formation, name: duelName() }); renderDuel(); };
+    $('duelReady').onclick = () => { d.sentReady = d.net.send({ t: 'ready', formation: d.formation, name: duelName(), card: FC.Friends.card() }); renderDuel(); };
   }
 
   // ---- комната
   function duelNew(role, room) {
-    return { role, room, side: role === 'host' ? 0 : 1, phase: 'lobby', status: 'signal', foe: '', cfg: null, formation: null, sentReady: false, game: 0, seq: 0, mine: null, foeTurn: null, foeReady: false, busy: false, last: null, state: null, again: false, foeAgain: false, left: false, note: '', clock: null, flag: -1, goSeq: -1, goSent: -1, turnAt: 0 };
+    return { role, room, side: role === 'host' ? 0 : 1, phase: 'lobby', status: 'signal', foe: '', card: null, rate: null, calls: {}, cfg: null, formation: null, sentReady: false, game: 0, seq: 0, mine: null, foeTurn: null, foeReady: false, busy: false, last: null, state: null, again: false, foeAgain: false, left: false, note: '', clock: null, flag: -1, goSeq: -1, goSent: -1, turnAt: 0 };
   }
   function duelHost() {
     if (!FC.DuelNet.supported()) { toast('Этот браузер не умеет соединяться напрямую'); return; }
     const d = UI.duel = duelNew('host', FC.DuelNet.random(16));
     d.cfg = FC.Duel.cleanCfg(duelCfg());
+    const call = UI.inviteTo; UI.inviteTo = null;
     d.net = FC.DuelNet.host(d.room, {
       status: (s) => { if (UI.duel !== d) return; d.status = s; if (d.phase === 'lobby' && !d.foe) renderDuel(); },
       hello: (m) => { if (UI.duel === d) duelHello(d, m); },
@@ -2535,6 +2743,7 @@ ${remoteSettings()}
       lost: (quiet) => { if (UI.duel !== d) return; duelClockRefund(d, quiet); duelLost(d); duelClockSync(d); }
     });
     UI.show('duel');
+    if (call) duelInvite(d, call);
   }
   function duelJoin(room) {
     if (!FC.DuelNet.supported()) { UI.show('duel'); toast('Этот браузер не умеет соединяться напрямую'); return; }
@@ -2542,7 +2751,7 @@ ${remoteSettings()}
     UI.match = null; UI.anim = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden');
     const d = UI.duel = duelNew('guest', room);
     d.net = FC.DuelNet.join(room, {
-      hello: () => ({ name: duelName(), game: d.game, seq: d.seq }),
+      hello: () => ({ name: duelName(), card: FC.Friends.card(), game: d.game, seq: d.seq }),
       status: (s) => { if (UI.duel !== d) return; d.status = s; if (d.phase === 'lobby') renderDuel(); else duelPaint(); },
       message: (m) => { if (UI.duel === d) duelSafe(d, m, duelFromHost); },
       lost: () => { if (UI.duel === d) duelLost(d); }
@@ -2556,13 +2765,22 @@ ${remoteSettings()}
   }
   // Выход из комнаты. Вызывается при каждом возврате в меню.
   function duelLeave() {
-    const d = UI.duel; if (!d) return;
+    const d = UI.duel; if (!d) { UI.inviteTo = null; return; }
+    const m = UI.match, resign = duelResigns();
+    if (d.phase === 'match' && m && m.duel && !m.over && d.seq > 0) {
+      // вышли сами, пока связь была, — поражение; связь пропала раньше — матч просто не доигран
+      if (resign) m.resign = m.userTeam;
+      m.over = true;
+      const r = finishMatch(m, resign ? '' : 'cut');
+      toast(resign ? 'Вы вышли из матча: поражение' + (r.elo ? ', Эло −' + Math.abs(r.elo.delta) : '') : 'Матч не доигран и не засчитан');
+    }
+    duelCallsEnd(d);
     if (UI.match && UI.match.duel) {
       UI.match = null; UI.comboDraft = null; UI.comboQueue = null; UI.anim = null; UI.viewPrev = false;
       FC.Sound.crowd(false); $('scoreboard').classList.add('hidden');
     }
     UI.duel = null; duelClockPaint();
-    d.net.send({ t: 'leave' }); d.net.close();
+    d.net.send({ t: 'leave', resign }); d.net.close();
     if (FC.DuelNet.roomFrom(location.hash) === d.room) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* открыто как файл */ } }
     duelBar();
   }
@@ -2575,27 +2793,28 @@ ${remoteSettings()}
   }
 
   // ---- сообщения
-  const duelStartMsg = (d) => ({ t: 'start', name: duelName(), game: d.game, seq: d.seq, cfg: d.cfg, state: d.state });
+  const duelStartMsg = (d) => ({ t: 'start', name: duelName(), card: FC.Friends.card(), rate: d.rate, game: d.game, seq: d.seq, cfg: d.cfg, state: d.state });
   function duelHello(d, m) {
-    d.foe = FC.Duel.cleanName(m.name);
-    if (d.phase === 'lobby') { d.net.send({ t: 'lobby', name: duelName(), cfg: d.cfg }); renderDuel(); return; }
+    d.foe = FC.Duel.cleanName(m.name); duelCard(d, m);
+    if (d.phase === 'lobby') { d.net.send({ t: 'lobby', name: duelName(), card: FC.Friends.card(), cfg: d.cfg }); renderDuel(); return; }
     if (m.game === d.game && m.seq === d.seq) d.net.send({ t: 'sync' });
     else if (m.game === d.game && m.seq === d.seq - 1 && d.last) d.net.send({ t: 'result', game: d.game, seq: d.seq - 1, packet: d.last });
     else { d.foeTurn = null; d.foeReady = false; d.net.send(duelStartMsg(d)); }
     if (d.mine) d.net.send({ t: 'foe', game: d.game, seq: d.seq, ready: true });
-    if (d.again) d.net.send({ t: 'again', game: d.game });
+    if (d.again) d.net.send({ t: 'again', game: d.game, card: FC.Friends.card() });
     if (d.flag >= 0) d.net.send({ t: 'flag', game: d.game, side: d.flag });
     duelClockSync(d, true);
     duelPaint();
   }
   function duelFromGuest(d, m) {
-    if (m.t === 'leave') { duelEnd(d, 'Матч окончен: ' + d.foe + ' больше не в игре.'); return; }
+    if (m.t === 'leave') { if (!duelFoeResigned(d, m)) duelEnd(d, 'Матч окончен: ' + d.foe + ' больше не в игре.'); return; }
+    if (m.t === 'friend') { duelFriend(d); return; }
     if (m.t === 'ready' && d.phase === 'lobby') {
-      d.foe = FC.Duel.cleanName(m.name);
+      d.foe = FC.Duel.cleanName(m.name); duelCard(d, m);
       d.cfg = FC.Duel.cleanCfg(Object.assign({}, d.cfg, { oppFormation: m.formation }));
       duelBegin(d);
     } else if (m.game !== d.game || d.phase !== 'match') return;
-    else if (m.t === 'again') { d.foeAgain = true; duelAgainTry(d); }
+    else if (m.t === 'again') { duelCard(d, m); d.foeAgain = true; duelAgainNote(d); duelAgainTry(d); }
     else if (d.flag >= 0) return;
     else if (m.t === 'go' && m.seq === d.seq) { d.goSeq = d.seq; duelClockSync(d); }
     else if (m.t === 'turn' && m.seq === d.seq) { d.foeTurn = { input: m.input, tactics: m.tactics }; d.foeReady = true; duelClockSync(d); duelPaint(); duelTry(d); }
@@ -2605,19 +2824,21 @@ ${remoteSettings()}
     if (d.phase === 'end') return;
     if (m.t === 'busy') { duelEnd(d, 'В этом матче уже играют двое. Попросите друга создать новый.'); return; }
     if (m.t === 'version') { duelEnd(d, 'У вас и у друга разные версии игры. Обновите страницу у обоих.'); return; }
-    if (m.t === 'leave') { duelEnd(d, 'Матч окончен: ' + (d.foe || 'друг') + ' больше не в игре.'); return; }
+    if (m.t === 'leave') { if (!duelFoeResigned(d, m)) duelEnd(d, 'Матч окончен: ' + (d.foe || 'друг') + ' больше не в игре.'); return; }
+    if (m.t === 'friend') { duelFriend(d); return; }
     if (m.t === 'lobby' && d.phase === 'lobby') {
-      d.foe = FC.Duel.cleanName(m.name); d.cfg = FC.Duel.cleanCfg(m.cfg); d.sentReady = false;
+      d.foe = FC.Duel.cleanName(m.name); duelCard(d, m); d.cfg = FC.Duel.cleanCfg(m.cfg); d.sentReady = false;
       if (!d.formation || !FC.FORMATIONS[d.cfg.mode][d.formation]) d.formation = Object.keys(FC.FORMATIONS[d.cfg.mode])[0];
       renderDuel();
     } else if (m.t === 'start') {
-      d.foe = FC.Duel.cleanName(m.name); d.cfg = FC.Duel.cleanCfg(m.cfg);
+      d.foe = FC.Duel.cleanName(m.name); duelCard(d, m); d.cfg = FC.Duel.cleanCfg(m.cfg);
+      d.rate = duelRateable(d) ? FC.Duel.cleanRate(m.rate) : null;
       duelStart(d, Math.floor(+m.game) || 1, Math.floor(+m.seq) || 0, m.state);
     } else if (d.phase !== 'match') return;
     else if (m.t === 'sync') { d.goSent = -1; if (d.mine) duelSend(d); duelPaint(); }
     else if (m.game !== d.game) return;
     else if (m.t === 'foe' && m.seq === d.seq) { d.foeReady = !!m.ready; duelPaint(); }
-    else if (m.t === 'again') { d.foeAgain = true; duelAgainPaint(); }
+    else if (m.t === 'again') { d.foeAgain = true; duelAgainPaint(); duelAgainNote(d); }
     else if (m.t === 'clock') { if (d.clock) { d.clock = FC.Duel.Clock.clean(m, Date.now()); duelClockPaint(); } }
     else if (m.t === 'flag') duelFlag(d, m.side === 1 ? 1 : 0);
     else if (m.t === 'result' && m.seq === d.seq) {
@@ -2628,6 +2849,9 @@ ${remoteSettings()}
 
   // ---- матч
   function duelBegin(d) {
+    // рейтинги фиксируются на старте: у обоих игроков изменение Эло выйдет одинаковым
+    d.rate = duelRateable(d) ? [FC.Friends.card().elo, d.card.elo] : null;
+    duelCallsEnd(d);
     d.cfg.first = d.game % 2; // первый мяч по очереди: сначала белые, в реванше чёрные
     duelStart(d, d.game + 1, 0, null);
     d.net.send(duelStartMsg(d));
@@ -2683,6 +2907,7 @@ ${remoteSettings()}
   async function duelPlay(pk) {
     if (UI.comboDraft) comboCancel();
     const m = UI.match, pos = P();
+    const raw = { pre: FC.Duel.snapshot(m), pk: { orders: pk.orders, graded: pk.graded, acts: pk.acts, tactics: pk.tactics } };
     UI.drag = null; UI.pending = null; UI.viewPrev = false; $('viewbanner').classList.add('hidden');
     const before = { x: pos.x, y: pos.y, ball: Object.assign({}, m.ball), minute: FC.Engine.minute(m), down: m.players.map((p) => p.down) };
     UI.state = 'thinking'; closePassMenu(); renderActions(); duelPaint();
@@ -2692,11 +2917,13 @@ ${remoteSettings()}
     try { const r = await FC.Duel.evaluate(m, pk, (a, b) => hint(`: ${a}/${b}…`)); orders = r.orders; ev = r.eval; } catch (e) { console.error(e); }
     if (UI.match !== m) return;
     FC.Duel.apply(m, pk.state); UI._W = null;
-    if (UI.duel && UI.duel.flag >= 0) m.over = true; // время вышло, пока этот ход ещё показывали
+    if (m.resign >= 0 || (UI.duel && UI.duel.flag >= 0)) m.over = true; // время вышло, пока этот ход ещё показывали
     m.history.push({ turn: m.turn - 1, minute: before.minute, orders, eval: ev, events: pk.events, score: m.score.slice() });
     const desc = ev.items.length ? 'Оценено игроков: ' + ev.items.length : 'Без оценки: игроки играли сами';
     UI.lastTurn = { before, orders, eval: ev, desc, events: pk.events, anim: pk.anim, goalFor: pk.goalFor, team: true, targets: ev.targets };
-    UI.turnLog.push(UI.lastTurn);
+    // приказы соперника храним для разбора: до конца матча они нигде не показываются
+    const foe = {}; Object.keys(pk.orders).forEach((k) => { if (m.players[k].team !== m.userTeam) foe[k] = pk.orders[k]; });
+    UI.turnLog.push(Object.assign(UI.lastTurn, { foe: { orders: foe, eval: null }, raw }));
     UI.history.unshift({ minute: before.minute, cls: ev.cls, acc: ev.acc, items: ev.items.map((it) => ({ num: it.num, cls: it.ev.cls })), desc, events: pk.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
     UI.undo = null;
     startAnim({ res: { act: pk.act, anim: pk.anim, o: { via: pk.via } } });
@@ -2784,17 +3011,152 @@ ${remoteSettings()}
   }
   function duelAgain() {
     const d = UI.duel; if (!d || d.left || d.again) return;
-    d.again = true; d.net.send({ t: 'again', game: d.game }); duelAgainPaint(); duelAgainTry(d);
+    d.again = true; d.net.send({ t: 'again', game: d.game, card: FC.Friends.card() }); duelAgainPaint(); duelAgainTry(d);
   }
   function duelAgainTry(d) {
     if (d.role === 'host' && d.again && d.foeAgain && UI.match && UI.match.over) duelBegin(d); else duelAgainPaint();
   }
   function bindDuel() {
-    const open = () => { const r = FC.DuelNet.roomFrom(location.hash); if (r && !(UI.duel && UI.duel.room === r)) duelJoin(r); };
+    const open = () => {
+      const r = FC.DuelNet.roomFrom(location.hash), f = /[#&]friend=/.test(location.hash) && FC.Friends.uidFrom(location.hash);
+      if (f) {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* открыто как файл */ }
+        if (UI.match && !UI.match.over && UI.screen !== 'menu') { toast('Добавить друга можно после матча'); return; }
+        UI.friendAsk = f; if (UI.screen !== 'friends') go('friends'); else renderFriends();
+        return;
+      }
+      if (!r || (UI.duel && UI.duel.room === r)) return;
+      if (duelResigns() && !confirm('Выйти из текущего матча? Это будет поражение.')) return;
+      duelJoin(r);
+    };
     window.addEventListener('hashchange', open);
     setInterval(duelTick, 100);
     window.addEventListener('beforeunload', (e) => { const d = UI.duel; if (d && d.phase !== 'end' && !d.left && (d.role === 'host' || d.phase === 'match')) e.preventDefault(); });
     open();
+  }
+
+  // ============================================================ друзья, приглашения и рейтинг матчей
+  // Карточка соперника: код игрока, имя и Эло. Без неё матч играется, но без рейтинга.
+  function duelCard(d, m) { const c = m.card ? FC.Friends.cleanCard(m.card) : null; d.card = c && c.uid ? c : null; }
+  const duelRateable = (d) => d.cfg.rated !== false && !!d.card && d.card.uid !== FC.Profile.cur().uid;
+  // Выход прямо сейчас будет сдачей: матч идёт, хотя бы один ход сыгран, соперник на связи.
+  const duelResigns = () => duelOn() && UI.duel.phase === 'match' && !UI.match.over && UI.duel.seq > 0 && UI.duel.net.connected();
+  function duelQuitText() {
+    if (!duelResigns()) return 'Выйти в меню (матч не засчитается)';
+    const d = UI.duel, s = UI.match.userTeam;
+    return 'Сдаться и выйти (поражение' + (d.rate ? ', Эло −' + Math.abs(FC.Duel.eloDelta(d.rate[s], d.rate[1 - s], 0)) : '') + ')';
+  }
+  // Соперник сдался: ему поражение, вам победа и обычные итоги матча.
+  function duelFoeResigned(d, msg) {
+    const m = UI.match;
+    if (msg.resign !== true || d.phase !== 'match' || d.seq < 1 || !m || m.over) return false;
+    if (UI.comboDraft) comboCancel();
+    d.left = true; d.net.close(); m.resign = 1 - m.userTeam; m.over = true;
+    toast(d.foe + ': выход из матча. Победа ваша');
+    if (!['play', 'waiting'].includes(UI.state)) return true; // итоги откроются после показа хода
+    UI.state = 'flag'; UI.drag = null; UI.pending = null; closePassMenu(); closeMobileWindow(); UI.dirty = true;
+    UI.backStack = []; renderActions(); duelPaint();
+    setTimeout(() => { if (UI.match === m) showReview(); }, 1100);
+    return true;
+  }
+  function duelAgainNote(d) { if (UI.screen !== 'review' && UI.match && UI.match.over && !d.again) toast(d.foe + ' предлагает реванш: кнопка в итогах матча'); }
+
+  // ---- «добавить в друзья» после матча
+  function friendOffer() {
+    const c = UI.duel && UI.duel.card; if (!c || c.uid === FC.Profile.cur().uid) return '';
+    const x = FC.Friends.get(c.uid);
+    if (x && x.friend) return `<p class="friend-offer">👥 ${esc(x.name)} у вас в друзьях. Личный счёт: ${x.w}–${x.l}${x.d ? ', ничьих ' + x.d : ''}.</p>`;
+    return `<p class="friend-offer"><span>${x && x.asks ? '👥 ' + esc(c.name) + ': заявка в друзья' : '👥 Добавьте соперника в друзья, чтобы звать его в один клик'}</span><button id="btnAddFriend">${x && x.asks ? 'Принять' : 'Добавить: ' + esc(c.name)}</button></p>`;
+  }
+  function bindFriendOffer() {
+    const b = $('btnAddFriend'); if (!b) return;
+    b.onclick = () => { const d = UI.duel, c = d && d.card; if (!c) return; FC.Friends.touch(c); FC.Friends.add(c.uid); if (!d.left) d.net.send({ t: 'friend' }); paintFriendOffer(); };
+  }
+  function paintFriendOffer() { const el = $('reviewFriend'); if (el && duelOn() && UI.match.over) { el.innerHTML = friendOffer(); bindFriendOffer(); } }
+  function duelFriend(d) {
+    const x = d.card && FC.Friends.touch(d.card); if (!x) return;
+    x.mutual = true; if (!x.friend) { x.asks = true; toast('👥 ' + x.name + ': заявка в друзья'); }
+    FC.Profile.save(); paintFriendOffer();
+  }
+
+  // ---- позвать друга в созданную комнату
+  const CALL = { ask: 'зовём…', got: 'приглашение на экране, ждём ответа', yes: 'принято, подключается…', no: 'сейчас не хочет играть', busy: 'занят другим матчем', version: 'другая версия игры', absent: 'не в игре: отправьте ссылку' };
+  function duelInvite(d, uid) {
+    const old = d.calls[uid]; if (old && old.close) old.close();
+    const c = d.calls[uid] = { st: 'ask' };
+    const a = FC.Friends.call(uid, d.room, duelDesc(d.cfg), (s) => { if (UI.duel !== d || d.calls[uid] !== c) return; c.st = s; paintInvites(); });
+    c.close = () => a.close(); paintInvites();
+  }
+  function duelCallsEnd(d) { Object.values(d.calls).forEach((c) => c.close && c.close()); d.calls = {}; }
+  function paintInvites() {
+    const el = $('duelInvites'), d = UI.duel; if (!el) return;
+    const list = d && d.role === 'host' && !d.foe ? FC.Friends.list() : [];
+    if (!list.length) { el.innerHTML = ''; return; }
+    el.innerHTML = '<h3 class="an-h">Или позовите друга</h3>' + list.map((x) => { const c = d.calls[x.uid], wait = c && ['ask', 'got', 'yes'].includes(c.st); return `<div class="match-row"><div class="mr-main"><b>${esc(x.name)}</b> ${FC.Views.live(x.uid)}<small>${c ? CALL[c.st] : 'Эло ' + x.elo}</small></div><button data-inv="${x.uid}" ${wait ? 'disabled' : ''}>${c && !wait ? 'Позвать ещё раз' : 'Позвать'}</button></div>`; }).join('');
+    el.querySelectorAll('[data-inv]').forEach((b) => (b.onclick = () => duelInvite(d, b.dataset.inv)));
+  }
+
+  // ---- экран «Друзья»
+  const friendLink = () => (location.protocol === 'file:' ? PUBLIC_URL : location.origin + location.pathname) + '#friend=' + FC.Profile.cur().uid;
+  async function copyFrom(input, button) {
+    try { await navigator.clipboard.writeText(input.value); } catch (e) { input.focus(); input.select(); if (!document.execCommand('copy')) { toast('Скопируйте выделенную ссылку вручную'); return; } }
+    if (button.isConnected) button.textContent = 'Скопировано ✓';
+  }
+  function renderFriends() {
+    const F = FC.Friends, me = F.card();
+    if (UI.friendAsk === me.uid) { UI.friendAsk = null; toast('Это ваша собственная ссылка: отправьте её другу'); }
+    const known = UI.friendAsk && F.get(UI.friendAsk);
+    if (known && known.friend) UI.friendAsk = null;
+    $('friendsBody').innerHTML = `
+      ${UI.friendAsk ? `<div class="duel-status friend-offer"><span>Добавить игрока${known ? ' ' + esc(known.name) : ''} по ссылке в друзья?</span><button class="primary" id="frYes">Добавить</button><button id="frNo">Нет</button></div>` : ''}
+      <div class="setup-sec"><h3>Ваше имя для друзей</h3><div class="form-row duel-row"><input type="text" id="frName" maxlength="24" value="${esc(me.name)}" aria-label="Ваше имя для друзей"><span class="badge">🤝 Эло ${me.elo}</span></div></div>
+      <div class="setup-sec"><h3>Ваша ссылка для друзей</h3><div class="form-row duel-row"><input type="text" id="frLink" readonly value="${esc(friendLink())}" aria-label="Ваша ссылка для друзей"><button class="primary" id="frCopy">Скопировать</button></div></div>
+      <div class="setup-sec"><h3>Добавить друга</h3><div class="form-row duel-row"><input type="text" id="frPaste" placeholder="Вставьте ссылку друга" autocomplete="off" aria-label="Ссылка друга"><button id="frAdd">Добавить</button></div></div>
+      <div class="setup-sec"><h3>Список</h3><div id="friendsList"></div></div>
+      <p class="note">Друзья, Эло и история хранятся в этом браузере: у сайта и у копии на компьютере они свои. Статус виден, когда игра открыта у обоих.</p>`;
+    $('frName').onchange = (e) => { FC.Profile.settings().duelName = FC.Duel.cleanName(e.target.value); FC.Profile.save(); F.refresh(); };
+    $('frCopy').onclick = () => copyFrom($('frLink'), $('frCopy'));
+    const add = (u) => { F.add(u); toast('Добавлено в друзья'); renderFriends(); };
+    const paste = () => { const u = F.uidFrom($('frPaste').value); if (!u) toast('Это не похоже на ссылку друга'); else if (u === me.uid) toast('Это ваша собственная ссылка'); else add(u); };
+    $('frAdd').onclick = paste; $('frPaste').onkeydown = (e) => { if (e.key === 'Enter') paste(); };
+    if (UI.friendAsk) { $('frYes').onclick = () => { const u = UI.friendAsk; UI.friendAsk = null; add(u); }; $('frNo').onclick = () => { UI.friendAsk = null; renderFriends(); }; }
+    paintFriends(); F.refresh();
+  }
+  function paintFriends() {
+    const el = $('friendsList'), F = FC.Friends; if (!el) return;
+    el.innerHTML = FC.Views.friends();
+    const on = (k, fn) => el.querySelectorAll('[data-' + k + ']').forEach((b) => (b.onclick = () => fn(b.getAttribute('data-' + k))));
+    on('fadd', (u) => { F.add(u); paintFriends(); });
+    on('fno', (u) => { F.remove(u); paintFriends(); });
+    on('fdel', (u) => { if (confirm('Удалить из друзей: ' + F.get(u).name + '?')) { F.remove(u); paintFriends(); } });
+    on('fcall', (u) => { UI.inviteTo = u; go('duel'); });
+  }
+
+  // ---- входящее приглашение поверх любого экрана
+  function paintInvite(inv) {
+    const el = $('invite'); el.classList.toggle('hidden', !inv); if (!inv) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div><b>🤝 ${esc(inv.name)} (Эло ${inv.elo}) зовёт на матч</b><small>${esc(inv.text)}</small></div><button class="primary" id="invYes">Играть</button><button id="invNo">Не сейчас</button>`;
+    $('invYes').onclick = () => {
+      if (UI.match && !UI.match.over && !UI.match.puzzle && !UI.match.duel && UI.screen !== 'menu' && !confirm('Текущий матч с ИИ не засчитается. Перейти к матчу с другом?')) return;
+      inv.answer(true); paintInvite(null); UI.backStack = []; duelJoin(inv.room);
+    };
+    $('invNo').onclick = () => { inv.answer(false); paintInvite(null); };
+    FC.Sound.whistle(1);
+  }
+  function friendsSync() { if (FC.Profile.settings().online !== false) FC.Friends.start(); else FC.Friends.stop(); friendsPaint(); }
+  function friendsPaint() {
+    if (!FC.Friends.invite && !$('invite').classList.contains('hidden')) paintInvite(null);
+    if (UI.screen === 'friends') paintFriends(); else if (UI.screen === 'menu') renderMenu(); else if (UI.screen === 'duel') paintInvites();
+  }
+  function bindFriends() {
+    const F = FC.Friends;
+    F.isBusy = () => { const d = UI.duel; return !!d && !d.left && (d.phase === 'match' ? !!UI.match && !UI.match.over : d.phase === 'lobby' && (d.role === 'guest' || !!d.foe)); };
+    F.onchange = friendsPaint; F.oninvite = paintInvite;
+    F.onrequest = (x) => toast('👥 ' + x.name + ': заявка в друзья');
+    setInterval(() => { if (!document.hidden && (UI.screen === 'friends' || (UI.screen === 'duel' && UI.duel && !UI.duel.foe))) F.refresh(); }, 20000);
+    // Вторая вкладка с игрой пишет в тот же профиль: берём свежие данные, чтобы не затереть их старыми.
+    window.addEventListener('storage', (e) => { if (e.key === 'shahigol.v1' && e.newValue) { FC.Profile.load(); applyTheme(); friendsSync(); if (UI.screen === 'matches') renderMatches(); } });
+    friendsSync();
   }
 
 })(typeof window !== 'undefined' ? window : globalThis);
