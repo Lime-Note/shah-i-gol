@@ -6,7 +6,7 @@
   'use strict';
   const FC = G.FC;
   const N = FC.DuelNet = {
-    version: 3,
+    version: 4,
     signal: 'wss://0.peerjs.com/peerjs',
     // Только прямое соединение. Для сетей, где оно невозможно, сюда можно добавить свой TURN-сервер.
     ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],

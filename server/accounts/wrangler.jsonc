@@ -1,0 +1,8 @@
+{
+  "name": "shahigol",
+  "main": "worker.js",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [{ "binding": "DB", "database_name": "shahigol", "database_id": "0be1f8e8-e032-46d7-987e-54a8b0bc6d93" }]
+}

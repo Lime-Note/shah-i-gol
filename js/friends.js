@@ -1,6 +1,6 @@
 /* Шах и Гол — друзья: код игрока, список, кто сейчас в игре, приглашения в матч.
-   Общего сервера с аккаунтами нет. Всё хранится в профиле этого браузера, а браузеры друзей
-   спрашивают друг друга напрямую, пока игра открыта у обоих. */
+   Список хранится в профиле этого браузера, а браузеры друзей спрашивают друг друга напрямую,
+   пока игра открыта у обоих. Аккаунт (js/account.js) хранит на сервере только код игрока и Эло. */
 (function (G) {
   'use strict';
   const FC = G.FC;
@@ -18,10 +18,10 @@
   };
   const elo = (v) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(FC.M.clamp(v, 100, 4000)) : 1200);
   // Карточку присылает другой игрок, поэтому верим только формату.
-  F.cleanCard = (c) => ({ uid: c && F.isUid(c.uid) ? c.uid : '', name: FC.Duel.cleanName(c && c.name), elo: elo(c && c.elo) });
+  F.cleanCard = (c) => ({ uid: c && F.isUid(c.uid) ? c.uid : '', name: FC.Duel.cleanName(c && c.name), elo: elo(c && c.elo), login: FC.Account.cleanLogin(c && c.login) });
   F.card = function () {
     const p = FC.Profile.cur();
-    return { uid: p.uid, name: FC.Duel.cleanName(FC.Profile.settings().duelName || p.name), elo: elo(p.eloD) };
+    return { uid: p.uid, name: FC.Duel.cleanName(FC.Profile.settings().duelName || p.name), elo: elo(p.eloD), login: FC.Account.me() ? FC.Account.me().login : '' };
   };
 
   // ------------------------------------------------------------ люди: друзья и те, с кем играли

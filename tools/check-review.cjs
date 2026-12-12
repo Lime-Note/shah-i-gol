@@ -3,7 +3,7 @@ const assert = require('node:assert/strict'), path = require('node:path');
 const root = process.env.GAME_ROOT || path.join(__dirname, '..');
 const store = {};
 globalThis.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; }, removeItem: (k) => { delete store[k]; } };
-for (const name of ['core', 'tactics', 'model', 'evalfn', 'rules', 'ai', 'engine', 'duel', 'duel-net', 'friends', 'profile', 'analysis', 'archive', 'views']) require(path.join(root, 'js', name + '.js'));
+for (const name of ['core', 'tactics', 'model', 'evalfn', 'rules', 'ai', 'engine', 'duel', 'duel-net', 'friends', 'account', 'profile', 'analysis', 'archive', 'views']) require(path.join(root, 'js', name + '.js'));
 const F = globalThis.FC, D = F.Duel, P = F.Profile;
 const wire = (x) => JSON.parse(JSON.stringify(x));
 

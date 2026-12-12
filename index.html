@@ -6,8 +6,8 @@
   <title>Шах и Гол</title>
   <link rel="icon" href="icon.png">
   <script>try { var t = JSON.parse(localStorage.getItem('shahigol.v1')).settings.theme; if (t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'; } catch (e) { /* первый запуск */ }</script>
-  <link rel="stylesheet" href="css/style.css?v=20261213-1">
-  <link rel="stylesheet" href="css/mobile.css?v=20261213-1">
+  <link rel="stylesheet" href="css/style.css?v=20261213-2">
+  <link rel="stylesheet" href="css/mobile.css?v=20261213-2">
   <meta name="theme-color" content="#237a34">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -88,6 +88,7 @@
         <button data-go="duel">🤝 Играть с другом по ссылке</button>
         <div class="menu-row"><button id="btnMenuCareer">🏆 Карьера</button><button id="btnMenuPuzzles">🧩 Задачи</button></div>
         <div class="menu-row"><button data-go="friends" id="btnMenuFriends">👥 Друзья</button><button data-go="matches">🕘 Мои матчи</button></div>
+        <button data-go="account" id="btnMenuAccount" class="hidden">🔑 Вход и регистрация</button>
         <button data-go="profile">Профиль и рейтинг</button>
         <button data-go="help">Как играть</button>
         <div class="menu-row"><button data-go="settings">Настройки</button><button data-theme-toggle data-long></button></div>
@@ -148,6 +149,13 @@
     </div>
   </div>
 
+  <div id="screen-account" class="screen hidden">
+    <div class="panel narrow">
+      <div class="panel-head"><h2 id="accHead">Аккаунт</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
+      <div id="accountBody"></div>
+    </div>
+  </div>
+
   <div id="screen-profile" class="screen hidden">
     <div class="panel wide">
       <div class="panel-head"><h2>Профиль и рейтинг</h2><button class="ghost" data-go="back">✕</button></div>
@@ -182,30 +190,31 @@
     </div>
   </div>
 
-  <script src="js/core.js?v=20261213-1"></script>
-  <script src="js/tactics.js?v=20261213-1"></script>
-  <script src="js/model.js?v=20261213-1"></script>
-  <script src="js/evalfn.js?v=20261213-1"></script>
-  <script src="js/rules.js?v=20261213-1"></script>
-  <script src="js/ai.js?v=20261213-1"></script>
-  <script src="js/engine.js?v=20261213-1"></script>
-  <script src="js/duel.js?v=20261213-1"></script>
-  <script src="js/duel-net.js?v=20261213-1"></script>
-  <script src="js/friends.js?v=20261213-1"></script>
-  <script src="js/worker-client.js?v=20261213-1"></script>
-  <script src="js/remote-ai.js?v=20261213-1"></script>
-  <script src="js/profile.js?v=20261213-1"></script>
-  <script src="js/sound.js?v=20261213-1"></script>
-  <script src="js/career.js?v=20261213-1"></script>
-  <script src="js/puzzles-data.js?v=20261213-1"></script>
-  <script src="js/puzzles.js?v=20261213-1"></script>
-  <script src="js/render.js?v=20261213-1"></script>
-  <script src="js/marks.js?v=20261213-1"></script>
-  <script src="js/combos.js?v=20261213-1"></script>
-  <script src="js/analysis.js?v=20261213-1"></script>
-  <script src="js/archive.js?v=20261213-1"></script>
-  <script src="js/views.js?v=20261213-1"></script>
-  <script src="js/ui.js?v=20261213-1"></script>
+  <script src="js/core.js?v=20261213-2"></script>
+  <script src="js/tactics.js?v=20261213-2"></script>
+  <script src="js/model.js?v=20261213-2"></script>
+  <script src="js/evalfn.js?v=20261213-2"></script>
+  <script src="js/rules.js?v=20261213-2"></script>
+  <script src="js/ai.js?v=20261213-2"></script>
+  <script src="js/engine.js?v=20261213-2"></script>
+  <script src="js/duel.js?v=20261213-2"></script>
+  <script src="js/duel-net.js?v=20261213-2"></script>
+  <script src="js/friends.js?v=20261213-2"></script>
+  <script src="js/account.js?v=20261213-2"></script>
+  <script src="js/worker-client.js?v=20261213-2"></script>
+  <script src="js/remote-ai.js?v=20261213-2"></script>
+  <script src="js/profile.js?v=20261213-2"></script>
+  <script src="js/sound.js?v=20261213-2"></script>
+  <script src="js/career.js?v=20261213-2"></script>
+  <script src="js/puzzles-data.js?v=20261213-2"></script>
+  <script src="js/puzzles.js?v=20261213-2"></script>
+  <script src="js/render.js?v=20261213-2"></script>
+  <script src="js/marks.js?v=20261213-2"></script>
+  <script src="js/combos.js?v=20261213-2"></script>
+  <script src="js/analysis.js?v=20261213-2"></script>
+  <script src="js/archive.js?v=20261213-2"></script>
+  <script src="js/views.js?v=20261213-2"></script>
+  <script src="js/ui.js?v=20261213-2"></script>
   <script>FC.UI.init();</script>
 </body>
 </html>

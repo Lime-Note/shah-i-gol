@@ -1,0 +1,14 @@
+-- Шах и Гол: аккаунты и Эло матчей с друзьями (Cloudflare D1 / SQLite).
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, login TEXT NOT NULL UNIQUE, uid TEXT NOT NULL UNIQUE,
+  salt TEXT NOT NULL, hash TEXT NOT NULL, elo INTEGER NOT NULL DEFAULT 1200,
+  games INTEGER NOT NULL DEFAULT 0, wins INTEGER NOT NULL DEFAULT 0, draws INTEGER NOT NULL DEFAULT 0, losses INTEGER NOT NULL DEFAULT 0,
+  t INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS users_elo ON users (elo);
+CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, user INTEGER NOT NULL, t INTEGER NOT NULL);
+-- w, b — игроки; rw, rb — что каждый сообщил о своём результате; done: 0 ждём, 1 засчитан, 2 спорный
+CREATE TABLE IF NOT EXISTS matches (id TEXT PRIMARY KEY, w INTEGER, b INTEGER, rw REAL, rb REAL, done INTEGER NOT NULL DEFAULT 0, dw INTEGER, db INTEGER, t INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, t INTEGER NOT NULL);
+-- начальный рейтинг для отдельных логинов, если он не 1200
+CREATE TABLE IF NOT EXISTS grants (login TEXT PRIMARY KEY, elo INTEGER NOT NULL);
