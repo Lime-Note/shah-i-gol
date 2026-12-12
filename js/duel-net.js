@@ -6,7 +6,7 @@
   'use strict';
   const FC = G.FC;
   const N = FC.DuelNet = {
-    version: 1,
+    version: 2,
     signal: 'wss://0.peerjs.com/peerjs',
     // Только прямое соединение. Для сетей, где оно невозможно, сюда можно добавить свой TURN-сервер.
     ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
@@ -97,7 +97,7 @@
   }
 
   // ------------------------------------------------------------ хозяин
-  // h: status(имя), hello(сообщение) → false, чтобы отказать; message(m); lost()
+  // h: status(имя), hello(сообщение), message(m), lost(сколько мс до обрыва от гостя ничего не приходило)
   N.host = function (room, h) {
     const links = new Map(); let cur = null, guest = null, closed = false;
     const on = {
@@ -111,7 +111,7 @@
         guest = String(d.token); const old = cur; cur = L; if (old) old.drop('replaced', true);
         h.hello(d);
       },
-      drop(L) { links.delete(L.cid); if (L === cur) { cur = null; if (!closed) h.lost(); } }
+      drop(L) { links.delete(L.cid); if (L === cur) { cur = null; if (!closed) h.lost(Date.now() - L.seen); } }
     };
     const sig = openSignal(PREFIX + room, {
       open: () => h.status('ready'), down: () => h.status('signal'), absent() {},
@@ -128,7 +128,7 @@
       }
     });
     return {
-      send: (o) => !!cur && cur.send(o), connected: () => !!cur,
+      send: (o) => !!cur && cur.send(o), connected: () => !!cur, quiet: () => (cur ? Date.now() - cur.seen : Infinity),
       close() { closed = true; links.forEach((L) => L.drop('bye', true)); links.clear(); cur = null; setTimeout(() => sig.close(), 100); }
     };
   };

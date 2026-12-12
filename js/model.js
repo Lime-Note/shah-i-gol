@@ -11,7 +11,7 @@
     if (!outs.length) throw new Error('No action outcomes');
     // Resolve success versus failure before choosing a concrete defender or rebound.
     // Otherwise splitting a 60% defence between three players incorrectly loses to a 40% goal.
-    const success = new Set(['goal','ok','keep','foul']);
+    const success = new Set(['goal','ok','keep','foul','free']);
     const hasContest = outs.some(o => success.has(o.k));
     let candidates=outs;
     if(hasContest){
@@ -357,6 +357,14 @@
       const gd = Math.hypot(ex[gki] - qx, ey[gki] - qy);
       const pc = rem * 0.85 * osk.gk * M.sig((m.moveR * 0.45 + 1.5 - gd) / 1.2);
       if (pc > 0.002) { out.push({ k: 'int', p: pc, by: gki, x: qx, y: qy }); rem -= pc; }
+    }
+    if (opt && opt.free) {
+      // пас дальше круга партнёра: мяч ложится в точку, и его забирает тот, кто окажется ближе всех
+      out.push({ k: 'free', p: rem * pAcc, x: qx, y: qy });
+      const l = D > 0.1 ? Math.min(3, 0.6 * sigma) / D : 0;
+      out.push({ k: 'loose', p: rem * (1 - pAcc), x: qx + (qx - px0) * l, y: qy + (qy - py0) * l, spread: Math.max(1.5, sigma) });
+      out.meta = { sigma, Rc, pAcc };
+      return out;
     }
     const reachable = M.sig((m.ctrlR * 1.3 - gap) / 0.7);
     let pWin = T.loft ? M.sig((dq - gap - 0.2) / 1.0) : M.sig((dq - gap - 0.4) / 0.7);

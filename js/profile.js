@@ -7,7 +7,7 @@
 
   const defaults = () => ({
     current: null, profiles: {},
-    settings: { labels: true, offside: true, trails: true, lanes: true, speed: 'normal', serverUrl: '', autoBest: false, sound: true, volume: 0.7, crowd: true, quiet: true, fx: true }
+    settings: { labels: true, offside: true, trails: true, lanes: true, speed: 'normal', serverUrl: '', autoBest: false, sound: true, volume: 0.7, crowd: true, quiet: true, fx: true, theme: 'light' }
   });
   P.load = function () {
     let d = null;

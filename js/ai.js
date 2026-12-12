@@ -42,6 +42,8 @@
     if (d > Rr) { x = px[i] + dx / d * Rr; y = py[i] + dy / d * Rr; }
     return [M.clamp(x, 0.3, W.L - 0.3), M.clamp(y, 0.3, W.Wd - 0.3)];
   };
+  // Пас в свободную зону: точка дальше круга партнёра, но не дальше двух его ходов.
+  AI.freeRadius = function (W, i) { const r = AI.radius(W, i); return r + (W.down[i] ? r / 0.35 : r); };
   AI.backward = (W, c, qx, px) => Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], px[c]) - 1;
 
   // ------------------------------------------------------------ outcomes & values
@@ -54,7 +56,7 @@
     const offside = !(restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner');
     const T = FC.PASS_TYPES[a.type];
     const notBack = T.backheel ? !(Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], S.sx[c]) - 1) : false;
-    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack });
+    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free: !!a.free });
     if (T.oneTwo) { for (const o of outs) if (o.k === 'ok') o.ret = c; return outs; }
     const rv = a.recv !== undefined ? a.recv : (recvOf ? recvOf(r) : null);
     return rv ? Model.receptionExpand(W, S, c, outs, a, rv) : outs;
@@ -563,6 +565,7 @@
       case 'tkl': return 'отбор: мяч забирает ' + nmS(x.by);
       case 'foul': return 'фол';
       case 'ok': return mine ? 'пас доходит до ' + nm(x.by) : 'пас соперника доходит до его №' + W.num[x.by];
+      case 'free': return 'мяч ложится в свободную зону';
       case 'keep': return x.v < 0 ? 'соперник сохраняет мяч и проходит дальше' : 'мяч остаётся у вашей команды';
       case 'held': case 'parry': return 'сейв вратаря';
       case 'miss': return 'удар мимо';
@@ -669,7 +672,7 @@
     if (b.kind === 'dribble') return FC.DRIBBLE_TYPES[b.dtype || 'carry'].name + ' ' + mv(b.tx, b.ty);
     if (b.kind === 'pass') {
       const T = FC.PASS_TYPES[b.type];
-      return T.name + ' на №' + W.num[b.to] + (b.qx != null ? ' (в зону)' : '');
+      return T.name + ' на №' + W.num[b.to] + (b.free ? ' (в свободную зону)' : b.qx != null ? ' (в зону)' : '');
     }
     if (b.kind === 'shot') {
       const T = FC.SHOT_TYPES[b.type];
@@ -788,7 +791,7 @@
     if (res.sit === 'carrier') {
       const sk = (a, list) => {
         if (!a.ball) return 0;
-        if (a.ball.kind === 'pass') return succ(list, ['ok']);
+        if (a.ball.kind === 'pass') return succ(list, ['ok', 'free']);
         if (a.ball.kind === 'shot') return succ(list, ['goal']);
         return succ(list, ['keep']);
       };

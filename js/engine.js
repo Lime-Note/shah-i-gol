@@ -286,6 +286,10 @@
       if (act.kind === 'pass' && act.qx != null) {
         const p = FC.AI.clampTo(W, act.to, px, py, act.qx, act.qy, FC.AI.radius(W, act.to));
         S.ex[act.to] = p[0]; S.ey[act.to] = p[1];
+        if (act.free) {
+          const q = FC.AI.clampTo(W, act.to, px, py, act.qx, act.qy, FC.AI.freeRadius(W, act.to));
+          act = Object.assign({}, act, { qx: q[0], qy: q[1] });
+        }
       }
       if (act.kind === 'dribble' || act.kind === 'hold') { S.ex[c] = act.tx; S.ey[c] = act.ty; }
       outs = FC.AI.actionOutcomes(W, S, c, act, restart);
@@ -339,6 +343,14 @@
           events.push({ type: 'loose', text: head + (o.recvFail ? ' · «' + RT.name + '» не удался — мяч отскочил' : ' · передача ' + RT.done + ' неточная') });
         }
       } else if (o.k === 'ok') { st.passesOk[tc]++; bp.push({ t: 1, x: o.x, y: o.y, loft: !!T.loft }); events.push({ type: 'pass', text: T.name + ': ' + name(c) + ' → ' + name(o.by) }); }
+      else if (o.k === 'free') {
+        const w = r.ball.owner, head = T.name + ': ' + name(c) + ' → ';
+        bp.push({ t: w >= 0 ? 0.9 : 1, x: o.x, y: o.y, loft: !!T.loft });
+        if (w >= 0) bp.push({ t: 1, x: r.px[w], y: r.py[w] });
+        if (w >= 0 && W.team[w] === tc) { st.passesOk[tc]++; events.push({ type: 'pass', text: head + name(w) }); }
+        else if (w >= 0) events.push({ type: 'int', text: 'Пас на ход достался ' + (W.team[w] === match.userTeam ? 'вашей команде: ' : 'сопернику: ') + '№' + W.num[w], team: W.team[w] });
+        else events.push({ type: 'free', text: head + 'свободная зона. Мяч ничейный, ' + name(act.to) + ' бежит к нему' });
+      }
       else if (o.k === 'int') { bp.push({ t: Math.min(1, t0 + 0.75), x: r.px[o.by], y: r.py[o.by], loft: !!T.loft }); events.push({ type: 'int', text: 'Перехват: ' + name(o.by), team: W.team[o.by] }); }
       else if (o.k === 'lost') { events.push({ type: 'int', text: 'Финт не прошёл — мяч у ' + name(o.by), team: W.team[o.by] }); }
       else if (o.k === 'off') { events.push({ type: 'off', text: 'Офсайд! Штрафной в пользу ' + (tc === match.userTeam ? 'соперника' : 'вашей команды') }); }
@@ -452,8 +464,9 @@
     }
     const acc = accN ? accSum / accN : 0;
     const [a, b] = match.score;
-    const result = a === b ? 0.5 : (a > b) === (match.userTeam === 0) ? 1 : 0;
-    return { counts, acc, result, score: [a, b], gameRating: Engine.ratingFromAcc(acc), stats: match.stats };
+    // просроченное время важнее счёта, как в шахматах
+    const result = match.flag >= 0 ? (match.flag === match.userTeam ? 0 : 1) : a === b ? 0.5 : (a > b) === (match.userTeam === 0) ? 1 : 0;
+    return { counts, acc, graded: accN, result, score: [a, b], gameRating: Engine.ratingFromAcc(acc), stats: match.stats };
   };
   Engine.ratingFromAcc = function (acc) {
     const pts = [[0, 100], [40, 400], [50, 600], [60, 900], [70, 1200], [80, 1600], [88, 2000], [94, 2400], [98, 2800], [100, 3000]];

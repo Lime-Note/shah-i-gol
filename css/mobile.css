@@ -1,13 +1,13 @@
 /* Mobile match screen: fixed pitch, scrollable commands, large touch controls. */
-input[type=password],input[type=url] { font:inherit; border:1px solid var(--line);border-radius:8px;padding:10px; }
+input[type=password],input[type=url] { font:inherit; border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--surface);color:var(--text); }
 .api-settings { border-top:1px solid var(--line);margin-top:20px;padding-top:12px; }
 .api-settings label { display:grid;gap:6px;margin:12px 0; }
 .api-settings input { width:100%;min-width:0; }
-.tactics-panel { margin-bottom:12px;background:#edf5ee;border:1px solid #bfd4c2;border-radius:10px;padding:10px; }
+.tactics-panel { margin-bottom:12px;background:var(--ok-bg2);border:1px solid var(--ok-line);border-radius:10px;padding:10px; }
 .tactics-panel summary { cursor:pointer;font-weight:650;line-height:1.5; }
 .tactics-panel[open] summary { margin-bottom:10px; }
 .tactics-panel select { width:100%; }
-input,select,option { color:var(--text);color-scheme:light; }
+input,select,option { color:var(--text); }
 .popup { max-height:calc(100% - 16px);overflow-y:auto;overscroll-behavior:contain; }
 #app { height:100dvh; }
 #pitchwrap.zoomed { overflow:auto;touch-action:pan-x pan-y; }
@@ -53,7 +53,7 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  #goalflash { font-size:48px; }
  #coachbox { max-width:calc(100% - 12px); }
  #viewbanner { width:95%;border-radius:8px;font-size:12px;bottom:4px; }
- #btnGo { position:sticky;bottom:0;z-index:3;box-shadow:0 -4px 12px rgba(255,255,255,.9); }
+ #btnGo { position:sticky;bottom:0;z-index:3;box-shadow:0 -4px 12px var(--card); }
  kbd { display:none; }
  .tactics-panel summary { font-size:14px; }
 }
@@ -77,20 +77,20 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  #main { padding:4px 8px;display:flex;min-height:0;overflow:hidden; }
  #pitchwrap { flex:1;width:100%;height:100%;min-height:0; }
  #hintbar { display:none; }
- body.match-visible #mobileControls { display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(124px,1.3fr);gap:6px;flex:none;padding:5px max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));background:#fff; }
+ body.match-visible #mobileControls { display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) minmax(124px,1.3fr);gap:6px;flex:none;padding:5px max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));background:var(--surface); }
  #mobileControls button { min-height:54px;padding:8px 5px;font-weight:650;font-size:15px; }
  #side { display:none; }
- #side[data-mobile-window] { display:flex;position:fixed;inset:10px auto 10px 50%;transform:translateX(-50%);width:calc(100vw - 24px);max-width:840px;height:auto;max-height:calc(100dvh - 20px);padding:0 14px 16px;border:1px solid #d5ded8;border-radius:16px;background:#fff;box-shadow:0 18px 80px #0006;z-index:61;overflow:auto;gap:8px; }
+ #side[data-mobile-window] { display:flex;position:fixed;inset:10px auto 10px 50%;transform:translateX(-50%);width:calc(100vw - 24px);max-width:840px;height:auto;max-height:calc(100dvh - 20px);padding:0 14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--surface);box-shadow:0 18px 80px #0006;z-index:61;overflow:auto;gap:8px; }
  #side > * { display:none;flex:none; }
- #side[data-mobile-window] #mobileWindowHead { display:flex;position:sticky;top:0;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;background:#fff;z-index:4;border-bottom:1px solid var(--line); }
+ #side[data-mobile-window] #mobileWindowHead { display:flex;position:sticky;top:0;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;background:var(--surface);z-index:4;border-bottom:1px solid var(--line); }
  #mobileWindowHead h2 { margin:0;font-size:20px; }
- #mobileWindowClose { flex:none;min-width:132px;background:#eef5ef; }
+ #mobileWindowClose { flex:none;min-width:132px;background:var(--ok-bg2); }
  #mobileBackdrop:not(.hidden),#mobilePopupBackdrop:not(.hidden) { display:block;position:fixed;inset:0;background:#10251caa;z-index:60; }
  #mobilePopupBackdrop:not(.hidden) { z-index:65; }
  #side[data-mobile-window="roster"] #mobileRoster,#side[data-mobile-window="pass"] #mobileRoster,#side[data-mobile-window="defend"] #mobileRoster { display:block; }
  .mobile-roster-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px; }
  .mobile-roster-grid button { display:flex;flex-direction:column;align-items:flex-start;gap:5px;text-align:left;min-height:92px;padding:12px; }
- .mobile-roster-grid b { font-size:20px; }.mobile-roster-grid small { color:#526052;font-size:13px; }
+ .mobile-roster-grid b { font-size:20px; }.mobile-roster-grid small { color:var(--muted);font-size:13px; }
  #side[data-mobile-window="actions"] #actions { display:block; }
  #side[data-mobile-window="actions"] #sitcard { display:block; }
  #side[data-mobile-window="actions"] #actions > .tactics-panel,#side[data-mobile-window="actions"] #actions > .combo-panel,#side[data-mobile-window="actions"] #actions > .pchips,#side #btnGo { display:none; }
@@ -110,15 +110,15 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  #side .combo-panel { margin:0; }
  #pitchwrap .popup { position:fixed;inset:12px auto auto 50% !important;transform:translateX(-50%);width:calc(100vw - 24px);max-width:840px;min-width:0;max-height:calc(100dvh - 24px);padding:12px;z-index:66;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;overflow:auto; }
  #pitchwrap .popup h4,#pitchwrap .popup .desc { grid-column:1/-1;font-size:16px; }
- #pitchwrap .popup button { min-height:56px;border:1px solid var(--line);background:#f4f7f4;padding:12px;font-size:16px; }
+ #pitchwrap .popup button { min-height:56px;border:1px solid var(--line);background:var(--btn);padding:12px;font-size:16px; }
  #pitchwrap .popup button small { font-size:13px; }
- #pitchwrap .popup .mobile-popup-close { grid-column:1/-1;position:sticky;top:0;justify-self:end;width:auto;min-width:140px;background:#fff;z-index:2; }
+ #pitchwrap .popup .mobile-popup-close { grid-column:1/-1;position:sticky;top:0;justify-self:end;width:auto;min-width:140px;background:var(--surface);z-index:2; }
  #pitchwrap .popup .desc { min-height:0; }
  .screen { padding:8px; }
  .panel,.menu-card { max-height:calc(100dvh - 16px);overflow:auto;padding:16px; }
  .opts { grid-template-columns:repeat(2,minmax(0,1fr)); }
  .opt { min-height:60px;padding:14px; }
- .panel-head { position:sticky;top:-16px;background:#fff;z-index:2;padding:8px 0; }
+ .panel-head { position:sticky;top:-16px;background:var(--surface);z-index:2;padding:8px 0; }
  .panel-foot { gap:12px; }
  .panel-foot button { min-height:54px; }
  #rotatePhone .rotate-icon { font-size:80px;color:#75d187; }
@@ -130,3 +130,13 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  body.match-visible #rotatePhone { display:grid;place-items:center;position:fixed;inset:0;padding:24px;text-align:center;background:#142b20;color:#fff;z-index:1000; }
  body.match-visible #app { visibility:hidden; }
 }
+@media (max-width:1000px), (pointer:coarse) and (max-width:1400px) {
+ #drawbar { left:6px;bottom:6px;gap:2px; }
+ #drawbar button { width:42px;height:42px; }
+ #drawbar.open { display:grid;grid-template-columns:repeat(3,40px);gap:2px; }
+ #drawbar.open.hidden { display:none; }
+ #drawbar.open button { width:40px;height:40px; }
+ #drawbar.open i { display:none; }
+ #scoreboard .tc { font-size:16px; }
+}
+

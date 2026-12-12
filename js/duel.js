@@ -20,13 +20,26 @@
     return {
       mode: c.mode, rules: c.rules, length: c.length, idle: c.idle === 'stay' ? 'stay' : 'auto',
       formation: has(forms, c.formation) ? c.formation : first, oppFormation: has(forms, c.oppFormation) ? c.oppFormation : first,
-      first: c.first === 1 ? 1 : 0
+      first: c.first === 1 ? 1 : 0, clock: has(FC.CLOCKS, c.clock) ? c.clock : 'none'
     };
   };
   D.cleanTactics = (t) => ({
     tempo: t && has(FC.Tactics.tempo, t.tempo) ? t.tempo : 'balanced',
     defense: t && ['compact', 'press'].includes(t.defense) ? t.defense : 'balanced'
   });
+
+  // ------------------------------------------------------------ часы
+  // ms — остаток [белые, чёрные] на момент t, run — чьи часы идут. Ведёт их хозяин, гость только показывает.
+  const K = D.Clock = {
+    create(id, now) { const c = FC.CLOCKS[id]; return c && c.base ? { ms: [c.base, c.base], run: [false, false], t: now } : null; },
+    left: (c, s, now) => Math.max(0, c.ms[s] - (c.run[s] ? Math.max(0, now - c.t) : 0)),
+    set(c, run, now) { c.ms = [K.left(c, 0, now), K.left(c, 1, now)]; c.run = [!!run[0], !!run[1]]; c.t = now; },
+    add(c, id, now) { K.set(c, c.run, now); c.ms = c.ms.map((v) => v + FC.CLOCKS[id].inc); },
+    // Сторона, у которой время вышло, или -1.
+    fallen(c, now) { const s = K.left(c, 0, now) <= K.left(c, 1, now) ? 0 : 1; return c.run[s] && K.left(c, s, now) <= 0 ? s : -1; },
+    clean(m, now) { const v = (i) => M.clamp(num(m.ms && m.ms[i]), 0, 86400000); return { ms: [v(0), v(1)], run: [!!(m.run && m.run[0] === true), !!(m.run && m.run[1] === true)], t: now }; },
+    text(ms) { const s = Math.floor(ms / 1000); return ms < 10000 ? (Math.floor(ms / 100) / 10).toFixed(1).replace('.', ',') : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  };
 
   function cleanBall(match, i, b) {
     if (!b) return null;
@@ -35,7 +48,7 @@
     if (b.kind === 'pass') {
       if (!mate(b.to) || !ars.pass.includes(b.type)) return null;
       const o = { kind: 'pass', type: b.type, to: b.to };
-      if (isNum(b.qx) && isNum(b.qy)) { o.qx = b.qx; o.qy = b.qy; }
+      if (isNum(b.qx) && isNum(b.qy)) { o.qx = b.qx; o.qy = b.qy; if (b.free === true) o.free = true; }
       return o;
     }
     if (b.kind === 'shot') {

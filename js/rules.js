@@ -143,6 +143,7 @@
         // No uncertainty spread: the landing point is exact.
         break;
       }
+      case 'free': R.looseAt(W, px, py, o.x, o.y, tc, res); break;
       case 'none': R.looseAt(W, px, py, o.x, o.y, -1, res); break;
       case 'goal': res.goalFor = tc; break;
       case 'held': {

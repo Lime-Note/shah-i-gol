@@ -20,6 +20,7 @@
       const receiver=next.players[a.to];
       if(!receiver||receiver.team!==match.userTeam)throw Error('Выберите партнёра для паса');
       if(a.qx!=null){const p=FC.AI.clampTo(W,a.to,px,py,a.qx,a.qy,FC.AI.radius(W,a.to));receiver.x=p[0];receiver.y=p[1];}
+      if(a.free&&Math.hypot(receiver.x-a.qx,receiver.y-a.qy)>W.m.ctrlR){next.ball={owner:-1,x:a.qx,y:a.qy};return next;}
       let owner=a.to;
       const recv=orders[a.to]&&orders[a.to].recv;
       if(FC.PASS_TYPES[a.type].oneTwo)next.pendingReturn={from:a.to,to:c};

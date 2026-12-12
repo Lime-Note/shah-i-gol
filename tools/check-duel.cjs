@@ -1,7 +1,7 @@
 // Проверка матча двух людей без браузера и сети: node tools/check-duel.cjs
 const assert = require('node:assert/strict'), path = require('node:path');
 const root = process.env.GAME_ROOT || path.join(__dirname, '..');
-for (const name of ['core', 'tactics', 'model', 'evalfn', 'rules', 'ai', 'engine', 'duel']) require(path.join(root, 'js', name + '.js'));
+for (const name of ['core', 'tactics', 'model', 'evalfn', 'rules', 'ai', 'engine', 'duel', 'marks']) require(path.join(root, 'js', name + '.js'));
 const F = globalThis.FC, D = F.Duel;
 const wire = (x) => JSON.parse(JSON.stringify(x));
 const cfgOf = (mode, extra) => Object.assign(D.cleanCfg({ mode, rules: mode === '4v4' ? 'street' : 'fifa', length: 'short' }), { control: 'team', duel: true }, extra);
@@ -75,6 +75,60 @@ async function main() {
     assert.equal(D.cleanName('‮  Вася\n'), 'Вася'); assert.equal(D.cleanName(''), 'Друг');
   }
 
+  // Часы: идут только у того, кто думает; просроченное время важнее счёта.
+  {
+    const C = D.Clock, c = C.create('blitz', 1000);
+    assert.equal(C.create('none', 0), null); assert.equal(D.cleanCfg({ mode: '5v5', rules: 'fifa', length: 'short', clock: 'constructor' }).clock, 'none');
+    assert.equal(D.cleanCfg({ mode: '5v5', rules: 'fifa', length: 'short', clock: 'rapid' }).clock, 'rapid');
+    C.set(c, [true, false], 1000); assert.equal(C.left(c, 0, 61000), 240000); assert.equal(C.left(c, 1, 61000), 300000);
+    C.set(c, [false, true], 61000); assert.equal(C.left(c, 0, 99000), 240000);
+    C.set(c, [false, false], 71000); C.add(c, 'blitz', 80000); assert.deepEqual(c.ms, [245000, 295000]);
+    C.set(c, [true, true], 80000); assert.equal(C.fallen(c, 324999), -1); assert.equal(C.fallen(c, 325000), 0); assert.equal(C.left(c, 0, 1e9), 0);
+    assert.deepEqual(C.clean({ ms: ['x', -5], run: [1, true] }, 7), { ms: [0, 0], run: [false, true], t: 7 });
+    assert.equal(C.text(300000), '5:00'); assert.equal(C.text(61999), '1:01'); assert.equal(C.text(9940), '9,9'); assert.equal(C.text(0), '0,0');
+    for (const side of [0, 1]) { const g = create(cfgOf('5v5'), side); g.score = [3, 0]; g.flag = 0; g.over = true; assert.equal(F.Engine.summary(g).result, side); }
+  }
+
+  // Рисунки: случайный клик не оставляет следа, ластик и очистка отменяются.
+  {
+    const K = F.Marks, line = (t, x0, y0, x1, y1) => { K.begin(t, 'pink', x0, y0, 1); K.move(x1, y1); return K.end(0.5); };
+    assert.equal(line('arrow', 5, 5, 5.1, 5), false); assert.equal(K.list.length, 0);
+    assert.ok(line('arrow', 0, 0, 10, 0)); assert.ok(line('ring', 20, 10, 23, 10)); assert.equal(K.list[1].r, 3);
+    assert.equal(K.dist(K.list[0], 5, 2), 2); assert.equal(K.dist(K.list[1], 20, 10), 3);
+    K.begin('erase', null, 5, 0.3, 0.5); K.end(); assert.equal(K.list.length, 1);
+    K.clear(); assert.equal(K.list.length, 0); K.undo(); K.undo(); assert.equal(K.list.length, 2); K.reset(); assert.equal(K.canUndo(), false);
+  }
+  // Пас в свободную зону: мяч ложится дальше круга партнёра, подобрать его можно следующим ходом.
+  {
+    const set = (side, foe) => {
+      const g = create(cfgOf('5v5'), 0), L = g.m.L, Wd = g.m.W, me = side * 5, op = 5 - me;
+      const put = (i, x, y) => Object.assign(g.players[i], side ? { x: L - x, y: Wd - y } : { x, y });
+      [[2, 10], [8, 17], [8, 3], [12, 10], [16, 5]].forEach((s, i) => put(me + i, ...s));
+      [[38, 10], [30, 18], [32, 16], [34, 18], foe].forEach((s, i) => put(op + i, ...s));
+      const c = me + 3, p = g.players[c]; g.restart = null; g.ball = { owner: c, x: p.x, y: p.y };
+      return { g, c, to: me + 4, pt: (x, y) => (side ? [L - x, Wd - y] : [x, y]), p };
+    };
+    const play = (side, foe, qx, qy) => {
+      const s = set(side, foe), [x, y] = s.pt(qx, qy), o = { [s.c]: { tx: s.p.x, ty: s.p.y, ball: { kind: 'pass', type: 'through', to: s.to, qx: x, qy: y, free: true } } };
+      return Object.assign(s, { pk: D.resolve(s.g, side ? [{}, wire(o)] : [wire(o), {}], bal)[side] });
+    };
+    for (const side of [0, 1]) {
+      const a = play(side, [30, 15], 24, 5), st = a.pk.state, [x, y] = a.pt(24, 5), run = F.AI.radius(F.Model.makeWorld(a.g), a.to);
+      assert.equal(st.ball.owner, -1); assert.ok(Math.hypot(st.ball.x - x, st.ball.y - y) < 1e-6);
+      const r = st.players[a.to], p0 = a.g.players[a.to];
+      assert.ok(Math.abs(Math.hypot(r.x - p0.x, r.y - p0.y) - run) < 1e-6, 'партнёр бежит к мячу в полную силу');
+      assert.ok(a.pk.events.some((e) => e.type === 'free'));
+      D.apply(a.g, D.cleanState(a.g, wire(st)));
+      const o = { [a.to]: { tx: x, ty: y } };
+      assert.equal(D.resolve(a.g, side ? [{}, o] : [o, {}], bal)[side].state.ball.owner, a.to, 'следующим ходом мяч подобран');
+      // соперник, оказавшийся в этой точке, забирает мяч; слишком далёкая точка подтягивается
+      assert.equal(play(side, [24.3, 5.8], 24, 5).pk.state.ball.owner, 9 - side * 5);
+      const far = play(side, [30, 15], 39, 5), b = far.pk.state.ball, fp = far.g.players[far.to];
+      assert.ok(b.owner >= 0 || Math.hypot(b.x - fp.x, b.y - fp.y) <= 2 * run + 3.1);
+    }
+  }
+  assert.ok(!F.Tactics.zones.some((z) => z[0] === 'cb') && !F.Tactics.major.has('cb'));
+
   // 5. Целые матчи: хозяин и гость после каждого хода видят одну и ту же позицию; оценка есть у обоих.
   for (const mode of ['4v4', '5v5', '11v11']) for (const idle of ['auto', 'stay']) {
     const cfg = cfgOf(mode, { idle }), host = create(cfg, 0), guest = create(cfg, 1);
@@ -88,7 +142,8 @@ async function main() {
         if (c >= 0 && m.ctrl[c]) {
           const r = m.restart ? m.restart.type : null;
           const opts = F.AI.genBallActions(W, Float64Array.from(px), Float64Array.from(py), c, r, m.lvl.arsenal, {});
-          const a = opts[Math.floor(rnd() * opts.length)];
+          let a = opts[Math.floor(rnd() * opts.length)];
+          if (a.kind === 'pass' && r !== 'throw' && rnd() < 0.4) { const q = m.players[a.to], R = F.AI.freeRadius(W, a.to), g = rnd() * 6.28; a = { kind: 'pass', type: 'through', to: a.to, qx: q.x + Math.cos(g) * R, qy: q.y + Math.sin(g) * R, free: true }; }
           out[c] = a.kind === 'dribble' || a.kind === 'hold' ? { tx: a.tx, ty: a.ty, ball: a } : { tx: px[c], ty: py[c], ball: a };
         }
         return wire(out);

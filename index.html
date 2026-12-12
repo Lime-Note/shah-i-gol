@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Шах и Гол</title>
   <link rel="icon" href="icon.png">
-  <link rel="stylesheet" href="css/style.css?v=20261212-1">
-  <link rel="stylesheet" href="css/mobile.css?v=20261212-1">
+  <script>try { var t = JSON.parse(localStorage.getItem('shahigol.v1')).settings.theme; if (t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'; } catch (e) { /* первый запуск */ }</script>
+  <link rel="stylesheet" href="css/style.css?v=20261212-2">
+  <link rel="stylesheet" href="css/mobile.css?v=20261212-2">
   <meta name="theme-color" content="#237a34">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -17,7 +18,9 @@
       <div class="brand"><span class="logo">♞</span><span>ШАХ И ГОЛ</span></div>
       <div id="scoreboard" class="hidden">
         <span class="team"><i class="chip w"></i>Белые <small id="whoW">(вы)</small></span>
+        <span id="tcW" class="tc hidden" title="Время белых"></span>
         <span id="score">0 : 0</span>
+        <span id="tcB" class="tc hidden" title="Время чёрных"></span>
         <span class="team">Чёрные <small id="whoB"></small><i class="chip b"></i></span>
         <span class="sep"></span>
         <span id="clock">0'</span>
@@ -25,6 +28,7 @@
       </div>
       <div id="badges"></div>
       <div class="top-actions">
+        <button id="btnTheme" class="ghost" data-theme-toggle></button>
         <button id="btnHelpTop" class="ghost" title="Как играть">?</button>
         <button id="btnMenu" class="ghost">Меню</button>
       </div>
@@ -39,6 +43,7 @@
         <div id="viewbanner" class="hidden">Позиция до хода: <b class="c-run">синим</b> — ваш ход, <b class="c-ghost">бирюзовым</b> — лучший. <kbd>H</kbd> — вернуться</div>
         <div id="coachbox" class="hidden"></div>
         <div id="duelbar" class="duelbar hidden" role="status"></div>
+        <div id="drawbar" class="hidden" role="toolbar" aria-label="Рисование на поле"></div>
         <div id="toasts"></div>
         <div id="goalflash" class="hidden">ГОЛ!</div>
         <div id="passmenu" class="popup hidden"></div>
@@ -83,7 +88,7 @@
         <div class="menu-row"><button id="btnMenuCareer">🏆 Карьера</button><button id="btnMenuPuzzles">🧩 Задачи</button></div>
         <button data-go="profile">Профиль и рейтинг</button>
         <button data-go="help">Как играть</button>
-        <button data-go="settings">Настройки</button>
+        <div class="menu-row"><button data-go="settings">Настройки</button><button data-theme-toggle data-long></button></div>
       </div>
     </div>
   </div>
@@ -151,25 +156,26 @@
     </div>
   </div>
 
-  <script src="js/core.js?v=20261212-1"></script>
-  <script src="js/tactics.js?v=20261212-1"></script>
-  <script src="js/model.js?v=20261212-1"></script>
-  <script src="js/evalfn.js?v=20261212-1"></script>
-  <script src="js/rules.js?v=20261212-1"></script>
-  <script src="js/ai.js?v=20261212-1"></script>
-  <script src="js/engine.js?v=20261212-1"></script>
-  <script src="js/duel.js?v=20261212-1"></script>
-  <script src="js/duel-net.js?v=20261212-1"></script>
-  <script src="js/worker-client.js?v=20261212-1"></script>
-  <script src="js/remote-ai.js?v=20261212-1"></script>
-  <script src="js/profile.js?v=20261212-1"></script>
-  <script src="js/sound.js?v=20261212-1"></script>
-  <script src="js/career.js?v=20261212-1"></script>
-  <script src="js/puzzles-data.js?v=20261212-1"></script>
-  <script src="js/puzzles.js?v=20261212-1"></script>
-  <script src="js/render.js?v=20261212-1"></script>
-  <script src="js/combos.js?v=20261212-1"></script>
-  <script src="js/ui.js?v=20261212-1"></script>
+  <script src="js/core.js?v=20261212-2"></script>
+  <script src="js/tactics.js?v=20261212-2"></script>
+  <script src="js/model.js?v=20261212-2"></script>
+  <script src="js/evalfn.js?v=20261212-2"></script>
+  <script src="js/rules.js?v=20261212-2"></script>
+  <script src="js/ai.js?v=20261212-2"></script>
+  <script src="js/engine.js?v=20261212-2"></script>
+  <script src="js/duel.js?v=20261212-2"></script>
+  <script src="js/duel-net.js?v=20261212-2"></script>
+  <script src="js/worker-client.js?v=20261212-2"></script>
+  <script src="js/remote-ai.js?v=20261212-2"></script>
+  <script src="js/profile.js?v=20261212-2"></script>
+  <script src="js/sound.js?v=20261212-2"></script>
+  <script src="js/career.js?v=20261212-2"></script>
+  <script src="js/puzzles-data.js?v=20261212-2"></script>
+  <script src="js/puzzles.js?v=20261212-2"></script>
+  <script src="js/render.js?v=20261212-2"></script>
+  <script src="js/marks.js?v=20261212-2"></script>
+  <script src="js/combos.js?v=20261212-2"></script>
+  <script src="js/ui.js?v=20261212-2"></script>
   <script>FC.UI.init();</script>
 </body>
 </html>
