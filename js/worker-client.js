@@ -1,7 +1,7 @@
 (function(G){
   'use strict';
   const F=G.FC,L=F.LocalSearch={};
-  const workerURL=typeof document!=='undefined'?new URL('search-worker.js',document.currentScript.src):null;
+  const workerURL=typeof document!=='undefined'?new URL('search-worker.js'+new URL(document.currentScript.src).search,document.currentScript.src):null;
   let worker=null,serial=0;
   L.prepare=async function(match){
     if(!workerURL||typeof Worker==='undefined'||G.location?.protocol==='file:')return F.Engine.prepare(match);

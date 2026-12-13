@@ -56,7 +56,9 @@
     if (b.kind === 'shot') {
       if (!ars.shot.includes(b.type)) return null;
       const inner = m.goalW / 2;
-      return { kind: 'shot', type: b.type, aimY: M.clamp(num(b.aimY, m.W / 2), m.W / 2 - inner, m.W / 2 + inner) };
+      const o = { kind: 'shot', type: b.type, aimY: M.clamp(num(b.aimY, m.W / 2), m.W / 2 - inner, m.W / 2 + inner) };
+      if (isNum(b.mx) && isNum(b.my)) { o.mx = M.clamp(b.mx, 0, m.L); o.my = M.clamp(b.my, 0, m.W); }
+      return o;
     }
     if (b.kind === 'dribble' || b.kind === 'hold') {
       return { kind: b.kind, dtype: ars.dribble.includes(b.dtype) ? b.dtype : 'carry', tx: num(b.tx, p.x), ty: num(b.ty, p.y) };
@@ -67,6 +69,8 @@
     const p = match.players[i], o = { tx: num(a.tx, p.x), ty: num(a.ty, p.y) };
     const b = cleanBall(match, i, a.ball); if (b) o.ball = b;
     if (a.slide === true) o.slide = true;
+    if (a.slide === true && a.slideOut === true) o.slideOut = true;
+    if (a.dive === true && p.gk) o.dive = true;
     if (a.auto === true) o.auto = true;
     if (a.autoMove === true) o.autoMove = true;
     const r = a.recv;
@@ -123,7 +127,8 @@
           if (Number.isInteger(k.att) && k.att >= 0 && k.att < n) o.att = k.att;
           return o;
         }),
-        owner: Number.isInteger(pk.anim.owner) && pk.anim.owner < n ? pk.anim.owner : -1
+        owner: Number.isInteger(pk.anim.owner) && pk.anim.owner < n ? pk.anim.owner : -1,
+        arrive: pk.anim.arrive && typeof pk.anim.arrive === 'object' ? Object.fromEntries(Object.entries(pk.anim.arrive).filter(([k, v]) => Number.isInteger(+k) && +k >= 0 && +k < n && isNum(v)).map(([k, v]) => [k, M.clamp(v, 0.05, 1)])) : null
       },
       goalFor: pk.goalFor === 0 || pk.goalFor === 1 ? pk.goalFor : -1,
       act: a && ((a.kind === 'pass' && has(FC.PASS_TYPES, a.type)) || (a.kind === 'shot' && has(FC.SHOT_TYPES, a.type))) ? { kind: a.kind, type: a.type } : null,
@@ -166,7 +171,7 @@
     const arr = (v) => Array.from(v);
     const common = copy({
       orders, graded, acts: plan.acts.map((a) => [a.tx, a.ty]), tactics: tc, goalFor: res.goalFor,
-      anim: { from: { x: arr(res.anim.from.x), y: arr(res.anim.from.y) }, to: { x: arr(res.anim.to.x), y: arr(res.anim.to.y) }, ball: res.anim.ball, owner: res.anim.owner },
+      anim: { from: { x: arr(res.anim.from.x), y: arr(res.anim.from.y) }, to: { x: arr(res.anim.to.x), y: arr(res.anim.to.y) }, ball: res.anim.ball, owner: res.anim.owner, arrive: res.anim.arrive },
       act: res.act && (res.act.kind === 'pass' || res.act.kind === 'shot') ? { kind: res.act.kind, type: res.act.type } : null,
       via: !!(res.o && res.o.via), state: D.snapshot(white)
     });

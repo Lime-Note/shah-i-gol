@@ -1,4 +1,5 @@
-importScripts('core.js','tactics.js','model.js','evalfn.js','rules.js','ai.js','engine.js');
+// та же версия файлов, что и у страницы (?v=…), чтобы не взять старые из кэша
+importScripts(...['core.js','tactics.js','model.js','evalfn.js','rules.js','ai.js','engine.js'].map((f)=>f+self.location.search));
 self.onmessage=function(event){
   const {id,match}=event.data;
   try{

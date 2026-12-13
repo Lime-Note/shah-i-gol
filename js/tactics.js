@@ -4,13 +4,86 @@
   T.styles={adaptive:'Адаптивный',press:'Высокий прессинг',counter:'Контратаки',compact:'Низкий блок'};
   T.scenarios={match:'Полный матч',comeback:'Камбэк: 0:1, 16 ходов',siege:'Выход из-под прессинга',breakthrough:'Вскрыть низкий блок'};
   T.tempo={patient:{name:'Экономно',speed:0.9,cost:0.7},balanced:{name:'Баланс',speed:1,cost:1},burst:{name:'Рывок',speed:1.13,cost:1.8}};
-  T.zones=[
-    ['угол',.025,.025],['g',.025,.115],['h',.025,.16],['bench',.035,.24],['e',.105,.16],['a',.19,.16],['e',.19,.075],['fc',.25,.16],['inside',.225,.215],
-    ['ближа',.12,.28],['аски',.065,.335],['правый булит',.10,.365],['право',.145,.38],['1st edge',.19,.38],['edge',.19,.50],['z/центр',.29,.50],
-    ['левый булит',.105,.63],['лево',.15,.63],['2nd edge',.19,.62],['далька',.12,.735],['месси',.055,.5]
+  // ---- Разметка зон из пользовательской схемы.
+  // Координаты сняты со схемы в пикселях: линия ворот x=22, линия штрафной x=165, ось ворот y=249,
+  // полуширина штрафной 79 px. Зона хранится относительно штрафной: u — глубина от линии ворот
+  // в глубинах штрафной (линия штрафной = 1), v — смещение от оси ворот в полуширинах штрафной
+  // (край штрафной = ±1, бровка ≈ ±3,1). r, rx, ry — радиусы в глубинах штрафной (px/143).
+  // Поэтому зоны встают на те же места относительно линий штрафной в любом режиме.
+  const SCH={gx:22,bx:165,cy:249,hw:79};
+  const RAW=[
+    ['угол',40,22,20],['dsq',238,14,10],['e',162,42,7],['g',35,62,7],['b',30,85,8],['c',97,85,8],['a',162,85,7],['fc',210,85,10],
+    ['bench',40,120,15],['inside',192,112,15],['ближа',122,130,13],['',162,130,6],['аски',75,168,6],
+    ['правый булит',115,185,9],['право',143,186,9],['1st edge',167,190,9],['месси',75,249,9,80],['edge',165,249,13],['z/центр',243,249,14],
+    ['левый булит',115,313,9],['лево',143,312,9],['2nd edge',167,308,9],['далька',115,366,18,12]
   ];
-  T.major=new Set(['угол','bench','inside','ближа','edge','z/центр','далька']);
-  T.zonePoint=(m,z,team=0)=>({x:(team===0?1-z[1]:z[1])*m.L,y:(team===0?1-z[2]:z[2])*m.W});
+  // безымянные зеркальные круги нижней половины схемы
+  const MIRROR=new Set(['угол','e','g','b','c','a','fc','bench','inside','','аски']);
+  const mk=(n,x,y,r,ry)=>{
+    const z={n,u:(x-SCH.gx)/(SCH.bx-SCH.gx),v:(y-SCH.cy)/SCH.hw};
+    if(ry!=null){z.rx=r/(SCH.bx-SCH.gx);z.ry=ry/(SCH.bx-SCH.gx);}else z.r=r/(SCH.bx-SCH.gx);
+    Object.defineProperty(z,0,{value:n,enumerable:false}); // старый формат [имя, …]
+    return z;
+  };
+  T.zones=RAW.map(a=>mk(a[0],a[1],a[2],a[3],a[4]));
+  for(const a of RAW)if(MIRROR.has(a[0]))T.zones.push(mk('',a[1],2*SCH.cy-a[2],a[0]==='аски'?6:a[3]));
+  T.namedZones=T.zones.filter(z=>z.n);
+  T.major=new Set(['угол','bench','inside','ближа','edge','z/центр','далька','месси','аски','1st edge','2nd edge']);
+  // Штрафная режима (в 4×4 её нет — берём условную).
+  T.zoneBox=m=>m.boxD?{d:m.boxD,w:m.boxW}:{d:0.16*m.L,w:0.5*m.W};
+  // Боковое смещение от оси ворот в метрах: внутри штрафной — по её ширине, дальше — до бровки.
+  const latM=(m,v)=>{
+    const b=T.zoneBox(m),hb=b.w/2,a=Math.abs(v);
+    const d=a<=1?a*hb:hb+(a-1)/2.1*(m.W/2-hb);
+    return Math.sign(v)*Math.min(d,m.W/2-0.3);
+  };
+  // Центр зоны в мировых координатах у ворот, которые атакует команда team (для team 0 — ворота x=L).
+  T.zonePoint=(m,z,team=0)=>{
+    const b=T.zoneBox(m),dx=M.clamp(z.u*b.d,0.3,m.L-0.3),dy=latM(m,z.v);
+    return team===0?{x:m.L-dx,y:M.clamp(m.W/2-dy,0.3,m.W-0.3)}:{x:dx,y:M.clamp(m.W/2+dy,0.3,m.W-0.3)};
+  };
+  // Полуоси зоны в метрах [вдоль поля, поперёк]. Круги — по среднему масштабу схемы.
+  T.zoneSize=(m,z)=>{
+    const b=T.zoneBox(m),kx=b.d,ky=b.w/2*(SCH.bx-SCH.gx)/SCH.hw;
+    if(z.rx!=null)return [z.rx*kx,z.ry*ky];
+    const r=z.r*Math.sqrt(kx*ky);return [r,r];
+  };
+  // Рисует зоны у ворот, которые атакует команда пользователя.
+  // level: 0 — ничего, 1 — все зоны и подписи основных, 2 — все подписи.
+  T.drawZones=function(R,match,level){
+    if(!level||!match||!R||!R.ctx)return;
+    const g=R.ctx,m=match.m,team=match.userTeam||0,labels=[];
+    g.save();
+    for(const z of T.zones){
+      const p=T.zonePoint(m,z,team),X=R.X(p.x),Y=R.Y(p.y),[ax,ay]=T.zoneSize(m,z);
+      const rx=Math.max(5,ax*R.s),ry=Math.max(5,ay*R.s);
+      g.beginPath();g.ellipse(X,Y,rx,ry,0,0,Math.PI*2);
+      g.fillStyle='rgba(200,40,40,0.25)';g.fill();
+      g.lineWidth=1.2;g.strokeStyle='rgba(140,20,20,0.75)';g.stroke();
+      if(z.n&&(level>=2||T.major.has(z.n)))labels.push({t:z.n,X,Y,vert:ry>rx*3&&ry*2>40});
+    }
+    // подписи: ни одна не пропадает — при наложении сдвигаем в ближайшее свободное место
+    const placed=[],size=11;
+    g.font='700 '+size+'px "Segoe UI", Roboto, Arial, sans-serif';g.textAlign='center';g.textBaseline='middle';
+    g.lineJoin='round';
+    const hit=(b)=>placed.some(q=>b.x<q.x+q.w+2&&b.x+b.w+2>q.x&&b.y<q.y+q.h+1&&b.y+b.h+1>q.y);
+    for(const L of labels){
+      if(L.vert){
+        g.save();g.translate(L.X,L.Y);g.rotate(-Math.PI/2);
+        g.lineWidth=3;g.strokeStyle='rgba(60,10,10,0.85)';g.strokeText(L.t,0,0);g.fillStyle='#fff';g.fillText(L.t,0,0);g.restore();
+        const w=size+6,h=g.measureText(L.t).width+6;placed.push({x:L.X-w/2,y:L.Y-h/2,w,h});continue;
+      }
+      const w=g.measureText(L.t).width+6,h=size+4;
+      const offs=[[0,0],[0,-h],[0,h],[w*0.6,0],[-w*0.6,0],[0,-2*h],[0,2*h],[w*0.6,-h],[-w*0.6,-h],[w*0.6,h],[-w*0.6,h],[w,0],[-w,0]];
+      let bx=L.X,by=L.Y;
+      for(const [dx,dy] of offs){const b={x:L.X+dx-w/2,y:L.Y+dy-h/2,w,h};if(!hit(b)){bx=L.X+dx;by=L.Y+dy;break;}}
+      bx=M.clamp(bx,w/2+1,R.cw-w/2-1);by=M.clamp(by,h/2+1,R.ch-h/2-1);
+      placed.push({x:bx-w/2,y:by-h/2,w,h});
+      g.lineWidth=3;g.strokeStyle='rgba(60,10,10,0.85)';g.strokeText(L.t,bx,by);
+      g.fillStyle='#fff';g.fillText(L.t,bx,by);
+    }
+    g.restore();
+  };
   T.activeStyle=function(match,t){
     if(match.duel&&t!==match.userTeam)return match.oppTactics?.defense||'balanced';
     let style=t===match.userTeam?(match.tactics?.defense||'balanced'):(match.cfg.oppStyle||'adaptive');

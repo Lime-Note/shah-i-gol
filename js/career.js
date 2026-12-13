@@ -25,8 +25,8 @@
     { id: 'threeGoals', name: 'Голеада', desc: 'Забейте 3 гола и больше в одном матче', unlock: { pass: ['long'], shot: ['toe'] } },
     { id: 'noBlunder', name: 'Без зевков', desc: 'Сыграйте матч без единого грубого зевка', unlock: { pass: ['feint'] } },
     { id: 'promo1', name: 'Выход в «Полупрофи»', desc: 'Поднимитесь во вторую лигу карьеры', unlock: { pass: ['onetwo'], dribble: ['knock'] } },
-    { id: 'promo2', name: 'Выход в «Элиту»', desc: 'Поднимитесь в третью лигу карьеры', unlock: { pass: ['chip'], shot: ['chip'] } },
-    { id: 'promo3', name: 'В Лиге Оракула', desc: 'Поднимитесь в высшую лигу карьеры', unlock: { pass: ['backheel'], shot: ['feintShot'] } },
+    { id: 'promo2', name: 'Выход в «Элиту»', desc: 'Поднимитесь в третью лигу карьеры', unlock: { pass: ['chip'], shot: ['chip'], dribble: ['roulette', 'longFeint'] } },
+    { id: 'promo3', name: 'В Лиге Оракула', desc: 'Поднимитесь в высшую лигу карьеры', unlock: { pass: ['backheel'], shot: ['feintShot'], dribble: ['elastico', 'rainbow'] } },
     { id: 'champion', name: 'Чемпион Оракула', desc: 'Выиграйте высшую лигу', unlock: {} },
     { id: 'puzzle10', name: 'Решатель', desc: 'Решите 10 задач', unlock: {} },
     { id: 'streak5', name: 'Серия 5', desc: 'Решите 5 задач подряд', unlock: {} }

@@ -18,7 +18,7 @@
   };
   AI.TH = { best: 0.0005 };
   AI.CALL_TOL = 0.03; // «Дай пас!»: насколько пас на пользователя может уступать лучшему варианту партнёра
-  AI.RISKY = { through: 1, feint: 1, chip: 1, backheel: 1, long: 1, onetwo: 1, trivela: 1, feintShot: 1, knock: 1 };
+  AI.RISKY = { through: 1, feint: 1, chip: 1, backheel: 1, long: 1, onetwo: 1, trivela: 1, feintShot: 1, knock: 1, roulette: 1, elastico: 1, rainbow: 1, longFeint: 1 };
 
   AI.profile = (match, t) => (t === match.userTeam ? FC.TEAM_AI : match.lvl.opp);
 
@@ -37,6 +37,10 @@
     if (W.down[i]) r *= 0.35;
     return r;
   };
+  // Ведение перед ударом короче обычного: часть хода уходит на замах.
+  AI.shotMoveR = (W, i) => AI.radius(W, i, true, false, 'carry') * 0.6;
+  // Прыжок вратаря: короткий рывок в сторону, лёжа на газоне прыгнуть нельзя.
+  AI.diveR = (W, i) => (W.gk[i] && !W.down[i] ? W.m.gkDive || 0 : 0);
   AI.clampTo = function (W, i, px, py, x, y, Rr) {
     const dx = x - px[i], dy = y - py[i], d = Math.hypot(dx, dy);
     if (d > Rr) { x = px[i] + dx / d * Rr; y = py[i] + dy / d * Rr; }
@@ -50,6 +54,57 @@
   // recvOf(j) — приём мяча, который приказан игроку j (если пас придёт к нему).
   AI.actionOutcomes = function (W, S, c, a, restart, recvOf) {
     if (a.kind === 'dribble' || a.kind === 'hold') return Model.dribbleProbs(W, S, c, a.dtype || 'carry');
+    const T0 = a.kind === 'shot' ? FC.SHOT_TYPES[a.type] : FC.PASS_TYPES[a.type];
+    if (T0 && T0.feint && !restart) return AI.feintOutcomes(W, S, c, a, restart, recvOf);
+    if (a.kind === 'shot' && a.mx != null) return Model.moveShotProbs(W, S, c, a);
+    return AI.ballOutcomes(W, S, c, a, restart, recvOf);
+  };
+  // Финт + пас / финт + удар: ближайший соперник «покупается» и весь ход стоит на месте,
+  // а игрок с финтом смещается с мячом в сторону (как «финт корпусом») и уже оттуда пасует или бьёт.
+  AI.feintStep = function (W, S, c, a, fooled) {
+    if (fooled === undefined) fooled = Model.feintVictim(W, S, c);
+    const px = S.sx, py = S.sy;
+    if (a.mx != null) return AI.clampTo(W, c, px, py, a.mx, a.my, AI.shotMoveR(W, c));
+    const tc = W.team[c];
+    let tx, ty;
+    if (a.kind === 'shot') { tx = tc === 0 ? W.L : 0; ty = W.Wd / 2; }
+    else if (a.qx != null) { tx = a.qx; ty = a.qy; }
+    else { tx = px[a.to]; ty = py[a.to]; }
+    let dx = tx - px[c], dy = ty - py[c];
+    const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+    // в сторону от купившегося соперника, без него — к центру поля
+    let sgn;
+    if (fooled >= 0) sgn = (-dy * (px[fooled] - px[c]) + dx * (py[fooled] - py[c])) > 0 ? -1 : 1;
+    else sgn = (-dy * (W.Wd / 2 - py[c])) >= 0 ? 1 : -1;
+    const len = AI.radius(W, c, true, false, 'feint') * 0.45;
+    return AI.clampTo(W, c, px, py, px[c] - dy * sgn * len, py[c] + dx * sgn * len, len);
+  };
+  // Состояние с учётом финта: купившийся стоит, игрок с финтом заканчивает ход в точке финта.
+  AI.feintState = function (S, c, outs) {
+    if (!(outs.fooled >= 0) && !outs.step) return S;
+    const S2 = { sx: S.sx, sy: S.sy, ex: Float64Array.from(S.ex), ey: Float64Array.from(S.ey) };
+    if (outs.fooled >= 0) { S2.ex[outs.fooled] = S.sx[outs.fooled]; S2.ey[outs.fooled] = S.sy[outs.fooled]; }
+    if (outs.step) { S2.ex[c] = outs.step.x; S2.ey[c] = outs.step.y; }
+    return S2;
+  };
+  AI.feintOutcomes = function (W, S, c, a, restart, recvOf) {
+    const fooled = Model.feintVictim(W, S, c);
+    const SF = { sx: S.sx, sy: S.sy, ex: Float64Array.from(S.ex), ey: Float64Array.from(S.ey) };
+    if (fooled >= 0) { SF.ex[fooled] = SF.sx[fooled]; SF.ey[fooled] = SF.sy[fooled]; }
+    const p = AI.feintStep(W, SF, c, a, fooled);
+    W.bought = fooled;
+    let outs;
+    try {
+      outs = Model.stepThen(W, SF, c, { x: p[0], y: p[1] }, 'feint', (S2, ts) => {
+        S2.ex[c] = p[0]; S2.ey[c] = p[1];
+        if (a.kind === 'shot') return Model.shotProbs(W, S2, c, a.aimY, a.type, { ts });
+        return AI.ballOutcomes(W, S2, c, a, restart, recvOf);
+      });
+    } finally { W.bought = -1; }
+    outs.fooled = fooled;
+    return outs;
+  };
+  AI.ballOutcomes = function (W, S, c, a, restart, recvOf) {
     if (a.kind === 'shot') return Model.shotProbs(W, S, c, a.aimY, a.type);
     const r = a.to;
     const qx = a.qx != null ? a.qx : S.ex[r], qy = a.qy != null ? a.qy : S.ey[r];
@@ -71,7 +126,9 @@
   };
 
   AI.outcomesEV = function (W, S, c, outs, team, detail, noStruct) {
-    outs = [Object.assign({}, Model.decide(outs), { p: 1 })];
+    // без кубика — один исход; в единоборстве 50/50 — среднее по веткам
+    S = AI.feintState(S, c, outs);
+    outs = Model.leaves(outs).map((l) => Object.assign({}, l.o, { p: l.p }));
     let ev = 0, tot = 0;
     const list = detail ? [] : null;
     for (const o of outs) {
@@ -89,6 +146,12 @@
   AI.genBallActions = function (W, px, py, c, restart, types, cfg) {
     const m = W.m, t = W.team[c], acts = [];
     cfg = cfg || {};
+    // чем ближе игрок к атаке, тем больше у него финтов и ударов
+    const LS = FC.LINE_SKILLS[W.line[c]];
+    if (LS) types = { pass: types.pass, shot: types.shot.filter((k) => LS.shot.includes(k)), dribble: types.dribble.filter((k) => LS.dribble.includes(k)) };
+    // финт с усталостью — только для отдохнувшего игрока
+    types.dribble = types.dribble.filter((k) => !(FC.DRIBBLE_TYPES[k] && FC.DRIBBLE_TYPES[k].minSt && W.stamina && W.stamina[c] < FC.DRIBBLE_TYPES[k].minSt));
+    if (!types.dribble.length) types.dribble = ['carry'];
     const passOnly = restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner' || restart === 'kick';
     const offsideOn = !(restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner');
     const fwd = t === 0 ? 1 : -1;
@@ -159,6 +222,13 @@
   };
 
   AI.evalBallActions = function (W, px, py, c, restart, acts) {
+    const t = W.team[c], prevAssume = W.assumeSlide;
+    // соперники стоят на месте, но любой рядом может пойти в подкат — закладываем этот риск
+    W.assumeSlide = 1 - t;
+    try { AI.evalBallActionsRaw(W, px, py, c, restart, acts); } finally { W.assumeSlide = prevAssume; }
+    return acts;
+  };
+  AI.evalBallActionsRaw = function (W, px, py, c, restart, acts) {
     const t = W.team[c];
     for (const a of acts) {
       const S = { sx: px, sy: py, ex: Float64Array.from(px), ey: Float64Array.from(py) };
@@ -198,7 +268,8 @@
   // Кем управляет пользователь: в обычном режиме — одним игроком, в режиме «Тренер» — всей командой.
   AI.ctrl = (match) => match.ctrl || match.players.map((p, i) => (i === match.userIdx ? 1 : 0));
   // Игроки пользователя, которых ИИ не планирует (в «Тренере» с авто-позицией ИИ планирует всех без приказа).
-  AI.skipPlan = (match, i) => AI.ctrl(match)[i] && !(match.control === 'team' && match.idle === 'auto');
+  // Вратарь без приказа всегда возвращается на позицию сам (его ведёт ИИ).
+  AI.skipPlan = (match, i) => AI.ctrl(match)[i] && !(match.control === 'team' && (match.idle === 'auto' || match.players[i].gk));
 
   AI.planTurn = function (match, W, rng) {
     rng = null; // No random choices or movement noise in matches.
@@ -242,7 +313,23 @@
     AI.planMovement(match, W, px, py, acts, rng);
     const plan = { acts, oppDist, px, py, forced, called };
     if (AI.improvePlan) AI.improvePlan(match, W, plan);
+    AI.autoSlide(match, W, plan);
     return plan;
+  };
+  // Защитники под управлением ИИ: простой выход на владельца мяча его не отнимает, поэтому
+  // ближайший к нему прессингующий игрок ИИ идёт в подкат (50/50, при промахе — на газоне).
+  // В матче двух людей подкаты решают только люди.
+  AI.autoSlide = function (match, W, plan) {
+    const c = match.ball.owner;
+    if (match.duel || c < 0 || (match.restart && match.restart.type)) return;
+    const ctrl = AI.ctrl(match), ot = 1 - W.team[c];
+    let best = -1, bd = W.m.tackleR * 1.6;
+    for (let i = 0; i < W.n; i++) {
+      if (W.team[i] !== ot || ctrl[i] || W.gk[i] || W.down[i]) continue;
+      const d = Math.hypot(plan.acts[i].tx - plan.px[c], plan.acts[i].ty - plan.py[c]);
+      if (d <= bd) { bd = d; best = i; }
+    }
+    if (best >= 0) { plan.acts[best].slide = true; W.slide[best] = 1; }
   };
 
   // Вратарь ИИ не покидает свою штрафную (кроме борьбы за ничейный мяч рядом).
@@ -254,7 +341,7 @@
     let maxD = m.boxD - 0.5;
     if (AI._ball) {
       const dB = Math.hypot(Model.fx(W, t, AI._ball.x), Model.fy(W, t, AI._ball.y) - W.Wd / 2);
-      maxD = M.clamp(0.18 * dB, 2.2 * Math.sqrt(m.goalW / 7.32), m.boxD - 0.5);
+      maxD = M.clamp(0.18 * dB, 2.2 * FC.gkScale(m), m.boxD - 0.5);
     }
     xf = M.clamp(xf, 0.3, maxD);
     const yy = M.clamp(y, W.Wd / 2 - m.boxW / 2 + 0.5, W.Wd / 2 + m.boxW / 2 - 0.5);
@@ -389,7 +476,8 @@
     const evalAct = (act) => {
       const S = { sx: px, sy: py, ex: Float64Array.from(baseEx), ey: Float64Array.from(baseEy) };
       S.ex[u] = act.tx; S.ey[u] = act.ty;
-      W.slide[u] = act.slide ? 1 : 0;
+      W.slide[u] = act.slide ? (act.slideOut ? 2 : 1) : 0;
+      W.dive[u] = act.dive && W.gk[u] ? 1 : 0;
       let r;
       if (sit === 'carrier') {
         const a = act.ball;
@@ -398,6 +486,7 @@
           S.ex[a.to] = p[0]; S.ey[a.to] = p[1];
         }
         if (a.kind === 'dribble' || a.kind === 'hold') { S.ex[u] = a.tx; S.ey[u] = a.ty; }
+        if (a.kind === 'shot' && a.mx != null) { S.ex[u] = a.mx; S.ey[u] = a.my; }
         r = AI.outcomesEV(W, S, u, AI.actionOutcomes(W, S, u, a, restart, recvOf), tu, true, true);
       } else if (sit === 'support') {
         // если пас идёт на оцениваемого игрока — учитываем его приём (у альтернатив — обычный приём)
@@ -423,7 +512,7 @@
         for (const o of outs) if (o.k === 'none') { o.x = ball.x; o.y = ball.y; }
         r = AI.outcomesEV(W, S, -1, outs, tu, true);
       }
-      W.slide[u] = 0;
+      W.slide[u] = 0; W.dive[u] = 0;
       return r;
     };
 
@@ -439,9 +528,9 @@
 
     if (sit !== 'carrier') {
       const Ru = AI.radius(W, u, false, false);
-      const push = (x, y, slide) => {
-        const p = AI.clampTo(W, u, px, py, x, y, Ru);
-        const cd = { act: { kind: 'move', tx: p[0], ty: p[1], slide: !!slide } };
+      const push = (x, y, slide, dive) => {
+        const p = AI.clampTo(W, u, px, py, x, y, dive ? AI.diveR(W, u) : Ru);
+        const cd = { act: { kind: 'move', tx: p[0], ty: p[1], slide: !!slide, dive: !!dive } };
         cands.push(cd); return cd;
       };
       push(px[u], py[u]);
@@ -458,10 +547,12 @@
         const ogx = tu === 0 ? 0 : W.L;
         const dx = ogx - px[c], dy = W.Wd / 2 - py[c], l = Math.hypot(dx, dy) || 1;
         push(px[c] + dx / l * 1.2, py[c] + dy / l * 1.2);
-        if (ars.slide && Math.hypot(px[c] - px[u], py[c] - py[u]) < Ru + m.tackleR * 2) {
+        if (ars.slide && !W.gk[u] && Math.hypot(px[c] - px[u], py[c] - py[u]) < Ru + m.tackleR * 2) {
           push(px[c], py[c], true);
           push(px[c] + dx / l * 1.5, py[c] + dy / l * 1.5, true);
         }
+        // вратарь: прыжок к одной или другой штанге
+        if (AI.diveR(W, u) > 0) for (const sgn of [-1, 1]) push(px[u], W.Wd / 2 + sgn * m.goalW / 2, false, true);
       }
     } else {
       const types = { pass: ars.pass, shot: ars.shot, dribble: ars.dribble };
@@ -491,7 +582,8 @@
         for (let k = 0; k < 6; k++) {
           const a = k / 6 * Math.PI * 2;
           const p = AI.clampTo(W, u, px, py, t0.act.tx + Math.cos(a) * Ru * 0.12, t0.act.ty + Math.sin(a) * Ru * 0.12, Ru);
-          const cd = { act: { kind: 'move', tx: p[0], ty: p[1], slide: t0.act.slide } };
+          const p2 = t0.act.dive ? AI.clampTo(W, u, px, py, p[0], p[1], AI.diveR(W, u)) : p;
+          const cd = { act: { kind: 'move', tx: p2[0], ty: p2[1], slide: t0.act.slide, dive: t0.act.dive } };
           const r = evalAct(cd.act); cd.ev = r.ev; cd.list = r.list;
           cands.push(cd);
         }
@@ -663,7 +755,7 @@
       return 'на ' + m1(d) + ' м ' + AI.dirWord(W, t, x - px[u], y - py[u]);
     };
     if (!b) {
-      const base = Math.hypot(act.tx - px[u], act.ty - py[u]) < 0.6 ? 'Остаться на месте' : (act.slide ? 'Подкат ' : 'Перемещение ') + mv(act.tx, act.ty);
+      const base = Math.hypot(act.tx - px[u], act.ty - py[u]) < 0.6 ? 'Остаться на месте' : (act.dive ? 'Прыжок вратаря ' : act.slide ? (act.slideOut ? 'Подкат в аут ' : 'Подкат ') : 'Перемещение ') + mv(act.tx, act.ty);
       if (!act.recv) return base;
       const RT = FC.RECV_TYPES[act.recv.type];
       return base + ' · ' + RT.name.toLowerCase() + (act.recv.to != null ? ' на №' + W.num[act.recv.to] : '');
@@ -679,7 +771,7 @@
       const off = b.aimY - W.Wd / 2, side = py[u] - W.Wd / 2;
       let where = 'по центру';
       if (Math.abs(off) > 0.12 * W.m.goalW) where = (Math.sign(off) === Math.sign(side) || Math.abs(side) < 1) ? 'в ближний угол' : 'в дальний угол';
-      return 'Удар ' + T.name.toLowerCase() + ' ' + where;
+      return (b.mx != null && Math.hypot(b.mx - px[u], b.my - py[u]) > 0.6 ? 'Ведение ' + mv(b.mx, b.my) + ' и удар ' : 'Удар ') + T.name.toLowerCase() + ' ' + where;
     }
     return '—';
   };
@@ -847,7 +939,7 @@
       res.metric = { mine: metricOf(fc, res.chosenList), best: metricOf(fb, res.bestList) };
       const cOw = match.ball.owner;
       res.lane = res.sit === 'support' ? { from: fc.next } : res.sit === 'defend' && cOw >= 0 ? { carrier: cOw, mine: fc.laneJ, best: fb.laneJ } : null;
-      if (W.gk[u] && fc.gkDev > 3.5 * Math.sqrt(m.goalW / 7.32) + 1) out.push('Вратарь далеко от оптимальной точки (' + m1(fc.gkDev) + ' м) — ворота открыты для удара.');
+      if (W.gk[u] && fc.gkDev > 3.5 * FC.gkScale(m) + 1) out.push('Вратарь далеко от оптимальной точки (' + m1(fc.gkDev) + ' м) — ворота открыты для удара.');
       if (res.sit === 'support') {
         if (fc.offside) out.push(Y('Вы в офсайде — пас на вас невозможен.', 'Офсайд — пас на него невозможен.'));
         else if (fc.passP != null) out.push(Y('Пас на вас от №', 'Пас на него от №') + fc.nextNum + ' дошёл бы с вероятностью ' + pct(fc.passP) + '; ближайший соперник в ' + m1(fc.open) + ' м.');
@@ -899,6 +991,7 @@
   AI.tacticalState = function (W, px, py, acts, c, a) {
     const S = { sx: px, sy: py, ex: Float64Array.from(acts.map(x => x.tx)), ey: Float64Array.from(acts.map(x => x.ty)) };
     if (a.kind === 'dribble' || a.kind === 'hold') { S.ex[c] = a.tx; S.ey[c] = a.ty; }
+    if (a.kind === 'shot' && a.mx != null) { S.ex[c] = a.mx; S.ey[c] = a.my; }
     if (a.kind === 'pass' && a.qx != null) {
       const p = AI.clampTo(W, a.to, px, py, a.qx, a.qy, AI.radius(W, a.to));
       S.ex[a.to] = p[0]; S.ey[a.to] = p[1];
@@ -906,11 +999,17 @@
     return S;
   };
   AI.tacticalResult = function (W, S, c, a, restart, t) {
-    const o = Model.decide(AI.actionOutcomes(W, S, c, a, restart));
-    const r = R.applyOutcome(W, S, c, o, null);
-    const goal = r.goalFor >= 0 ? r.goalFor : r.penFor;
-    const value = goal >= 0 ? (goal === t ? 1 : -1) : 0.96 * M.clamp(E.value(W, r.px, r.py, r.ball, t), -1, 1);
-    return { value, r, o };
+    // по матожиданию: в единоборстве 50/50 учитываются обе ветки, r и o — самой вероятной
+    let value = 0, top = null;
+    const outs = AI.actionOutcomes(W, S, c, a, restart);
+    S = AI.feintState(S, c, outs);
+    for (const l of Model.leaves(outs)) {
+      const r = R.applyOutcome(W, S, c, l.o, null);
+      const goal = r.goalFor >= 0 ? r.goalFor : r.penFor;
+      value += l.p * (goal >= 0 ? (goal === t ? 1 : -1) : 0.96 * M.clamp(E.value(W, r.px, r.py, r.ball, t), -1, 1));
+      if (!top || l.p > top.p) top = { p: l.p, r, o: l.o };
+    }
+    return { value, r: top.r, o: top.o };
   };
   AI.tacticalOptions = function (match, W, px, py, acts, c, restart, count, include) {
     const t = W.team[c];

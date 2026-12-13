@@ -109,7 +109,7 @@
     const c = UI.cfg;
     const card = (group, key, sel, inner) => `<button class="opt${sel ? ' sel' : ''}" data-g="${group}" data-k="${key}">${inner}</button>`;
     let h = '';
-    h += '<div class="setup-sec"><p><b>Без случайности:</b> выбирается наиболее вероятный исход по позиции. Одинаковый ход в одинаковой позиции даёт одинаковый результат для обеих команд. Проценты и цветные зоны показывают оценки модели, а не случайный бросок.</p><h3>Управление</h3><div class="opts">' +
+    h += '<div class="setup-sec"><p><b>Почти без случайности:</b> выбирается наиболее вероятный исход по позиции. Монетка бросается только в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга, мяч после подката), и она одинакова для обеих команд. Проценты и цветные зоны показывают оценки модели.</p><h3>Управление</h3><div class="opts">' +
       card('control', 'single', c.control !== 'team', '<span class="t"><span class="icon">⚽</span>Один игрок</span><span class="s">Вы — один футболист на выбранной позиции, остальными играет ИИ. Оценивается каждый ваш ход.</span>') +
       card('control', 'team', c.control === 'team', '<span class="t"><span class="icon">📋</span>Тренер: вся команда</span><span class="s">Вы командуете всеми своими игроками, ИИ играет только за соперника. Оценивается приказ каждому игроку.</span>') +
       '</div></div>';
@@ -182,7 +182,7 @@
 
   // ============================================================ match start
   function startMatch(cfgOverride) {
-    UI.zoneOverlay=1; UI.pitchZoom=false; UI.moveGroup='one';$('pitchwrap').classList.remove('zoomed');
+    UI.zoneOverlay=zoneLevel(); UI.pitchZoom=false; UI.moveGroup='one';$('pitchwrap').classList.remove('zoomed');
     UI.comboDraft=null; UI.comboQueue=null;
     const c = cfgOverride || UI.cfg;
     const st = FC.Profile.settings();
@@ -219,7 +219,20 @@
     const c = m.ball.owner;
     return c >= 0 && m.pendingReturn.from === c && m.ctrl[c] ? c : -1;
   }
-  const newPlan = () => ({ move: null, ball: null, slide: false, dtype: 'carry', mode: 'idle', passTo: -1, passType: null, shotType: null, shotOpen: false, touched: false });
+  const newPlan = () => ({ move: null, ball: null, slide: false, slideOut: false, dive: false, dtype: 'carry', mode: 'idle', passTo: -1, passType: null, shotType: null, shotOpen: false, touched: false });
+  // Позиция игрока по-английски (GK, CB, ST…).
+  const posOf = (p) => (FC.posName ? FC.posName(p) : FC.ROLES[p.role].short);
+  // Что из арсенала доступно этому игроку по его роли (вратарь — только ведение и т. д.).
+  function arsOf(i) {
+    const m = UI.match, ars = m.lvl.arsenal;
+    if (i == null || i < 0 || !FC.playerArsenal) return ars;
+    return FC.playerArsenal(ars, m.players[i].role);
+  }
+  const isGK = (i) => !!(UI.match && i >= 0 && UI.match.players[i].gk);
+  // Радиус ведения перед ударом и радиус прыжка вратаря (с запасным расчётом, если движок старее).
+  function shotMoveR(w, u) { return FC.AI.shotMoveR ? FC.AI.shotMoveR(w, u) : FC.AI.radius(w, u, true, false, 'carry') * 0.6; }
+  function diveR(w, u) { return FC.AI.diveR ? FC.AI.diveR(w, u) : (UI.match.m.gkDive || 0); }
+  const oppHasBall = () => { const m = UI.match, c = m.ball.owner; return c >= 0 && m.players[c].team !== m.userTeam; };
   function ensureOrder(i) {
     if (i < 0) return newPlan();
     if (!UI.orders[i]) UI.orders[i] = newPlan();
@@ -294,9 +307,12 @@
     const w = W(), u = cu();
     if (hasBall()) {
       const b = UI.plan.ball;
-      if (b && (b.kind === 'pass' || b.kind === 'shot')) return FC.AI.radius(w, u, false, true);
+      // удар: тянуть от игрока — сначала ведение, потом удар в конце хода
+      if (b && b.kind === 'shot') return shotMoveR(w, u);
+      if (b && b.kind === 'pass') return FC.AI.radius(w, u, false, true);
       return FC.AI.radius(w, u, true, false, UI.plan.dtype);
     }
+    if (UI.plan.dive && isGK(u)) { const r = diveR(w, u); if (r > 0) return r; }
     return FC.AI.radius(w, u, false, false);
   }
   function dragKind() {
@@ -304,7 +320,8 @@
     if (!hasBall()) return 'move';
     if (forcedCarrier() === cu()) return 'none';
     const b = UI.plan.ball;
-    if (b && (b.kind === 'pass' || b.kind === 'shot')) return 'run';
+    if (b && b.kind === 'shot') return 'shotmove';
+    if (b && b.kind === 'pass') return 'run';
     if (passOnly()) return 'none';
     return 'dribble';
   }
@@ -328,6 +345,12 @@
     if (kind === 'dribble') {
       UI.plan.ball = still ? null : { kind: 'dribble', dtype: UI.plan.dtype, tx, ty };
       UI.plan.move = null;
+    } else if (kind === 'shotmove') {
+      // точка, куда игрок доведёт мяч перед ударом
+      const b = UI.plan.ball;
+      if (!b || b.kind !== 'shot') return;
+      if (still) { delete b.mx; delete b.my; } else { b.mx = tx; b.my = ty; }
+      UI.plan.move = null;
     } else {
       UI.plan.move = still ? null : { tx, ty };
       if (group && group.length) {
@@ -345,14 +368,18 @@
   }
   function setAim(x, y) {
     const m = UI.match, pu = m.players[cu()], mm = m.m;
+    const prev = UI.plan.ball && UI.plan.ball.kind === 'shot' ? UI.plan.ball : null;
+    // удар после ведения: целимся из точки, куда игрок доведёт мяч
+    const ox = prev && prev.mx != null ? prev.mx : pu.x, oy = prev && prev.mx != null ? prev.my : pu.y;
     const dir = pu.team === 0 ? 1 : -1, gx = dir > 0 ? mm.L : 0;
     let aimY;
-    if ((x - pu.x) * dir > 0.5) aimY = pu.y + (y - pu.y) * (gx - pu.x) / (x - pu.x);
+    if ((x - ox) * dir > 0.5) aimY = oy + (y - oy) * (gx - ox) / (x - ox);
     else aimY = y;
     // целиться можно только в створ; промахи — от разброса удара (он виден конусом)
     const inner = Math.max(0.1, mm.goalW / 2 - Math.min(0.15, mm.goalW * 0.05));
     aimY = M.clamp(aimY, mm.W / 2 - inner, mm.W / 2 + inner);
     UI.plan.ball = { kind: 'shot', type: UI.plan.shotType, aimY };
+    if (prev && prev.mx != null) { UI.plan.ball.mx = prev.mx; UI.plan.ball.my = prev.my; }
     UI.plan.touched = true;
     UI.dirty = true;
   }
@@ -400,17 +427,26 @@
     const pj = m.players[j];
     const w = W(), p = P();
     const off = m.rules === 'fifa' && !(restartType() in { throw: 1, goalkick: 1, gk: 1, corner: 1 }) && Model.isOffside(w, p.x, p.y, j, p.x[cu()], p.y[cu()]);
-    let h = `<h4>Пас на №${pj.num} · ${FC.ROLES[pj.role].short}${off ? ' <span style="color:var(--bad-text)">⚠ офсайд</span>' : ''}</h4>`;
+    const coarse = window.matchMedia('(pointer:coarse)').matches;
+    const info = (k) => (FC.passInfo ? FC.passInfo(m.m, k) : []);
+    let h = `<h4>Пас на №${pj.num} · ${posOf(pj)}${off ? ' <span style="color:var(--bad-text)">⚠ офсайд</span>' : ''}</h4>`;
     for (const k of ars.pass) {
-      const T = FC.PASS_TYPES[k], why = passAvail(j, k);
-      h += `<button data-k="${k}" ${why ? 'disabled' : ''} title="${esc(T.desc)}"><span>${T.name}</span><small>${why || (T.space ? 'в зону' : '')}</small></button>`;
+      const T = FC.PASS_TYPES[k], why = passAvail(j, k), inf = info(k);
+      // на сенсорном экране наведения нет — характеристики сразу под названием
+      const line = coarse && inf.length ? `<em class="pinfo">${esc(inf.join(' · '))}</em>` : '';
+      h += `<button data-k="${k}" ${why ? 'disabled' : ''} title="${esc(T.desc + (inf.length ? '\n' + inf.join(' · ') : ''))}"><span>${T.name}${line}</span><small>${why || (T.space ? 'в зону' : '')}</small></button>`;
     }
     if (team()) h += `<button data-selp="${j}" class="pm-sel"><span>Выбрать №${pj.num}</span><small>дать ему приказ</small></button>`;
-    h += '<div class="desc" id="pmdesc">Наведите на тип паса, чтобы прочитать описание.</div>';
+    h += '<div class="desc" id="pmdesc">Наведите на тип паса: описание и характеристики (скорость, дальность, точность, перехват, приём).</div>';
     pm.innerHTML = h;
     placePopup(pm, pj.x, pj.y);
+    const showInfo = (k) => {
+      const inf = info(k);
+      $('pmdesc').innerHTML = esc(FC.PASS_TYPES[k].desc) + (inf.length ? '<ul class="pinfo-list">' + inf.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '');
+    };
     pm.querySelectorAll('button[data-k]').forEach((b) => {
-      b.onmouseenter = () => { $('pmdesc').textContent = FC.PASS_TYPES[b.dataset.k].desc; };
+      b.onmouseenter = () => showInfo(b.dataset.k);
+      b.onfocus = () => showInfo(b.dataset.k);
       b.onclick = () => choosePass(j, b.dataset.k);
     });
     pm.querySelectorAll('button[data-selp]').forEach((b) => {
@@ -437,6 +473,8 @@
   }
 
   // ============================================================ оборона: меню по клику на соперника
+  const SLIDE_DESC = 'Подкат — 50 на 50. Простой выход на соперника мяч не отнимает. Двое за ход: первого он обводит, со вторым 50/50. При промахе игрок на газоне.';
+  const DIVE_DESC = 'Вратарь прыгает в точку: перекрывает этот угол, но следующий ход почти не двигается. Против финта с ударом бесполезен.';
   function oppOptions(j) {
     const m = UI.match, u = cu(), mm = m.m, ars = m.lvl.arsenal;
     const w = W(), p = P();
@@ -450,7 +488,10 @@
       opts.push({ id: 'press', name: 'Прессинг', pt: goalSide(pj.x, pj.y, mm.tackleR * 0.65), desc: 'Вплотную к владельцу мяча со стороны своих ворот: шанс отбора, мешает пасу и удару. Но если он обыграет — за спиной пусто.' });
       opts.push({ id: 'contain', name: 'Сдерживать', pt: goalSide(pj.x, pj.y, mm.pressR * 1.1), desc: 'Встать между ним и воротами на дистанции: не даёт пробить и пройти, но пас отдать сможет.' });
       const d = Math.hypot(pj.x - pu.x, pj.y - pu.y);
-      if (ars.slide && !pu.down && d < FC.AI.radius(w, u, false, false) + mm.tackleR * 2) opts.push({ id: 'slide', name: 'Подкат', pt: [pj.x, pj.y], slide: true, desc: 'Дальний отбор в подкате: шанс выше, но риск фола, а при промахе игрок на газоне.' });
+      if (ars.slide && !pu.down && !pu.gk && d < FC.AI.radius(w, u, false, false) + mm.tackleR * 2) {
+        opts.push({ id: 'slide', name: 'Подкат', pt: [pj.x, pj.y], slide: true, desc: SLIDE_DESC + ' Успешный подкат обычно забирает мяч, но иногда мяч отлетает в случайную сторону.' });
+        opts.push({ id: 'slideOut', name: 'Подкат в аут', pt: [pj.x, pj.y], slide: true, slideOut: true, desc: SLIDE_DESC + ' В случае успеха мяч выбит за боковую — аут сопернику, зато без случайного отскока у своих ворот.' });
+      }
     } else {
       if (oppBall) {
         const cx = m.players[c].x, cy = m.players[c].y;
@@ -472,7 +513,7 @@
     if (u < 0) return;
     const pu = m.players[u];
     const opts = oppOptions(j);
-    let h = `<h4>Соперник №${pj.num} · ${FC.ROLES[pj.role].short}${team() ? ' — действует ваш №' + pu.num : ''}</h4>`;
+    let h = `<h4>Соперник №${pj.num} · ${posOf(pj)}${team() ? ' — действует ваш №' + pu.num : ''}</h4>`;
     for (const o of opts) h += `<button data-o="${o.id}"><span>${o.name}</span><small>${o.reach ? '' : 'не успеет — сблизится'}</small></button>`;
     if (team()) {
       // ближайший свой полевой игрок к этому сопернику
@@ -495,6 +536,8 @@
         const still = Math.hypot(o.q[0] - pu.x, o.q[1] - pu.y) < 0.4;
         UI.plan.move = still ? null : { tx: o.q[0], ty: o.q[1] };
         UI.plan.slide = !!o.slide && !still;
+        UI.plan.slideOut = !!o.slideOut && !still;
+        UI.plan.dive = false;
         UI.plan.touched = true; UI.plan.mode = 'idle';
         closePassMenu(); renderActions(); renderHint(); UI.dirty = true;
       };
@@ -554,7 +597,11 @@
       if (UI.state !== 'play' || UI.viewPrev) return;
       cv.setPointerCapture(e.pointerId);
       const pl = UI.plan;
-      if (pl.mode === 'aimShot') { setAim(x, y); UI.drag = { kind: 'aim' }; renderHint(); return; }
+      if (pl.mode === 'aimShot') {
+        // тянуть от самого игрока — ведение перед ударом, иначе — прицел
+        if (hitPlayer(X, Y) === cu()) { UI.drag = { kind: 'shotmove' }; return; }
+        setAim(x, y); UI.drag = { kind: 'aim' }; renderHint(); return;
+      }
       if (pl.mode === 'recv' && pl.recvPick) {
         const pt = FC.RECV_TYPES[pl.recvPick].pick === 'point';
         recvClick(X, Y, x, y);
@@ -667,9 +714,12 @@
       else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') toggleView();
       return;
     }
+    // Z (Я) — разметка зон: выкл. → основные → все подписи; работает и пока ждём соперника
+    if (UI.match && (UI.state === 'waiting' || UI.state === 'anim') && e.code === 'KeyZ' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); cycleZones(); return; }
     if (UI.state !== 'play') return;
     if ((e.code === 'KeyF') && !team() && !e.ctrlKey) { e.preventDefault(); fastForward(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undoTurn(); return; }
+    if (e.code === 'KeyZ' && !e.altKey) { e.preventDefault(); cycleZones(); return; }
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); confirmTurn(); }
     else if (e.key === 'Escape') { if (UI.viewPrev) toggleView(false); else cancelMode(); }
     else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') toggleView();
@@ -691,13 +741,18 @@
     const p = UI.match.players[i];
     if (UI.match.ball.owner === i) {
       const b = pl.ball;
+      // удар после ведения: игрок заканчивает ход в точке удара, отдельного забега нет
+      if (b && b.kind === 'shot' && b.mx != null) return { tx: b.mx, ty: b.my, ball: Object.assign({}, b) };
       if (b && (b.kind === 'pass' || b.kind === 'shot')) return { tx: pl.move ? pl.move.tx : p.x, ty: pl.move ? pl.move.ty : p.y, ball: Object.assign({}, b) };
       if (b && b.kind === 'dribble') return { tx: b.tx, ty: b.ty, ball: Object.assign({}, b) };
       return { tx: p.x, ty: p.y, ball: { kind: 'hold', dtype: 'carry', tx: p.x, ty: p.y } };
     }
     if (!pl.move && !pl.touched) return null;
     if (!pl.move && !pl.stay && pl.recv && team() && UI.match.idle === 'auto') return { tx: p.x, ty: p.y, recv: Object.assign({}, pl.recv), autoMove: true };
-    return { tx: pl.move ? pl.move.tx : p.x, ty: pl.move ? pl.move.ty : p.y, slide: !!(pl.slide && pl.move), recv: pl.recv ? Object.assign({}, pl.recv) : null };
+    const ua = { tx: pl.move ? pl.move.tx : p.x, ty: pl.move ? pl.move.ty : p.y, slide: !!(pl.slide && pl.move), recv: pl.recv ? Object.assign({}, pl.recv) : null };
+    if (ua.slide && pl.slideOut) ua.slideOut = true;
+    if (pl.dive && pl.move && p.gk) { ua.dive = true; ua.slide = false; }
+    return ua;
   }
   async function confirmTurn() {
     if (UI.state === 'waiting') { closeMobileWindow(); duelEdit(); return; }
@@ -963,7 +1018,11 @@
       const a = UI.anim.a;
       const t = M.clamp((now - UI.anim.t0) / UI.anim.dur, 0, 1), e = ease(t);
       px = new Float64Array(n); py = new Float64Array(n);
-      for (let i = 0; i < n; i++) { px[i] = a.from.x[i] + (a.to.x[i] - a.from.x[i]) * e; py[i] = a.from.y[i] + (a.to.y[i] - a.from.y[i]) * e; }
+      for (let i = 0; i < n; i++) {
+        // игрок с ведением перед ударом/пасом добегает до точки к моменту удара
+        const ek = a.arrive && a.arrive[i] ? Math.min(1, e / a.arrive[i]) : e;
+        px[i] = a.from.x[i] + (a.to.x[i] - a.from.x[i]) * ek; py[i] = a.from.y[i] + (a.to.y[i] - a.from.y[i]) * ek;
+      }
       ballPos = ballAt(a, e, px, py);
       if (ballPos && FC.Profile.settings().fx !== false) {
         const tr = UI.trail || (UI.trail = []);
@@ -1348,13 +1407,29 @@
     if (gf.done) R.label('▶ ещё раз', R.cw - 36, R.ch - 11, { size: 11, bold: true, color: '#333' });
   }
 
+  // Финт + пас / финт + удар: точка, куда игрок смещается с мячом перед пасом или ударом.
+  function feintPt(px, py, u, b) {
+    if (!b || !b.type || (b.kind !== 'pass' && b.kind !== 'shot')) return null;
+    const T = b.kind === 'pass' ? FC.PASS_TYPES[b.type] : FC.SHOT_TYPES[b.type];
+    if (!T || !T.feint || (UI.match.restart && UI.match.restart.type) || !FC.AI.feintStep) return null;
+    if (b.kind === 'pass' && b.to == null) return null;
+    try {
+      const w = W(), sx = Float64Array.from(px), sy = Float64Array.from(py);
+      const S = { sx, sy, ex: Float64Array.from(sx), ey: Float64Array.from(sy) };
+      const v = FC.Model.feintVictim(w, S, u);
+      if (v >= 0) { S.ex[v] = sx[v]; S.ey[v] = sy[v]; }
+      return FC.AI.feintStep(w, S, u, b, v);
+    } catch (e) { return null; }
+  }
   // конус разброса удара: тёмный — ±1σ, светлый — ±2σ; подпись — шанс попасть в створ
   function drawShotCone(px, py, u, b) {
     if (!b.type) return;
     const R = UI.R, g = R.ctx, mm = UI.match.m;
     let pv;
-    try { pv = Model.shotPreview(W(), px, py, u, b.aimY, b.type); } catch (e) { return; }
-    const X0 = R.X(px[u]), Y0 = R.Y(py[u]), GX = R.X(pv.goalX);
+    const fp = b.mx == null ? feintPt(px, py, u, b) : null;
+    const from = b.mx != null ? { x: b.mx, y: b.my } : fp ? { x: fp[0], y: fp[1] } : null;
+    try { pv = Model.shotPreview(W(), px, py, u, b.aimY, b.type, from); } catch (e) { return; }
+    const X0 = R.X(from ? from.x : px[u]), Y0 = R.Y(from ? from.y : py[u]), GX = R.X(pv.goalX);
     const band = (k, col) => {
       g.beginPath(); g.moveTo(X0, Y0);
       g.lineTo(GX, R.Y(M.clamp(pv.at(-k), -3, mm.W + 3))); g.lineTo(GX, R.Y(M.clamp(pv.at(k), -3, mm.W + 3)));
@@ -1364,7 +1439,7 @@
     band(2, 'rgba(229,83,26,0.10)');
     band(1, 'rgba(229,83,26,0.20)');
     g.restore();
-    const txt = 'в створ ≈ ' + Math.round(pv.pOn * 100) + '%' + (pv.far ? ' · далеко' : '');
+    const txt = pv.sure ? 'в створ 100% (в упор) — решает только вратарь' : 'в створ ≈ ' + Math.round(pv.pOn * 100) + '%' + (pv.far ? ' · далеко' : '');
     R.label(txt, (X0 + GX) / 2, (Y0 + R.Y(b.aimY)) / 2 + 16, { size: 12, bold: true, color: '#b3400f' });
   }
   // куда побежит игрок j (для стрелки паса «в ноги» — пас идёт туда, где он будет)
@@ -1387,14 +1462,14 @@
     const pl = UI.orders[i]; if (!pl) return null;
     const mv = pl.move || { tx: pos.x[i], ty: pos.y[i] };
     const isC = UI.match.ball.owner === i;
-    return { tx: mv.tx, ty: mv.ty, ball: isC ? pl.ball : null, slide: pl.slide && !!pl.move, recv: isC ? null : pl.recv, spot: isC ? null : recvSpot(i) };
+    return { tx: mv.tx, ty: mv.ty, ball: isC ? pl.ball : null, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !isC && pl.dive && !!pl.move, recv: isC ? null : pl.recv, spot: isC ? null : recvSpot(i) };
   }
   const C = () => FC.COLORS;
 
   function planAct() {
     const pl = UI.plan, pu = UI.match.players[cu()];
     const mv = pl.move || { tx: pu.x, ty: pu.y };
-    return { tx: mv.tx, ty: mv.ty, ball: pl.ball, slide: pl.slide && !!pl.move, recv: hasBall() ? null : pl.recv, spot: hasBall() ? null : recvSpot(cu()) };
+    return { tx: mv.tx, ty: mv.ty, ball: pl.ball, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !hasBall() && pl.dive && !!pl.move, recv: hasBall() ? null : pl.recv, spot: hasBall() ? null : recvSpot(cu()) };
   }
   function drawAct(pos, act, alpha, ghost, u, tgt, Rd) {
     if (!act) return;
@@ -1416,21 +1491,39 @@
         const T = FC.PASS_TYPES[b.type];
         const tg = b.qx != null ? [b.qx, b.qy] : (tgt ? tgt(b.to) : [pos.x[b.to], pos.y[b.to]]);
         const qx = tg[0], qy = tg[1];
-        R.arrow(x0, y0, qx, qy, cPass, { width: 3, dash: T.loft ? [9, 6] : null, curve: T.loft ? 1 : 0, alpha, trimStart: trim });
+        // финт + пас: сначала шаг в сторону с мячом, пас — уже оттуда
+        const fp = feintPt(pos.x, pos.y, u, b);
+        if (fp) { R.arrow(x0, y0, fp[0], fp[1], cRun, { wavy: true, width: 3, alpha, trimStart: trim }); if (alpha > 0.5) lab('финт', fp[0], fp[1], cRun); }
+        R.arrow(fp ? fp[0] : x0, fp ? fp[1] : y0, qx, qy, cPass, { width: 3, dash: T.loft ? [9, 6] : null, curve: T.loft ? 1 : 0, alpha, trimStart: fp ? 4 : trim });
         // в «Тренере» адресат паса в зону бежит к точке паса
         const rn = b.free ? FC.AI.clampTo(W(), b.to, pos.x, pos.y, qx, qy, FC.AI.radius(W(), b.to)) : tg;
         if (b.qx != null && (b.free || m.control === 'team') && Math.hypot(qx - pos.x[b.to], qy - pos.y[b.to]) > 0.5) R.arrow(pos.x[b.to], pos.y[b.to], rn[0], rn[1], cRun, { width: 2, dash: [4, 4], alpha: alpha * 0.8, trimStart: trim });
         if (alpha > 0.5) lab((ghost ? '★ ' : '') + T.short + (b.free ? ' · на ход' : ''), qx, qy, cPass);
       } else if (b.kind === 'shot') {
         const gx = m.players[u].team === 0 ? m.m.L + 0.3 : -0.3;
-        R.arrow(x0, y0, gx, b.aimY, cShot, { width: 4, alpha, trimStart: trim, curve: b.type === 'trivela' ? -1 : (b.type === 'placed' ? 1 : 0), dash: b.type === 'chip' ? [9, 6] : null });
-        if (alpha > 0.5) lab((ghost ? '★ ' : '') + FC.SHOT_TYPES[b.type].name, gx, b.aimY, cShot);
+        const fp = b.mx == null ? feintPt(pos.x, pos.y, u, b) : null;
+        const mx = b.mx != null ? b.mx : fp ? fp[0] : null, my = b.mx != null ? b.my : fp ? fp[1] : null;
+        const pre = mx != null && Math.hypot(mx - x0, my - y0) > 0.4;
+        if (pre) {
+          // сначала ведение / шаг финта (волнистая стрелка), потом удар из конечной точки
+          R.arrow(x0, y0, mx, my, cRun, { wavy: true, width: 3, alpha, trimStart: trim });
+          if (alpha > 0.5) lab(FC.SHOT_TYPES[b.type] && FC.SHOT_TYPES[b.type].feint ? 'финт → удар' : 'ведение → удар', mx, my, cRun);
+        }
+        const sx0 = pre ? mx : x0, sy0 = pre ? my : y0;
+        R.arrow(sx0, sy0, gx, b.aimY, cShot, { width: 4, alpha, trimStart: pre ? 4 : trim, curve: b.type === 'trivela' ? -1 : (b.type === 'placed' ? 1 : 0), dash: b.type === 'chip' ? [9, 6] : null });
+        if (alpha > 0.5 && b.type) {
+          const X1 = R.X(sx0), Y1 = R.Y(sy0);
+          R.label((ghost ? '★ ' : '') + FC.SHOT_TYPES[b.type].name, (X1 + R.X(gx)) / 2, (Y1 + R.Y(b.aimY)) / 2 - 12, { size: 11, color: cShot, bold: true });
+        }
       }
     }
-    const showMove = !b || b.kind === 'pass' || b.kind === 'shot';
+    // после финта игрок остаётся в точке финта — отдельного забега нет
+    const feintB = b && (b.kind === 'pass' || b.kind === 'shot') && feintPt(pos.x, pos.y, u, b);
+    const showMove = !feintB && (!b || b.kind === 'pass' || (b.kind === 'shot' && b.mx == null));
     if (showMove && Math.hypot(act.tx - x0, act.ty - y0) > 0.4) {
-      R.arrow(x0, y0, act.tx, act.ty, cRun, { width: 3, alpha, trimStart: trim, dash: b ? [6, 5] : (act.slide ? [3, 4] : null) });
-      if (act.slide && alpha > 0.5) lab('подкат', act.tx, act.ty, cRun);
+      R.arrow(x0, y0, act.tx, act.ty, cRun, { width: 3, alpha, trimStart: trim, dash: b ? [6, 5] : (act.slide ? [3, 4] : act.dive ? [2, 3] : null) });
+      if (act.slide && alpha > 0.5) lab(act.slideOut ? 'подкат в аут' : 'подкат', act.tx, act.ty, cRun);
+      if (act.dive && alpha > 0.5) lab('прыжок', act.tx, act.ty, cRun);
       if (ghost && !b && alpha > 0.5) lab('★ лучший', act.tx, act.ty, cRun);
     } else if (ghost && !b) {
       R.label('★ остаться на месте', R.X(x0), R.Y(y0) + R.pr + 22, { size: 11, color: cRun, bold: true });
@@ -1512,8 +1605,8 @@
     if (down.length) extra += `<div class="warn">На газоне после подката: ${down.join(', ')} — радиус движения меньше.</div>`;
     if (m.duel) extra += UI.duel ? '<div class="note">' + esc(duelStatus()[1]) + '</div>' : '';
     else extra += '<div class="note">Соперник: '+esc(FC.Tactics.styles[FC.Tactics.activeStyle(m,1-m.userTeam)]||'Баланс')+' · '+esc(FC.RemoteAI.status)+'</div>';
-    const idle = m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.';
-    $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Тренер${ps ? ' · выбран №' + ps.num + ' ' + FC.ROLES[ps.role].short : ''}</span></div><div class="sit-sub">${text} ${idle}</div>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
+    const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + ' Вратарь без приказа сам возвращается на позицию.';
+    $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Тренер${ps ? ' · выбран №' + ps.num + ' ' + posOf(ps) : ''}</span></div><div class="sit-sub">${text} ${idle}</div>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
   }
   function renderSit() {
     if (team()) { renderSitTeam(); return; }
@@ -1531,20 +1624,28 @@
     if (pu.down) extra += '<div class="warn">Вы на газоне после подката — в этот ход радиус движения меньше.</div>';
     if (m.pendingReturn && m.pendingReturn.to === u) extra += '<div class="warn">Стенка: партнёр вернёт мяч вам на ход — бегите в свободную зону!</div>';
     if (m.puzzle) extra = `<div class="puz">🧩 ${esc(m.puzzle.theme)}. Один ход — найдите лучший.</div>` + extra;
-    $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Вы: №${pu.num} · ${role.name}</span></div><div class="sit-sub">${text}</div>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
+    $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Вы: №${pu.num} · ${posOf(pu)} · ${role.name}</span></div><div class="sit-sub">${text}</div>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
   }
   function renderActions() {
     if (!UI.match || UI.state === 'pick') return;
-    const m = UI.match, ars = m.lvl.arsenal, pl = UI.plan;
+    const m = UI.match, pl = UI.plan, ars = arsOf(cu());
     let h = '';
     const tm = team(), forced = tm && forcedCarrier() === cu();
+    // навыки по линии: защитник — минимум финтов, нападающий — всё и точнее бьёт
+    if (pl && cu() >= 0) {
+      if (pl.dtype && ars.dribble.indexOf(pl.dtype) < 0) pl.dtype = 'carry';
+      const DT0 = pl.dtype && FC.DRIBBLE_TYPES[pl.dtype], st0 = m.players[cu()].stamina ?? 100;
+      if (DT0 && DT0.minSt && st0 < DT0.minSt) pl.dtype = 'carry';
+      if (pl.shotType && ars.shot.indexOf(pl.shotType) < 0) { pl.shotType = null; if (pl.ball && pl.ball.kind === 'shot') { pl.ball = null; pl.mode = 'idle'; } }
+    }
+    const LS = cu() >= 0 && FC.LINE_SKILLS && FC.lineOf ? FC.LINE_SKILLS[FC.lineOf(m.players[cu()].role)] : null;
     if (tm) {
       h += tacticsPanel();
       h += comboPanel();
-      h += '<div class="pchips">' + m.players.map((p, i) => (mine(i) ? `<button class="pchip${i === UI.sel ? ' sel' : ''}${hasOrder(i) ? ' has' : ''}${m.ball.owner === i ? ' ball' : ''}" data-sel="${i}" title="${esc(FC.ROLES[p.role].name)}${hasOrder(i) ? ' — есть приказ' : ''}">${p.num}<small>${FC.ROLES[p.role].short}</small></button>` : '')).join('') + '</div>';
+      h += '<div class="pchips">' + m.players.map((p, i) => (mine(i) ? `<button class="pchip${i === UI.sel ? ' sel' : ''}${hasOrder(i) ? ' has' : ''}${m.ball.owner === i ? ' ball' : ''}" data-sel="${i}" title="${esc(FC.ROLES[p.role].name)}${hasOrder(i) ? ' — есть приказ' : ''}">${p.num}<small>${posOf(p)}</small></button>` : '')).join('') + '</div>';
       if (cu() >= 0) {
         const ps = m.players[cu()];
-        h += `<div class="sel-head">№${ps.num} · ${FC.ROLES[ps.role].name}${hasOrder(cu()) ? ' <span class="pill att">приказ</span>' : ''}</div>`;
+        h += `<div class="sel-head">№${ps.num} · ${posOf(ps)} · ${FC.ROLES[ps.role].name}${hasOrder(cu()) ? ' <span class="pill att">приказ</span>' : ''}</div>`;
       }
     }
     if (forced) {
@@ -1552,9 +1653,14 @@
     } else if (hasBall()) {
       const po = passOnly();
       if (!po && ars.dribble.length > 1) {
-        h += '<div class="act-row"><span class="lbl">Дриблинг (тяните от игрока)</span>' + ars.dribble.map((k) =>
-          `<button data-dt="${k}" class="${pl.dtype === k ? 'on' : ''}" title="${esc(FC.DRIBBLE_TYPES[k].desc)}">${FC.DRIBBLE_TYPES[k].name}</button>`).join('') + '</div>';
+        const stC = m.players[cu()].stamina ?? 100;
+        h += '<div class="act-row"><span class="lbl">Дриблинг (тяните от игрока)</span>' + ars.dribble.map((k) => {
+          const DT = FC.DRIBBLE_TYPES[k], tired = DT.minSt && stC < DT.minSt;
+          return `<button data-dt="${k}" class="${pl.dtype === k ? 'on' : ''}"${tired ? ' disabled' : ''} title="${esc(DT.desc + (tired ? ' Сейчас выносливость ' + Math.round(stC) + '% — нужно ' + DT.minSt + '%.' : ''))}">${DT.name}</button>`;
+        }).join('') + '</div>';
+        if (pl.dtype && FC.DRIBBLE_TYPES[pl.dtype]) h += `<div class="note">${esc(FC.DRIBBLE_TYPES[pl.dtype].desc)}</div>`;
       }
+      if (!po && LS && LS.title) h += `<div class="note">${esc(LS.title)}</div>`;
       h += '<div class="note">Пас: клик по партнёру — меню пасов (двойной клик — сразу пас низом).</div>';
       if (!po) {
         h += `<div class="act-row"><span class="lbl">Удар по воротам</span><button id="btnShot" class="${pl.shotOpen || (pl.ball && pl.ball.kind === 'shot') ? 'on' : ''}">⚽ Удар <kbd>S</kbd></button></div>`;
@@ -1563,6 +1669,8 @@
             const T = FC.SHOT_TYPES[k];
             return `<button data-st="${k}" class="${pl.shotType === k ? 'on' : ''}" title="${esc(T.desc)}">${T.name}</button>`;
           }).join('') + '</div>';
+          if (pl.shotType) h += `<div class="note">${esc(FC.SHOT_TYPES[pl.shotType].desc)}</div>`;
+          h += '<div class="note">Сначала ведение, потом удар: тяните стрелку от игрока — он доведёт мяч и пробьёт в конце хода. Клик у ворот — прицел.</div>';
         }
       }
       if (tm && pl.ball && pl.ball.kind === 'pass' && !pl.ball.free && !FC.PASS_TYPES[pl.ball.type].oneTwo && (ars.recv || []).length) {
@@ -1576,8 +1684,15 @@
       h += tm ? '<div class="note">Тяните стрелку от игрока или кликните в его круге. <kbd>Shift</kbd>+тянуть — вся линия, <kbd>Ctrl</kbd>+тянуть — все полевые.</div>'
         : '<div class="note">Тяните стрелку от своего игрока или кликните в пределах круга — туда он побежит. Пока вы думаете, все стоят.</div>';
       h += '<div class="act-row"><button id="btnHold">Стоять на месте</button><button id="btnReset">Сбросить <kbd>Esc</kbd></button>';
-      if (sit === 'defend' && ars.slide) h += `<button id="btnSlide" class="${pl.slide ? 'on' : ''}" title="Дальний отбор в подкате: выше шанс, но риск фола, а при промахе вы на газоне.">Подкат</button>`;
+      const gkU = isGK(cu());
+      if (sit === 'defend' && ars.slide && !gkU) {
+        h += `<button id="btnSlide" class="${pl.slide ? 'on' : ''}" title="${esc(SLIDE_DESC)}">Подкат</button>`;
+        if (pl.slide) h += `<button id="btnSlideOut" class="${pl.slideOut ? 'on' : ''}" title="Успешный подкат выбивает мяч за боковую: аут сопернику, без случайного отскока.">В аут</button>`;
+      }
+      if (gkU && oppHasBall() && diveR(W(), cu()) > 0) h += `<button id="btnDive" class="${pl.dive ? 'on' : ''}" title="${esc(DIVE_DESC)}">🧤 Прыжок</button>`;
       h += '</div>';
+      if (sit === 'defend' && pl.slide && !gkU) h += `<div class="note">${esc(SLIDE_DESC)}${pl.slideOut ? ' Сейчас: в аут.' : ''}</div>`;
+      if (gkU && pl.dive) h += `<div class="note">${esc(DIVE_DESC)} Тяните стрелку в угол, куда прыгнуть.</div>`;
       if (!tm && !m.puzzle) {
         h += '<div class="act-row">';
         if (sit === 'support') h += `<button id="btnCall" class="${pl.call ? 'on' : ''}" title="Партнёр отдаст мяч вам, если такой пас почти не хуже его лучшего варианта">🙋 Дай пас!</button>`;
@@ -1610,11 +1725,17 @@
       renderActions(); UI.dirty = true;
     }));
     $('actions').querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => {
+      const mm = m.m, pu = m.players[cu()], prev = pl.ball;
+      // уже нарисованное ведение превращается в «ведение → удар» (в пределах радиуса ведения перед ударом)
+      let pre = null;
+      if (prev && prev.kind === 'shot' && prev.mx != null) pre = [prev.mx, prev.my];
+      else if (prev && prev.kind === 'dribble' && Math.hypot(prev.tx - pu.x, prev.ty - pu.y) > 0.4) pre = clampU(prev.tx, prev.ty, shotMoveR(W(), cu()));
       pl.shotType = b.dataset.st; pl.mode = 'aimShot'; pl.move = null;
-      const mm = m.m, pu = m.players[cu()];
-      const far = pu.y < mm.W / 2 ? 1 : -1;
-      const prevAim = pl.ball && pl.ball.kind === 'shot' ? pl.ball.aimY : mm.W / 2 + far * mm.goalW * 0.36;
+      const oy = pre ? pre[1] : pu.y;
+      const far = oy < mm.W / 2 ? 1 : -1;
+      const prevAim = prev && prev.kind === 'shot' ? prev.aimY : mm.W / 2 + far * mm.goalW * 0.36;
       pl.ball = { kind: 'shot', type: pl.shotType, aimY: prevAim };
+      if (pre) { pl.ball.mx = pre[0]; pl.ball.my = pre[1]; }
       renderActions(); renderHint(); UI.dirty = true;
     }));
     const bs = $('btnShot'); if (bs) bs.onclick = () => { pl.shotOpen = !pl.shotOpen; renderActions(); };
@@ -1625,7 +1746,14 @@
       renderActions(); renderHint(); UI.dirty = true;
     };
     const br = $('btnReset'); if (br) br.onclick = resetSelected;
-    const bsl = $('btnSlide'); if (bsl) bsl.onclick = () => { pl.slide = !pl.slide; renderActions(); UI.dirty = true; };
+    const bsl = $('btnSlide'); if (bsl) bsl.onclick = () => { pl.slide = !pl.slide; if (!pl.slide) pl.slideOut = false; pl.dive = false; renderActions(); UI.dirty = true; };
+    const bso = $('btnSlideOut'); if (bso) bso.onclick = () => { pl.slideOut = !pl.slideOut; renderActions(); UI.dirty = true; };
+    const bdv = $('btnDive'); if (bdv) bdv.onclick = () => {
+      pl.dive = !pl.dive; pl.slide = false; pl.slideOut = false;
+      // радиус меняется: стрелку подрезаем под новый круг
+      if (pl.move) { const [tx, ty] = clampU(pl.move.tx, pl.move.ty, toolRadius()); pl.move = { tx, ty }; }
+      renderActions(); UI.dirty = true;
+    };
     const bcl = $('btnCall'); if (bcl) bcl.onclick = () => { pl.call = !pl.call; renderActions(); };
     const bff = $('btnFF'); if (bff) bff.onclick = fastForward;
     $('actions').querySelectorAll('[data-rvj]').forEach((b) => (b.onclick = () => {
@@ -1667,19 +1795,19 @@
     if (UI.state === 'waiting') h = '<span>Приказы приняты. Ход разыграется, когда походит соперник</span><span>«Изменить приказы» — передумать, пока он не готов</span>';
     else if (UI.state === 'anim' || UI.state === 'goal') h = '<span>Все игроки двигаются одновременно…</span>';
     else if (!pl) h = '';
-    else if (pl.mode === 'aimShot') h = '<span>Прицел: кликните или тяните к воротам. Оранжевый конус — показатель точности модели. Исход определяется позицией без случайного броска.</span><span><kbd>Enter</kbd> — удар</span><span>ПКМ/<kbd>Esc</kbd> — отмена прицела</span>';
+    else if (pl.mode === 'aimShot') h = '<span>Прицел: кликните или тяните к воротам. Оранжевый конус — разброс удара; вблизи ворот (меньше половины штрафной) мяч всегда летит в створ — решает только вратарь.</span><span>Тяните от игрока — сначала ведение, потом удар</span><span><kbd>Enter</kbd> — удар</span><span>ПКМ/<kbd>Esc</kbd> — отмена прицела</span>';
     else if (pl.mode === 'recv' && pl.recvPick) {
       const pk = FC.RECV_TYPES[pl.recvPick].pick;
       h = '<span>' + (pk === 'point' ? 'Кликните или тяните: куда уйти с мячом первым касанием (фиолетовый круг)' : pk === 'mate' ? 'Кликните по партнёру — ему уйдёт мяч в одно касание' : 'Кликните по партнёру дальше по линии мяча — пропустить к нему, или в точку — убежать на мяч самому') + '</span><span>ПКМ/<kbd>Esc</kbd> — отмена</span>';
     }
     else if (pl.mode === 'pickPassPoint') h = '<span>Красный круг — партнёр успеет за этот ход. Белый пунктир — пас в свободную зону, мяч можно будет подобрать следующим ходом.</span><span>Клик по своему игроку — задать свой забег</span><span><kbd>Enter</kbd> — сделать ход</span>';
     else if (passOnly()) h = '<span>' + RESTART_NAMES[restartType()] + ': только пас — кликните по партнёру</span><span>Затем можно задать свой забег (клик по своему игроку)</span><span><kbd>Enter</kbd> — сделать ход</span>';
-    else if (team() && hasBall()) h = '<span>Стрелка от владельца — дриблинг</span><span>Клик по партнёру — пас (или «Выбрать»)</span><span><kbd>S</kbd> — удар</span><span><kbd>Tab</kbd> — следующий игрок</span><span><kbd>Enter</kbd> — ход</span>';
+    else if (team() && hasBall()) h = '<span>Стрелка от владельца — дриблинг</span><span>Клик по партнёру — пас (или «Выбрать»)</span><span><kbd>S</kbd> — удар (можно после ведения)</span><span><kbd>Tab</kbd> — следующий игрок</span><span><kbd>Enter</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
     else if (team() && UI.match.ball.owner >= 0 && UI.match.players[UI.match.ball.owner].team !== UI.match.userTeam) h = '<span>Клик по сопернику — прессинг / опека / перекрыть пас</span><span>Стрелка от своего игрока — приказ</span><span><kbd>Tab</kbd> — следующий</span><span><kbd>Enter</kbd> — ход</span>';
-    else if (team()) h = '<span>Тяните стрелку от любого своего игрока — приказ</span><span>Клик — выбрать (<kbd>Tab</kbd> — следующий)</span><span><kbd>Shift</kbd>/<kbd>Ctrl</kbd>+тянуть — линия/команда</span><span><kbd>Enter</kbd> — ход</span><span><kbd>H</kbd> — лучшие ходы</span>';
-    else if (hasBall()) h = '<span>Тяните стрелку от своего игрока — дриблинг</span><span>Клик по партнёру — пас</span><span><kbd>S</kbd> — удар</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — ход</span><span><kbd>H</kbd> — лучший ход прошлого хода</span>';
-    else if (FC.AI.situation(UI.match) === 'defend') h = '<span>Клик по сопернику — прессинг / сдерживание / опека / перекрыть пас</span><span>Или тяните стрелку сами</span><span><kbd>Enter</kbd> — ход</span><span><kbd>H</kbd> — лучший ход прошлого хода</span>';
-    else h = '<span>Тяните стрелку от своего игрока (радиус ограничен кругом)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — сделать ход</span><span><kbd>Esc</kbd> — сбросить</span><span><kbd>H</kbd> — показать лучший ход прошлого хода</span>';
+    else if (team()) h = '<span>Тяните стрелку от любого своего игрока — приказ</span><span>Клик — выбрать (<kbd>Tab</kbd> — следующий)</span><span><kbd>Shift</kbd>/<kbd>Ctrl</kbd>+тянуть — линия/команда</span><span><kbd>Enter</kbd> — ход</span><span><kbd>H</kbd> — лучшие ходы</span><span><kbd>Z</kbd> — зоны</span>';
+    else if (hasBall()) h = '<span>Тяните стрелку от своего игрока — дриблинг</span><span>Клик по партнёру — пас</span><span><kbd>S</kbd> — удар (можно после ведения)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
+    else if (FC.AI.situation(UI.match) === 'defend') h = '<span>Клик по сопернику — прессинг / опека / подкат (в т. ч. в аут)</span><span>Или тяните стрелку сами</span><span><kbd>Enter</kbd> — ход</span><span><kbd>H</kbd> — лучший ход прошлого хода</span>';
+    else h = '<span>Тяните стрелку от своего игрока (радиус ограничен кругом)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — сделать ход</span><span><kbd>Esc</kbd> — сбросить</span><span><kbd>H</kbd> — показать лучший ход прошлого хода</span><span><kbd>Z</kbd> — зоны</span>';
     $('hintbar').innerHTML = h;
   }
   function renderAnalysisTeam(lt) {
@@ -1881,7 +2009,7 @@
       const card = (g, k, sel, t, s) => `<button class="opt${sel ? ' sel' : ''}" data-cg="${g}" data-ck="${k}"><span class="t">${t}</span><span class="s">${s}</span></button>`;
       body.innerHTML = `<p class="note">Начните в «Дворовой лиге» и поднимитесь до «Лиги Оракула». Сезон — 5 туров против 5 клубов: двое лучших повышаются, последний вылетает. В карьере у вас сначала базовый набор приёмов, остальные открываются за достижения.</p>
         <div class="setup-sec"><h3>Формат</h3><div class="opts">${['5v5', '11v11', '4v4'].map((k) => card('mode', k, opt.mode === k, FC.MODES[k].title, FC.MODES[k].sub)).join('')}</div></div>
-        <div class="setup-sec"><p><b>Без случайности:</b> выбирается наиболее вероятный исход по позиции. Одинаковый ход в одинаковой позиции даёт одинаковый результат для обеих команд. Проценты и цветные зоны показывают оценки модели, а не случайный бросок.</p><h3>Управление</h3><div class="opts">${card('control', 'single', opt.control === 'single', '⚽ Один игрок', 'Вы — один футболист')}${card('control', 'team', opt.control === 'team', '📋 Тренер', 'Вы командуете всеми')}</div></div>
+        <div class="setup-sec"><p><b>Почти без случайности:</b> выбирается наиболее вероятный исход по позиции. Монетка бросается только в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга, мяч после подката), и она одинакова для обеих команд. Проценты и цветные зоны показывают оценки модели.</p><h3>Управление</h3><div class="opts">${card('control', 'single', opt.control === 'single', '⚽ Один игрок', 'Вы — один футболист')}${card('control', 'team', opt.control === 'team', '📋 Тренер', 'Вы командуете всеми')}</div></div>
         <div class="setup-sec"><h3>Правила</h3><div class="opts">${Object.values(FC.RULES).map((r) => card('rules', r.id, opt.rules === r.id, r.title, r.desc)).join('')}</div></div>
         <div class="form-row"><label>Название вашего клуба<br><input type="text" id="inTeam" maxlength="24" value="${esc(opt.team || 'ФК ' + prof.name)}"></label></div>
         <div class="panel-foot"><button data-go="menu">Назад</button><button class="primary" id="btnCareerStart">Начать карьеру</button></div>`;
@@ -2277,7 +2405,8 @@
     const chk = (k, t) => `<div class="form-row"><label><input type="checkbox" data-s="${k}" ${s[k] ? 'checked' : ''}> ${t}</label></div>`;
     $('settingsBody').innerHTML = `
       <div class="form-row"><label for="selTheme">Тема</label><select id="selTheme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="auto">Как в системе</option></select></div>
-      ${chk('labels', 'Подписи ролей под игроками')}
+      ${chk('labels', 'Позиции игроков (GK, CB, ST…) над головой')}
+      <div class="form-row"><label for="selZones">Разметка зон у чужих ворот <small class="note">(клавиша <kbd>Z</kbd>)</small></label><select id="selZones"><option value="0">Выключена</option><option value="1">Зоны и основные подписи</option><option value="2">Зоны и все подписи</option></select></div>
       ${chk('offside', 'Показывать линию офсайда (правила FIFA)')}
       ${chk('trails', 'Следы движения за прошлый ход')}
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
@@ -2293,6 +2422,8 @@ ${remoteSettings()}
       <div class="panel-foot"><button class="danger" id="btnResetProfiles">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
     bindRemoteSettings();
     $('selSpeed').value = s.speed;
+    $('selZones').value = String(zoneLevel());
+    $('selZones').onchange = (e) => setZones(+e.target.value, false);
     $('selTheme').value = s.theme; $('selTheme').onchange = (e) => setTheme(e.target.value);
     $('settingsBody').querySelectorAll('[data-s]').forEach((c) => (c.onchange = () => { s[c.dataset.s] = c.checked; FC.Profile.save(); UI.dirty = true; if (c.dataset.s === 'online') friendsSync(); }));
     $('selSpeed').onchange = (e) => { s.speed = e.target.value; FC.Profile.save(); };
@@ -2317,7 +2448,7 @@ ${remoteSettings()}
     }).join('');
     $('helpBody').innerHTML = `
       <p>Вы управляете <b>одним</b> футболистом, остальными 21 (или 9, 7) играет ИИ. Игра пошаговая, как шахматы: пока вы не сделали ход, все стоят. Когда ход сделан — все игроки двигаются <b>одновременно</b>.</p>
-      <p><b>Без случайности:</b> сначала сравниваются суммарные веса успеха атаки и её остановки; затем выбирается конкретный исход. Одинаковый ход в одинаковой позиции даёт одинаковый результат для обеих команд. Проценты и цветные зоны показывают оценки модели, а не случайный бросок.</p><h3>Управление</h3>
+      <p><b>Почти без случайности:</b> сначала сравниваются суммарные веса успеха атаки и её остановки; затем выбирается конкретный исход. Монетка бросается только в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга) — одинаково для обеих команд. Ход ИИ и оценка вашего хода считаются по матожиданию. Проценты и цветные зоны показывают оценки модели, а не случайный бросок.</p><h3>Управление</h3>
       <ul>
         <li><b>Движение:</b> тяните стрелку от своего игрока (жёлтое кольцо) или кликните внутри пунктирного круга — это предел, куда можно добежать за ход.</li>
         <li><b>С мячом:</b> стрелка от игрока — дриблинг (круг меньше). Клик по партнёру — меню пасов: низом, разрез, навес, пас + финт и др. Для пасов «в зону» выберите точку: в красном круге партнёр примет мяч сразу, а между красным кругом и белым пунктиром мяч ляжет в свободной зоне. Партнёр побежит к нему и сможет подобрать следующим ходом, но соперник тоже может успеть. Двойной клик по партнёру — быстрый пас низом.</li>
@@ -2463,7 +2594,7 @@ ${remoteSettings()}
     $('mobileCombo').textContent=UI.comboDraft?'Фаза '+(UI.comboDraft.phases.length+1)+'/4':UI.comboQueue?'Фаза '+(UI.comboQueue.index+1)+'/'+UI.comboQueue.phases.length:'Комбинация';
     const titles={roster:'Выбор игрока',pass:'Кому передать мяч?',defend:'Против кого защищаться?',actions:'Действия',tactics:'Тактика команды',combos:'Комбинация',review:'Обзор матча'};
     const p=m&&m.players[cu()];
-    $('mobileWindowTitle').textContent=(titles[UI.mobileWindow]||'Действия')+(UI.mobileWindow==='actions'&&p?' · №'+p.num+' '+FC.ROLES[p.role].short:'');
+    $('mobileWindowTitle').textContent=(titles[UI.mobileWindow]||'Действия')+(UI.mobileWindow==='actions'&&p?' · №'+p.num+' '+posOf(p):'');
     if(m){
       const actions=$('actions');
       if(!actions.querySelector('.mobile-action-shortcuts')){
@@ -2596,8 +2727,8 @@ ${remoteSettings()}
       <div class="act-row"><span class="lbl">Темп: рывки быстрее, но расходуют силы</span>${Object.entries(FC.Tactics.tempo).map(([k,v])=>`<button data-tempo="${k}" class="${t.tempo===k?'on':''}">${v.name}</button>`).join('')}</div>
       <div class="act-row"><span class="lbl">Командная защита</span><button data-defend="compact">Сдерживать и страховать</button><button data-defend="press">Прессинг и опека</button></div>
       <div class="act-row"><label class="lbl" for="moveGroup">Передвигать пальцем</label><select id="moveGroup"><option value="one">Одного игрока</option><option value="line">Всю линию</option><option value="all">Всех полевых</option></select></div>
-      <div class="act-row"><label class="lbl" for="zoneMove">Открыться в зону у чужих ворот</label><select id="zoneMove"><option value="">Выберите зону</option>${FC.Tactics.zones.map((z,i)=>`<option value="${i}">${esc(z[0])}</option>`).join('')}</select></div>
-      <div class="act-row"><button id="btnZoneOverlay">Зоны: ${UI.zoneOverlay===2?'все':UI.zoneOverlay===1?'основные':'выкл.'}</button><button id="btnZoomPitch">${UI.pitchZoom?'Всё поле':'Поле крупнее'}</button></div>${UI.pitchZoom?'<div class="act-row"><button data-pan="0">Свои ворота</button><button data-pan="0.5">Центр</button><button data-pan="1">Чужие ворота</button></div>':''}</details>`;
+      <div class="act-row"><label class="lbl" for="zoneMove">Открыться в зону у чужих ворот</label><select id="zoneMove"><option value="">Выберите зону</option>${(FC.Tactics.namedZones||FC.Tactics.zones).map((z,i)=>`<option value="${i}">${esc(z.n!=null?z.n:z[0])}</option>`).join('')}</select></div>
+      <div class="act-row"><button id="btnZoneOverlay" title="Клавиша Z">Зоны: ${ZONE_NAMES[UI.zoneOverlay||0]} <kbd>Z</kbd></button><button id="btnZoomPitch">${UI.pitchZoom?'Всё поле':'Поле крупнее'}</button></div>${UI.pitchZoom?'<div class="act-row"><button data-pan="0">Свои ворота</button><button data-pan="0.5">Центр</button><button data-pan="1">Чужие ворота</button></div>':''}</details>`;
   }
   function bindTactics(){
     if(!team())return;
@@ -2612,27 +2743,41 @@ ${remoteSettings()}
     });
     const group=$('moveGroup');if(group){group.value=UI.moveGroup||'one';group.onchange=()=>UI.moveGroup=group.value;}
     const zones=$('zoneMove');if(zones)zones.onchange=()=>{
-      if(zones.value==='')return;const z=FC.Tactics.zones[+zones.value],pt=FC.Tactics.zonePoint(UI.match.m,z,UI.match.userTeam);
+      if(zones.value==='')return;const z=(FC.Tactics.namedZones||FC.Tactics.zones)[+zones.value],pt=FC.Tactics.zonePoint(UI.match.m,z,UI.match.userTeam);
       applyDrag(hasBall()?'dribble':'run',pt.x,pt.y,null);renderActions();renderHint();
     };
     $('actions').querySelectorAll('[data-pan]').forEach(b=>b.onclick=()=>{const el=$('pitchwrap');el.scrollTo({left:(el.scrollWidth-el.clientWidth)*Number(b.dataset.pan),top:(el.scrollHeight-el.clientHeight)/2,behavior:'smooth'});});
-    const overlay=$('btnZoneOverlay');if(overlay)overlay.onclick=()=>{UI.zoneOverlay=((UI.zoneOverlay||0)+1)%3;UI.dirty=true;renderActions();};
+    const overlay=$('btnZoneOverlay');if(overlay)overlay.onclick=()=>cycleZones(true);
     const zoom=$('btnZoomPitch');if(zoom)zoom.onclick=()=>{
       UI.pitchZoom=!UI.pitchZoom;$('pitchwrap').classList.toggle('zoomed',UI.pitchZoom);
       UI.R.resize();UI.dirty=true;renderActions();
     };
   }
+  // ---- разметка зон у чужих ворот: 0 — выкл., 1 — зоны и основные подписи, 2 — все подписи.
+  // Уровень хранится в настройках профиля; Z (Я) или кнопка в «Тактике» переключают его.
+  const ZONE_NAMES=['выкл.','основные','все'];
+  function zoneLevel(){
+    const st=FC.Profile.settings();
+    if(st.zones==null)st.zones=1;
+    return M.clamp(+st.zones||0,0,2);
+  }
+  function setZones(level,announce){
+    const st=FC.Profile.settings();
+    st.zones=M.clamp(level|0,0,2);FC.Profile.save();
+    UI.zoneOverlay=st.zones;UI.dirty=true;
+    if(announce)toast('Разметка зон: '+['выключена','зоны и основные подписи','зоны и все подписи'][st.zones]);
+    if(UI.match&&UI.state!=='pick')renderActions();
+  }
+  function cycleZones(quiet){setZones(((UI.zoneOverlay!=null?UI.zoneOverlay:zoneLevel())+1)%3,!quiet);}
   function drawZoneOverlay(){
     if(!UI.zoneOverlay||!UI.match||!FC.Tactics)return;
-    const R=UI.R,g=R.ctx,placed=[];
+    if(FC.Tactics.drawZones){FC.Tactics.drawZones(UI.R,UI.match,UI.zoneOverlay);return;}
+    // запасной вариант: только подписи
+    const R=UI.R,g=R.ctx;
     for(const z of FC.Tactics.zones){
-      if(UI.zoneOverlay===1&&!FC.Tactics.major.has(z[0]))continue;
-      const p=FC.Tactics.zonePoint(UI.match.m,z,UI.match.userTeam),x=R.X(p.x),y=R.Y(p.y);
-      g.save();g.fillStyle='rgba(12,40,28,.72)';g.font='600 12px Segoe UI, sans-serif';
-      const w=g.measureText(z[0]).width+10,box={x:x-w/2,y:y-9,w,h:18};
-      if(placed.some(b=>box.x<b.x+b.w+4&&box.x+box.w+4>b.x&&box.y<b.y+b.h+3&&box.y+box.h+3>b.y)){g.restore();continue;}
-      placed.push(box);g.fillRect(box.x,box.y,w,18);
-      g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';g.fillText(z[0],x,y);g.restore();
+      const n=z.n!=null?z.n:z[0];if(!n||(UI.zoneOverlay===1&&!FC.Tactics.major.has(n)))continue;
+      const p=FC.Tactics.zonePoint(UI.match.m,z,UI.match.userTeam);
+      g.save();g.fillStyle='#fff';g.font='600 12px Segoe UI, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(n,R.X(p.x),R.Y(p.y));g.restore();
     }
   }
   function remoteSettings(){

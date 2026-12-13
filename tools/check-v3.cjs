@@ -57,7 +57,8 @@ async function main(){
  // Match smoke tests: both rulesets, repeated result and finite positions.
  for(const mode of ['4v4','5v5','11v11']){
    const cfg={...config,mode,rules:mode==='4v4'?'street':'fifa',level:'queen',formation:Object.keys(F.FORMATIONS[mode])[0]};
-   const left=F.Engine.createMatch(cfg),right=F.Engine.createMatch({...cfg,seed:900});
+   // 50/50 in duels use a per-turn coin from the match seed: same seed, same match.
+   const left=F.Engine.createMatch(cfg),right=F.Engine.createMatch(cfg);
    for(const game of [left,right])game.rng=()=>{throw Error('Randomness used')};
    for(let i=0;i<3;i++){F.Engine.playTeamTurn(left,{});F.Engine.playTeamTurn(right,{});assert.deepEqual(left.players,right.players);assert.deepEqual(left.score,right.score);}
    console.log('PASS match',mode);

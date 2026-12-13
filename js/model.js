@@ -7,21 +7,70 @@
   const Model = FC.Model = {};
 
   // Stable ties: the first equally strong outcome wins, for both teams.
-  Model.decide = function (outs) {
-    if (!outs.length) throw new Error('No action outcomes');
+  // Обычные исходы решаются без кубика: побеждает сторона с большим весом.
+  // Исключение — наборы с пометкой chance (единоборство 50/50 в дриблинге): там бросается
+  // честный кубик rng. Исход с полем then — первый этап (например, обвёл и бьёт): после него
+  // решается вложенный набор.
+  const SUCCESS = new Set(['goal','ok','keep','foul','free']);
+  function decideFixed(outs) {
     // Resolve success versus failure before choosing a concrete defender or rebound.
     // Otherwise splitting a 60% defence between three players incorrectly loses to a 40% goal.
-    const success = new Set(['goal','ok','keep','foul','free']);
-    const hasContest = outs.some(o => success.has(o.k));
+    const hasContest = outs.some(o => SUCCESS.has(o.k));
     let candidates=outs;
     if(hasContest){
-      const good=outs.filter(o=>success.has(o.k)),bad=outs.filter(o=>!success.has(o.k));
+      const good=outs.filter(o=>SUCCESS.has(o.k)),bad=outs.filter(o=>!SUCCESS.has(o.k));
       const total=a=>a.reduce((s,o)=>s+o.p,0);
       candidates=bad.length && total(bad)>=total(good) ? bad : good;
     }
     let best = candidates[0];
     for (const o of candidates) if (o.p > best.p) best = o;
     return best;
+  }
+  function decideChance(outs, rng) {
+    const tot = outs.reduce((s, o) => s + Math.max(0, o.p), 0) || 1;
+    if (rng) {
+      let r = rng() * tot;
+      for (const o of outs) { r -= Math.max(0, o.p); if (r < 0) return o; }
+      return outs[outs.length - 1];
+    }
+    // без кубика — самый вероятный исход; при равенстве выигрывает защита
+    let best = outs[0];
+    for (const o of outs) if (o.p > best.p + 1e-9 || (Math.abs(o.p - best.p) <= 1e-9 && SUCCESS.has(best.k) && !SUCCESS.has(o.k))) best = o;
+    return best;
+  }
+  Model.decide = function (outs, rng) {
+    if (!outs.length) throw new Error('No action outcomes');
+    const o = outs.chance ? decideChance(outs, rng) : decideFixed(outs);
+    return o.then ? Model.decide(o.then, rng) : o;
+  };
+  // Все возможные итоговые исходы с вероятностями — для оценки хода по матожиданию.
+  // Без кубика это один исход (как его выберет decide), с кубиком — каждая ветка со своим весом.
+  Model.leaves = function (outs) {
+    if (!outs.chance) {
+      const o = decideFixed(outs);
+      return o.then ? Model.leaves(o.then) : [{ o, p: 1 }];
+    }
+    const tot = outs.reduce((s, o) => s + Math.max(0, o.p), 0) || 1, res = [];
+    for (const o of outs) {
+      if (!(o.p > 0)) continue;
+      const w = o.p / tot;
+      if (o.then) for (const l of Model.leaves(o.then)) res.push({ o: l.o, p: w * l.p });
+      else res.push({ o, p: w });
+    }
+    return res;
+  };
+  // Множитель разброса удара по линии игрока: нападающие бьют точнее всех, вратарь — хуже всех.
+  Model.shotAcc = (W, c) => ((FC.LINE_SKILLS && FC.LINE_SKILLS[W.line[c]]) || { acc: 1 }).acc;
+  // Финт: ближайший соперник в радиусе двух зон прессинга «покупается» — стоит весь ход и не мешает.
+  Model.feintVictim = function (W, S, c) {
+    const ot = 1 - W.team[c], lim = W.m.pressR * 2;
+    let v = -1, bd = lim;
+    for (let d = 0; d < W.n; d++) {
+      if (W.team[d] !== ot || W.down[d] || W.gk[d]) continue;
+      const dd = Math.hypot(S.sx[d] - S.sx[c], S.sy[d] - S.sy[c]);
+      if (dd <= bd) { bd = dd; v = d; }
+    }
+    return v;
   };
 
   const fx = Model.fx = (W, t, x) => (t === 0 ? x : W.L - x);
@@ -32,7 +81,8 @@
     const W = {
       m, rules: match.rules, n, L: m.L, Wd: m.W,
       team: new Int8Array(n), gk: new Uint8Array(n), slot: [], line: [], role: [], num: [],
-      slide: new Uint8Array(n), down: new Uint8Array(n), skill: [match.skill[0], match.skill[1]], gkIdx: [-1, -1]
+      slide: new Uint8Array(n), dive: new Uint8Array(n), down: new Uint8Array(n), skill: [match.skill[0], match.skill[1]], gkIdx: [-1, -1],
+      bought: -1, assumeSlide: -1
     };
     match.players.forEach((p, i) => {
       W.team[i] = p.team; W.gk[i] = p.gk ? 1 : 0; W.slot[i] = p.slot; W.role[i] = p.role;
@@ -120,7 +170,10 @@
 
   // ------------------------------------------------------------ shot core
   // Всё в системе атакующей команды: ворота на x = L.
-  Model.shotCore = function (m, L, Wd, sx, sy, gkx, gky, gkSkill, T, aimY, pressure, shotSkill) {
+  // opt: { dive — вратарь уже в прыжке (стоит в точке прыжка и не может перестроиться),
+  //        feint — удар с финтом (вратарь «покупается») }.
+  Model.shotCore = function (m, L, Wd, sx, sy, gkx, gky, gkSkill, T, aimY, pressure, shotSkill, opt) {
+    opt = opt || {};
     const gx = L, half = m.goalW / 2, cy = Wd / 2, rb = 0.11;
     const y1 = cy - half + rb, y2 = cy + half - rb;
     const d = Math.hypot(gx - sx, aimY - sy);
@@ -131,14 +184,22 @@
     const dx = Math.max(0.05, gx - sx);
     const a1 = Math.atan2(y1 - sy, dx), a2 = Math.atan2(y2 - sy, dx), aa = Math.atan2(aimY - sy, dx);
     const sA = Math.max(0.004, sig);
-    const sY = Math.max(0.06, d * sig);
-    const pLat = Math.max(0, M.Phi((a2 - aa) / sA) - M.Phi((a1 - aa) / sA));
-    const pHigh = Math.min(0.5, (T.high || 0) * (0.5 + d / 20));
+    // ближе половины штрафной удар всегда идёт в створ — решает только вратарь (и блок)
+    const sure = Math.hypot(gx - sx, cy - sy) <= (m.sureD || 0);
+    const pLat = sure ? 1 : Math.max(0, M.Phi((a2 - aa) / sA) - M.Phi((a1 - aa) / sA));
+    const pHigh = sure ? 0 : Math.min(0.5, (T.high || 0) * (0.5 + d / 20));
     const pOn = pLat * (1 - pHigh);
-    const geo = { sA, aa, a1, a2, dx, sy, pLat, pHigh };
+    const geo = { sA, aa, a1, a2, dx, sy, pLat, pHigh, sure };
     if (gkx === null) return { pOn, pSave: 0, d, geo };
     const save = (yh) => {
-      const kG = Math.sqrt(m.goalW / 7.32);
+      const kG = FC.gkScale(m);
+      if (opt.dive) {
+        // вратарь уже лежит в точке прыжка: дотянется только рукой. Финт против прыжка — верный гол.
+        if (opt.feint) return 0;
+        const Rd = FC.SHOTCAL.base * 1.1 * kG * gkSkill;
+        const sd0 = M.segDist(gkx, gky, sx, sy, gx, yh);
+        return FC.SHOTCAL.cap * M.sig((Rd - sd0.d) / (FC.SHOTCAL.soft * kG));
+      }
       if (T.chip) {
         const tf = d / T.v;
         const R = (1.5 + 4.5 * Math.max(0, tf - 0.25)) * kG * gkSkill;
@@ -152,8 +213,8 @@
       const C = FC.SHOTCAL;
       const sd = M.segDist(gkx, gky, sx, sy, gx, yh);
       const tq = Math.hypot(sd.qx - sx, sd.qy - sy) / T.v;
-      const react = C.react + (T.gkReact || 0);
-      const R = Math.min(C.maxR * kG, (C.base + C.dive * Math.max(0, tq - react)) * kG) * (T.gkReach || 1) * gkSkill;
+      const react = C.react + (T.gkReact || 0) + (opt.feint ? 0.1 : 0);
+      const R = Math.min(C.maxR * kG, (C.base + C.dive * Math.max(0, tq - react)) * kG) * (T.gkReach || 1) * (opt.feint ? 0.8 : 1) * gkSkill;
       return C.cap * M.sig((R - sd.d) / (C.soft * kG));
     };
     let ws = 0, ss = 0;
@@ -169,22 +230,24 @@
   };
 
   // Превью удара для прицела: разброс (угол ±σ) и шанс попасть в створ — без вратаря и блоков.
-  Model.shotPreview = function (W, px, py, c, aimYw, typeKey) {
+  // from — точка удара, если игрок сначала ведёт мяч и бьёт в конце хода.
+  Model.shotPreview = function (W, px, py, c, aimYw, typeKey, from) {
     const m = W.m, T = FC.SHOT_TYPES[typeKey], tc = W.team[c], ot = 1 - tc;
-    const s0x = fx(W, tc, px[c]), s0y = fy(W, tc, py[c]);
-    let pressure = Model.pressure(W, px, py, px[c], py[c], ot);
+    const ox = from ? from.x : px[c], oy = from ? from.y : py[c];
+    const s0x = fx(W, tc, ox), s0y = fy(W, tc, oy);
+    let pressure = Model.pressure(W, px, py, ox, oy, ot);
     if (T.feint) {
       let nd = 1e9;
-      for (let d = 0; d < W.n; d++) if (W.team[d] === ot) nd = Math.min(nd, Math.hypot(px[d] - px[c], py[d] - py[c]));
+      for (let d = 0; d < W.n; d++) if (W.team[d] === ot) nd = Math.min(nd, Math.hypot(px[d] - ox, py[d] - oy));
       pressure = Math.max(0, pressure - 0.65 * Math.exp(-nd / m.pressR));
     }
-    const core = Model.shotCore(m, W.L, W.Wd, s0x, s0y, null, null, 1, T, fy(W, tc, aimYw), pressure, W.skill[tc].shot);
+    const core = Model.shotCore(m, W.L, W.Wd, s0x, s0y, null, null, 1, T, fy(W, tc, aimYw), pressure, W.skill[tc].shot * Model.shotAcc(W, c));
     const dMax = m.shotMax * (T.maxK || 1);
     const rangePen = core.d > dMax ? Math.exp(-(core.d - dMax) / 4) : 1;
     const g = core.geo;
     // точки на линии ворот (в мировых координатах) для углов aa + k·σ
-    const at = (k) => fy(W, tc, g.sy + Math.tan(g.aa + k * g.sA) * g.dx);
-    return { pOn: core.pOn * rangePen, pHigh: g.pHigh, at, goalX: tc === 0 ? W.L : 0, far: rangePen < 1 };
+    const at = (k) => (g.sure ? fy(W, tc, M.clamp(g.sy + Math.tan(g.aa + k * g.sA) * g.dx, W.Wd / 2 - m.goalW / 2, W.Wd / 2 + m.goalW / 2)) : fy(W, tc, g.sy + Math.tan(g.aa + k * g.sA) * g.dx));
+    return { pOn: core.pOn * rangePen, pHigh: g.pHigh, at, goalX: tc === 0 ? W.L : 0, far: rangePen < 1, sure: g.sure, x0: ox, y0: oy };
   };
 
   // Куда на самом деле полетел мяч при данном исходе (согласовано с моделью разброса).
@@ -234,7 +297,7 @@
     const bis = (a1 + a2) / 2;
     const py = M.clamp(sy + Math.tan(bis) * dx, cy - half + 0.3, cy + half - 0.3);
     const d = Math.hypot(L - sx, py - sy) || 1;
-    const depth = M.clamp(0.8 + 0.07 * d, 0.8, 3.5) * Math.sqrt(m.goalW / 7.32);
+    const depth = M.clamp(0.8 + 0.07 * d, 0.8, 3.5) * FC.gkScale(m);
     const k = Math.min(depth, d * 0.6) / d;
     return { x: L + (sx - L) * k, y: py + (sy - py) * k };
   };
@@ -290,19 +353,11 @@
     const px0 = sx[c], py0 = sy[c];
     const D = Math.hypot(qx - px0, qy - py0);
     const t0 = T.t0 || 0;
-    let nearest = -1, nd = 1e9;
-    for (let d = 0; d < W.n; d++) {
-      if (W.team[d] !== ot || W.down[d]) continue;
-      const dd = Math.hypot(sx[d] - px0, sy[d] - py0);
-      if (dd < nd) { nd = dd; nearest = d; }
-    }
+    // финт: «купившийся» соперник (W.bought) стоит на месте и в розыгрыше не участвует
+    const fooled = T.feint ? W.bought : -1;
+    const out_ = (d) => W.team[d] !== ot || W.down[d] || d === fooled;
     let pressure = Model.pressure(W, sx, sy, px0, py0, ot);
-    if (T.feint && nearest >= 0) {
-      const pf = M.clamp(0.04 + 0.3 * Math.exp(-nd / m.pressR), 0.04, 0.4);
-      out.push({ k: 'lost', p: pf, by: nearest, x: px0, y: py0 });
-      rem -= pf;
-      pressure = Math.max(0, pressure - 0.65 * Math.exp(-nd / m.pressR));
-    }
+    if (fooled >= 0) pressure = Math.max(0, pressure - Math.exp(-Math.hypot(sx[fooled] - px0, sy[fooled] - py0) / m.pressR));
     const off = !!(opt && opt.offside) && r >= 0 && Model.isOffside(W, sx, sy, r, px0, py0);
     let sigma = 0.25 + D * T.sig * sk.pass * (1 + 0.7 * pressure);
     if (T.backheel && opt && opt.notBack) sigma *= 1.8;
@@ -315,7 +370,7 @@
     // перехваты по линии паса
     const K = 9, list = [];
     for (let d = 0; d < W.n; d++) {
-      if (W.team[d] !== ot || W.down[d]) continue;
+      if (out_(d)) continue;
       if (d === r) continue;
       let best = 1e9, bu = 0, bxp = 0, byp = 0;
       const isk = osk.intercept;
@@ -330,8 +385,7 @@
         const mg = Math.hypot(bx - dx, by - dy) - reach;
         if (mg < best) { best = mg; bu = u; bxp = bx; byp = by; }
       }
-      let p = 0.95 * M.sig(-best / 0.45);
-      if (T.feint && d === nearest) p *= 0.35;
+      const p = 0.95 * M.sig(-best / 0.45);
       if (p > 0.004) list.push({ d, p, u: bu, x: bxp, y: byp });
     }
     list.sort((a, b) => a.u - b.u);
@@ -347,7 +401,7 @@
     const gap = r >= 0 ? Math.hypot(ex[r] - qx, ey[r] - qy) : 9;
     let dq = 1e9, dqi = -1;
     for (let d = 0; d < W.n; d++) {
-      if (W.team[d] !== ot || W.down[d]) continue;
+      if (out_(d)) continue;
       const dd = Math.hypot(ex[d] - qx, ey[d] - qy);
       if (dd < dq) { dq = dd; dqi = d; }
     }
@@ -476,8 +530,13 @@
   };
 
   // ------------------------------------------------------------ dribble model
-  Model.dribbleProbs = function (W, S, c, typeKey) {
-    const m = W.m, DT = FC.DRIBBLE_TYPES[typeKey || 'carry'], tc = W.team[c], ot = 1 - tc;
+  // Борьба за мяч в дриблинге (правила для всех):
+  //  • соперник, который просто бежит на вас, мяч не отнимет;
+  //  • подкат одного соперника — 50 на 50;
+  //  • двое за ход — первого вы проходите всегда, со вторым 50 на 50 (остальные не успевают).
+  // Финты меняют правила (см. FC.DRIBBLE_TYPES). Набор с кубиком помечается chance.
+  Model.challengers = function (W, S, c) {
+    const m = W.m, tc = W.team[c], ot = 1 - tc;
     const { sx, sy, ex, ey } = S;
     const mvx = ex[c] - sx[c], mvy = ey[c] - sy[c], ml = Math.hypot(mvx, mvy);
     const moving = ml > 0.3, dirx = moving ? mvx / ml : 0, diry = moving ? mvy / ml : 0;
@@ -494,108 +553,142 @@
         const dd = Math.hypot(cx - dx, cy - dy) - react * s;
         if (dd < best) { best = dd; bs = s; bcx = cx; bcy = cy; }
       }
-      const slide = !!W.slide[d];
-      const tr = m.tackleR * (slide ? 1.75 : 1) * W.skill[ot].tackle;
-      let p = 0.8 * M.sig((tr - best) / 0.38);
+      const slide = !!W.slide[d] || (W.assumeSlide === ot && !W.gk[d]);
+      const reach = m.tackleR * (slide ? 1.75 : 1) * W.skill[ot].tackle;
+      if (best > reach) continue;
       let behind = false;
       if (moving) {
         const dx = sx[d] + (ex[d] - sx[d]) * bs - bcx, dy = sy[d] + (ey[d] - sy[d]) * bs - bcy;
         const dl = Math.hypot(dx, dy) || 1;
-        const cs = (dx * dirx + dy * diry) / dl;
-        if (cs < -0.3) { behind = true; p *= 0.6; } else if (cs < 0.3) p *= 0.88;
+        behind = (dx * dirx + dy * diry) / dl < -0.3;
       }
-      if (slide) p = Math.min(0.95, p * 1.15);
-      if (p > 0.004) list.push({ d, p, s: bs, behind, slide, x: bcx, y: bcy });
+      list.push({ d, s: bs, behind, slide, out: W.slide[d] === 2, x: bcx, y: bcy });
     }
     list.sort((a, b) => a.s - b.s);
-    const out = []; let rem = 1, first = true;
-    for (const it of list) {
-      const p = Math.min(0.95, it.p * (first ? DT.first : 1) * DT.tackle);
-      first = false;
-      const pi = rem * p;
-      const fs = W.rules === 'fifa' ? (it.slide ? (it.behind ? 0.6 : 0.22) : (it.behind ? 0.25 : 0.05)) : 0;
-      if (fs > 0) out.push({ k: 'foul', p: pi * fs, by: it.d, x: it.x, y: it.y });
-      out.push({ k: 'tkl', p: pi * (1 - fs), by: it.d, x: it.x, y: it.y, s: it.s });
-      rem -= pi;
+    return { list, dirx, diry };
+  };
+  Model.dribbleProbs = function (W, S, c, typeKey) {
+    const m = W.m, DT = FC.DRIBBLE_TYPES[typeKey] || FC.DRIBBLE_TYPES.carry, tc = W.team[c];
+    const { ex, ey } = S;
+    const { list, dirx, diry } = Model.challengers(W, S, c);
+    let beaten = [], contest = null, rest = list, risky = false;
+    if (DT.rainbow) {
+      // мяч над соперниками: все спереди обыграны, сзади — по обычным правилам
+      const front = list.filter((x) => !x.behind);
+      beaten = front.map((x) => x.d); rest = list.filter((x) => x.behind); risky = front.length > 0;
+    } else if (DT.beat && list.length) { beaten = [list[0].d]; rest = list.slice(1); }
+    if (rest.length === 1) {
+      if (rest[0].slide || DT.knock) contest = rest[0]; else beaten.push(rest[0].d);
+    } else if (rest.length >= 2) { beaten.push(rest[0].d); contest = rest[1]; }
+    const pT = contest ? (DT.second || 0.5) : 0;
+    const out = [];
+    if (contest) {
+      const it = contest, base = { by: it.d, tackler: it.d, x: it.x, y: it.y, s: it.s, beaten, slide: it.slide };
+      if (W.rules === 'fifa' && it.slide && it.behind) out.push(Object.assign({ k: 'foul', p: pT }, base));
+      else if (it.out) out.push(Object.assign({ k: 'clear', p: pT }, base));
+      else if (it.slide) {
+        // после подката мяч иногда отлетает в случайную сторону
+        out.push(Object.assign({ k: 'tkl', p: pT * 2 / 3 }, base));
+        const sc = Math.max(2, m.moveR * 0.35);
+        out.push(Object.assign({}, base, { k: 'loose', p: pT / 3, scatter: sc, last: 1 - tc, at: { x: it.x, y: it.y }, x: it.x + dirx * sc, y: it.y + diry * sc }));
+      } else out.push(Object.assign({ k: 'tkl', p: pT }, base));
     }
-    const pr = Model.pressure(W, ex, ey, ex[c], ey[c], ot);
-    const pt = Math.min(0.3, 0.035 * pr * (DT.knock ? 2.4 : 1) + (DT.knock ? 0.03 : 0));
-    const lx = ex[c] + dirx * (DT.knock ? 2.5 : 1.5), ly = ey[c] + diry * (DT.knock ? 2.5 : 1.5);
-    if (pt > 0) { out.push({ k: 'loose', p: rem * pt, x: lx, y: ly, spread: 1.2 }); rem -= rem * pt; }
-    out.push({ k: 'keep', p: rem });
+    const pKeep = 1 - pT;
+    if (risky) {
+      // радуга: в 1 случае из 3 мяч приземляется ничейным чуть впереди
+      out.push({ k: 'loose', p: pKeep / 3, x: ex[c] + dirx * m.dribR * 0.5, y: ey[c] + diry * m.dribR * 0.5, rainbow: true, beaten });
+      out.push({ k: 'keep', p: pKeep * 2 / 3, beaten });
+    } else out.push({ k: 'keep', p: pKeep, beaten });
+    if (contest || risky) out.chance = true;
     return out;
   };
 
   // ------------------------------------------------------------ shot model
-  Model.shotProbs = function (W, S, c, aimYw, typeKey) {
+  // opt: { fromX, fromY — точка удара после ведения, ts — когда бьёт (доля хода) }
+  Model.shotProbs = function (W, S, c, aimYw, typeKey, opt) {
+    opt = opt || {};
     const m = W.m, T = FC.SHOT_TYPES[typeKey], tc = W.team[c], ot = 1 - tc;
     const { sx, sy, ex, ey } = S;
     const L = W.L, Wd = W.Wd;
-    const s0x = fx(W, tc, sx[c]), s0y = fy(W, tc, sy[c]);
+    const ox = opt.fromX != null ? opt.fromX : sx[c], oy = opt.fromY != null ? opt.fromY : sy[c];
+    const s0x = fx(W, tc, ox), s0y = fy(W, tc, oy);
     const aimY = fy(W, tc, aimYw);
-    const ts = 0.15;
+    const ts = opt.ts != null ? opt.ts : 0.15;
+    const at = (d, k) => (k ? sy[d] + (ey[d] - sy[d]) * ts : sx[d] + (ex[d] - sx[d]) * ts);
     const out = []; let rem = 1;
-    // ближайший соперник (для финта)
-    let nearest = -1, nd = 1e9;
-    for (let d = 0; d < W.n; d++) {
-      if (W.team[d] !== ot || W.down[d]) continue;
-      const dd = Math.hypot(sx[d] - sx[c], sy[d] - sy[c]);
-      if (dd < nd) { nd = dd; nearest = d; }
-    }
-    let pressure = Model.pressure(W, sx, sy, sx[c], sy[c], ot);
-    if (T.feint && nearest >= 0) {
-      const pf = M.clamp(0.05 + 0.3 * Math.exp(-nd / m.pressR), 0.05, 0.4);
-      out.push({ k: 'lost', p: pf, by: nearest, x: sx[c], y: sy[c] });
-      rem -= pf;
-      pressure = Math.max(0, pressure - 0.65 * Math.exp(-nd / m.pressR));
-    }
+    // финт: «купившийся» соперник не блокирует, давление падает, вратарь реагирует хуже
+    const fooled = T.feint ? W.bought : -1;
+    let pressure = Model.pressure(W, sx, sy, ox, oy, ot);
+    if (fooled >= 0) pressure = Math.max(0, pressure - Math.exp(-Math.hypot(sx[fooled] - ox, sy[fooled] - oy) / m.pressR));
     // блоки
     const gki = W.gkIdx[ot];
     const uMax = gki >= 0 ? 0.86 : 0.985;
     const blocks = [];
     for (let d = 0; d < W.n; d++) {
-      if (W.team[d] !== ot || W.down[d] || d === gki) continue;
-      const dxw = sx[d] + (ex[d] - sx[d]) * ts, dyw = sy[d] + (ey[d] - sy[d]) * ts;
+      if (W.team[d] !== ot || W.down[d] || d === gki || d === fooled) continue;
+      const dxw = at(d, 0), dyw = at(d, 1);
       const dfx = fx(W, tc, dxw), dfy = fy(W, tc, dyw);
       const sd = M.segDist(dfx, dfy, s0x, s0y, L, aimY);
       if (sd.u < 0.02 || sd.u > uMax) continue;
       if (T.chip && sd.u > 0.15) continue;
-      let p = 0.9 * M.sig((1.0 - sd.d) / 0.28) * T.block * W.skill[ot].intercept;
-      if (T.feint && d === nearest) p *= 0.3;
+      const p = 0.9 * M.sig((1.0 - sd.d) / 0.28) * T.block * W.skill[ot].intercept;
       if (p > 0.004) blocks.push({ d, p, u: sd.u, x: dxw, y: dyw });
     }
     blocks.sort((a, b) => a.u - b.u);
     for (const b of blocks) {
       const pi = rem * b.p;
       // мяч отскакивает к бьющему
-      const bx = b.x + (sx[c] - b.x) * 0.2, by = b.y + (sy[c] - b.y) * 0.2;
+      const bx = b.x + (ox - b.x) * 0.2, by = b.y + (oy - b.y) * 0.2;
       out.push({ k: 'block', p: pi, by: b.d, x: bx, y: by });
       rem -= pi;
     }
-    let gkx = null, gky = null, gkSkill = 1;
+    let gkx = null, gky = null, gkSkill = 1, dive = false;
     if (gki >= 0) {
-      gkx = fx(W, tc, sx[gki] + (ex[gki] - sx[gki]) * ts);
-      gky = fy(W, tc, sy[gki] + (ey[gki] - sy[gki]) * ts);
+      // вратарь в прыжке уже в точке прыжка; иначе — где успел оказаться к удару
+      dive = !!W.dive[gki];
+      gkx = fx(W, tc, dive ? ex[gki] : at(gki, 0));
+      gky = fy(W, tc, dive ? ey[gki] : at(gki, 1));
       gkSkill = W.skill[ot].gk;
     }
-    const core = Model.shotCore(m, L, Wd, s0x, s0y, gkx, gky, gkSkill, T, aimY, pressure, W.skill[tc].shot);
-    let dMax = m.shotMax * (T.maxK || 1);
-    let rangePen = core.d > dMax ? Math.exp(-(core.d - dMax) / 4) : 1;
+    const core = Model.shotCore(m, L, Wd, s0x, s0y, gkx, gky, gkSkill, T, aimY, pressure, W.skill[tc].shot * Model.shotAcc(W, c), { dive, feint: !!T.feint });
+    const dMax = m.shotMax * (T.maxK || 1);
+    const rangePen = core.d > dMax ? Math.exp(-(core.d - dMax) / 4) : 1;
     const pOn = core.pOn * rangePen;
     const pGoal = rem * pOn * (1 - core.pSave);
     const pSv = rem * pOn * core.pSave;
     const pMiss = Math.max(0, rem - pGoal - pSv);
     out.push({ k: 'goal', p: pGoal });
     if (pSv > 0) {
-      const gx = gki >= 0 ? sx[gki] : (tc === 0 ? L : 0);
       out.push({ k: 'held', p: pSv * 0.7, by: gki });
       const goalX = tc === 0 ? L : 0, toward = tc === 0 ? -1 : 1;
       const side = aimYw > Wd / 2 ? 1 : -1;
       out.push({ k: 'parry', p: pSv * 0.3, x: goalX + toward * (1.5 + m.L * 0.02), y: M.clamp(Wd / 2 + side * (m.goalW / 2 + 1.5 + m.L * 0.03), 1, Wd - 1), spread: 2.5 });
     }
     if (pMiss > 0) out.push({ k: 'miss', p: pMiss, y: aimYw });
-    out.meta = Object.assign({ tc }, core.geo);
+    out.meta = Object.assign({ tc, fooled, dive }, core.geo);
     return out;
+  };
+  // Сначала ведение с мячом в точку step (по правилам дриблинга dtype), затем действие then(S2, ts)
+  // уже из этой точки. ts — доля хода, когда игрок оказывается в точке (по длине ведения).
+  Model.stepThen = function (W, S, c, step, dtype, then) {
+    const n = W.n;
+    const S1 = { sx: S.sx, sy: S.sy, ex: Float64Array.from(S.ex), ey: Float64Array.from(S.ey) };
+    S1.ex[c] = step.x; S1.ey[c] = step.y;
+    const dr = Model.dribbleProbs(W, S1, c, dtype);
+    const dist = Math.hypot(step.x - S.sx[c], step.y - S.sy[c]);
+    const ts = M.clamp(0.15 + 0.7 * dist / Math.max(1, W.m.dribR), 0.15, 0.85);
+    const S2 = { sx: Float64Array.from(S.sx), sy: Float64Array.from(S.sy), ex: S1.ex, ey: S1.ey };
+    S2.sx[c] = step.x; S2.sy[c] = step.y;
+    const act = then(S2, ts);
+    let res;
+    if (!dr.chance) { res = act; res.beaten = dr[0].beaten; }
+    else { for (const o of dr) if (o.k === 'keep') o.then = act; dr.meta = act.meta; res = dr; }
+    res.step = { x: step.x, y: step.y }; res.ts = ts;
+    return res;
+  };
+  // Ведение, затем удар в конце хода: сначала борьба за мяч на пути, потом удар из новой точки.
+  Model.moveShotProbs = function (W, S, c, a) {
+    return Model.stepThen(W, S, c, { x: a.mx, y: a.my }, 'carry', (S2, ts) => Model.shotProbs(W, S2, c, a.aimY, a.type, { ts }));
   };
 
   // ------------------------------------------------------------ loose ball model

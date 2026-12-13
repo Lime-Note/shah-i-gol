@@ -130,40 +130,29 @@
       g.beginPath(); g.moveTo(this.X(L / 2), this.Y(0)); g.lineTo(this.X(L / 2), this.Y(W)); g.stroke();
       g.beginPath(); g.arc(this.X(L / 2), this.Y(cy), m.centerR * s, 0, Math.PI * 2); g.stroke();
       this.dot(L / 2, cy, Math.max(2.5, s * 0.25));
-      if (m.boxD && !m.futsal) {
+      if (m.boxD) {
+        // штрафная во всех режимах — прямоугольник, точка пенальти и дуга («D»), как на схеме
+        const arcR = m.centerR || m.boxD * 0.55;
         for (const side of [0, 1]) {
           const gx = side ? L : 0, dir = side ? -1 : 1;
           R(side ? L - m.boxD : 0, cy - m.boxW / 2, m.boxD, m.boxW);
-          if (m.sixD) R(side ? L - m.sixD : 0, cy - m.sixW / 2, m.sixD, m.sixW);
-          this.dot(gx + dir * m.penD, cy, Math.max(2, s * 0.22));
-          // дуга штрафной
-          const a = Math.acos((m.boxD - m.penD) / m.centerR);
-          g.beginPath();
-          if (side) g.arc(this.X(gx + dir * m.penD), this.Y(cy), m.centerR * s, Math.PI - a, Math.PI + a);
-          else g.arc(this.X(gx + dir * m.penD), this.Y(cy), m.centerR * s, -a, a);
-          g.stroke();
+          if (m.sixD > 0 && m.sixW > 0) R(side ? L - m.sixD : 0, cy - m.sixW / 2, m.sixD, m.sixW);
+          const pen = m.penD > 0 && m.penD < m.boxD ? m.penD : m.boxD * 0.68;
+          this.dot(gx + dir * pen, cy, Math.max(2, s * 0.22));
+          // дуга штрафной: часть окружности вокруг точки пенальти за линией штрафной
+          const k = (m.boxD - pen) / arcR;
+          if (k < 1) {
+            const a = Math.acos(Math.max(-1, k));
+            g.beginPath();
+            if (side) g.arc(this.X(gx + dir * pen), this.Y(cy), arcR * s, Math.PI - a, Math.PI + a);
+            else g.arc(this.X(gx + dir * pen), this.Y(cy), arcR * s, -a, a);
+            g.stroke();
+          }
         }
         // угловые дуги
+        const cr = Math.max(0.5, Math.min(1, m.L / 105 * 1.6));
         for (const [x, y, a0] of [[0, 0, 0], [L, 0, Math.PI / 2], [L, W, Math.PI], [0, W, -Math.PI / 2]]) {
-          g.beginPath(); g.arc(this.X(x), this.Y(y), s * 1, a0, a0 + Math.PI / 2); g.stroke();
-        }
-      }
-      if (m.futsal) {
-        for (const side of [0, 1]) {
-          const gx = side ? L : 0, dir = side ? -1 : 1, r = m.boxD;
-          const ya = cy - m.goalW / 2, yb = cy + m.goalW / 2;
-          g.beginPath();
-          if (!side) {
-            g.arc(this.X(gx), this.Y(ya), r * s, -Math.PI / 2, 0);
-            g.lineTo(this.X(gx + r), this.Y(yb));
-            g.arc(this.X(gx), this.Y(yb), r * s, 0, Math.PI / 2);
-          } else {
-            g.arc(this.X(gx), this.Y(ya), r * s, -Math.PI / 2, Math.PI, true);
-            g.lineTo(this.X(gx - r), this.Y(yb));
-            g.arc(this.X(gx), this.Y(yb), r * s, Math.PI, Math.PI / 2, true);
-          }
-          g.stroke();
-          this.dot(gx + dir * m.penD, cy, Math.max(2, s * 0.15));
+          g.beginPath(); g.arc(this.X(x), this.Y(y), s * cr, a0, a0 + Math.PI / 2); g.stroke();
         }
       }
       // ворота
@@ -290,8 +279,15 @@
       g.fillStyle = p.team === 0 ? '#111' : '#fff';
       g.fillText(String(p.num), X, Y + 1);
       g.restore();
-      if (opt.labels) this.label(FC.ROLES[p.role].short, X, Y + r + 9, { size: 10, color: p.team === 0 ? '#0d0d0d' : '#1a1a1a' });
-      if (p.user) this.label('ВЫ', X, Y - r - 11, { bold: true, size: 12, color: '#000', halo: C.user });
+      // позиция по-английски над головой (GK, CB, ST…)
+      let top = Y - r - 8;
+      if (opt.labels && FC.ROLES[p.role]) {
+        const pos = FC.posName ? FC.posName(p) : FC.ROLES[p.role].en || p.role;
+        const sz = Math.round(M.clamp(r * 0.72, 9, 12));
+        this.label(pos, X, top, { bold: true, size: sz, color: p.team === 0 ? '#0b2a6b' : '#111', halo: 'rgba(255,255,255,0.92)' });
+        top -= sz + 5;
+      }
+      if (p.user) this.label('ВЫ', X, top - 3, { bold: true, size: 12, color: '#000', halo: C.user });
     }
     ball(x, y, lift) {
       const g = this.ctx, r = Math.max(5, this.pr * 0.42);

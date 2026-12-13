@@ -96,9 +96,11 @@
       }
       const ex = Float64Array.from(px), ey = Float64Array.from(py);
       ex[c] = tx; ey[c] = ty;
-      const o = Model.decide(Model.dribbleProbs(W, { sx: px, sy: py, ex, ey }, c, 'carry'));
-      const keep = o.k === 'keep' ? 1 : 0;
-      const ev = keep ? E.recvValue(W, px, py, t, tx, ty) : loss;
+      // соперник может пойти в подкат — считаем по матожиданию 50/50
+      const prevA = W.assumeSlide; W.assumeSlide = 1 - t;
+      let keep = 0;
+      try { for (const l of Model.leaves(Model.dribbleProbs(W, { sx: px, sy: py, ex, ey }, c, 'carry'))) if (l.o.k === 'keep') keep += l.p; } finally { W.assumeSlide = prevA; }
+      const ev = keep * E.recvValue(W, px, py, t, tx, ty) + (1 - keep) * loss;
       if (ev > best) { best = ev; bx = tx; by = ty; }
     }
     return { ev: best, tx: bx, ty: by };

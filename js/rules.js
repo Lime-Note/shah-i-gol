@@ -135,9 +135,23 @@
         res.ball = R.placeRestart(W, px, py, 'free', 1 - tc, M.clamp(o.x, 0.5, W.L - 0.5), M.clamp(o.y, 0.5, W.Wd - 0.5), -1);
         res.restart = 'free';
         break;
+      case 'clear': {
+        // подкат в аут: защитник выбивает мяч за ближнюю боковую
+        const dx = S.ex[c] - S.sx[c], dy = S.ey[c] - S.sy[c], l = Math.hypot(dx, dy) || 1;
+        px[o.by] = o.x; py[o.by] = o.y;
+        px[c] = M.clamp(o.x - dx / l * 0.9, 0.3, W.L - 0.3); py[c] = M.clamp(o.y - dy / l * 0.9, 0.3, W.Wd - 0.3);
+        R.looseAt(W, px, py, M.clamp(o.x, 0.6, W.L - 0.6), o.y < W.Wd / 2 ? -1 : W.Wd + 1, 1 - tc, res);
+        break;
+      }
       case 'loose': case 'parry': case 'block': {
         const s = o.spread || 1;
-        const last = o.k === 'loose' ? tc : 1 - tc;
+        const last = o.last != null ? o.last : o.k === 'loose' ? tc : 1 - tc;
+        if (o.tackler != null && o.at) {
+          // мяч отлетел после подката: подкатывавший и владелец остаются в точке стыка
+          const dx = S.ex[c] - S.sx[c], dy = S.ey[c] - S.sy[c], l = Math.hypot(dx, dy) || 1;
+          px[o.tackler] = o.at.x; py[o.tackler] = o.at.y;
+          px[c] = M.clamp(o.at.x - dx / l * 0.9, 0.3, W.L - 0.3); py[c] = M.clamp(o.at.y - dy / l * 0.9, 0.3, W.Wd - 0.3);
+        }
         R.looseAt(W, px, py, o.x + sp(s), o.y + sp(s), last, res);
         // для оценки (без кубика) ничейный мяч с большим разбросом — почти 50/50
         // No uncertainty spread: the landing point is exact.
