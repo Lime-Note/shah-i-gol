@@ -523,7 +523,8 @@
       }
       const S2 = { sx: ex2, sy: ey2, ex: ex2, ey: ey2 };
       let outs2;
-      try { outs2 = Model.passProbs(W, S2, r, ex2[k], ey2[k], type === 'onetouch' ? 'first' : 'dummy', k, { offside: true }); } finally { if (saved) W.down[saved[0]] = saved[1]; }
+      const oneTouchType = type === 'onetouch' ? (T0 && T0.loft ? 'firstLoft' : 'first') : 'dummy';
+      try { outs2 = Model.passProbs(W, S2, r, ex2[k], ey2[k], oneTouchType, k, { offside: true }); } finally { if (saved) W.down[saved[0]] = saved[1]; }
       return outs2.map((x) => Object.assign(x, { via, miss: undefined }));
     }
     return plain();
@@ -535,7 +536,7 @@
   //  • подкат одного соперника — 50 на 50;
   //  • двое за ход — первого вы проходите всегда, со вторым 50 на 50 (остальные не успевают).
   // Финты меняют правила (см. FC.DRIBBLE_TYPES). Набор с кубиком помечается chance.
-  Model.challengers = function (W, S, c) {
+  Model.challengers = function (W, S, c, typeKey) {
     const m = W.m, tc = W.team[c], ot = 1 - tc;
     const { sx, sy, ex, ey } = S;
     const mvx = ex[c] - sx[c], mvy = ey[c] - sy[c], ml = Math.hypot(mvx, mvy);
@@ -556,6 +557,15 @@
       const slide = !!W.slide[d] || (W.assumeSlide === ot && !W.gk[d]);
       const reach = m.tackleR * (slide ? 1.75 : 1) * W.skill[ot].tackle;
       if (best > reach) continue;
+      // A knock-on is a touch into space. A defender who starts behind the
+      // carrier cannot magically catch the ball during the same action.
+      // Only a defender already ahead of the carrier or one who reaches the
+      // destination can contest it.
+      if (typeKey === 'knock') {
+        const startRel = (sx[d] - sx[c]) * dirx + (sy[d] - sy[c]) * diry;
+        const endDist = Math.hypot(ex[d] - ex[c], ey[d] - ey[c]);
+        if (startRel < 0 && endDist > reach * 1.15) continue;
+      }
       let behind = false;
       if (moving) {
         const dx = sx[d] + (ex[d] - sx[d]) * bs - bcx, dy = sy[d] + (ey[d] - sy[d]) * bs - bcy;
@@ -570,7 +580,7 @@
   Model.dribbleProbs = function (W, S, c, typeKey) {
     const m = W.m, DT = FC.DRIBBLE_TYPES[typeKey] || FC.DRIBBLE_TYPES.carry, tc = W.team[c];
     const { ex, ey } = S;
-    const { list, dirx, diry } = Model.challengers(W, S, c);
+    const { list, dirx, diry } = Model.challengers(W, S, c, typeKey);
     let beaten = [], contest = null, rest = list, risky = false;
     if (DT.rainbow) {
       // мяч над соперниками: все спереди обыграны, сзади — по обычным правилам
