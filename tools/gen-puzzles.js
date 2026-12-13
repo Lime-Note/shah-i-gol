@@ -79,7 +79,7 @@ for (const P of PLAN) {
   }
   console.log(P.mode, P.rules, 'puzzles:', got, ((Date.now() - t0) / 1000).toFixed(0) + 's');
 }
-const js = '/* Шах и Гол — задачи «найди лучший ход» (сгенерировано tools/gen-puzzles.js). */\n' +
+const js = '/* MatchLab — задачи «найди лучший ход» (сгенерировано tools/gen-puzzles.js). */\n' +
   '(function (G) { G.FC.PUZZLES = ' + JSON.stringify(out) + '; })(typeof window !== \'undefined\' ? window : globalThis);\n';
 fs.writeFileSync(path.join(dir, 'puzzles-data.js'), js);
 console.log('total', out.length, 'size', (js.length / 1024).toFixed(0) + ' KB', 'ratings', out.map((x) => x.rating).sort((a, b) => a - b).filter((_, i, a) => i % Math.ceil(a.length / 8) === 0).join(' '));

@@ -1,6 +1,6 @@
 {
-  "name": "Шах и Гол",
-  "short_name": "Шах и Гол",
+  "name": "MatchLab",
+  "short_name": "MatchLab",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#55913d",
@@ -12,5 +12,5 @@
       "type": "image/png"
     }
   ],
-  "orientation": "landscape"
+  "orientation": "any"
 }

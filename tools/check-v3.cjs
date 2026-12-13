@@ -26,13 +26,13 @@ async function main(){
  const defensive=F.Tactics.defensiveOrders({...d,userTeam:1,ctrl:d.players.map(p=>p.team===1?1:0)},'press');
  assert.ok(Object.keys(defensive).length>=4);
  for(const [i,o]of Object.entries(defensive))assert.ok(Math.hypot(o.tx-d.players[i].x,o.ty-d.players[i].y)<=F.AI.radius(wd,+i)+1e-8);
- // Fatigue and tempo are real mechanics and do not alter the opponent secretly.
+ // Stamina is a neutral compatibility field and does not alter gameplay.
  const fresh=F.Engine.createMatch(config),w0=F.Model.makeWorld(fresh),radius=F.AI.radius(w0,1);
- fresh.players[1].stamina=20;assert.ok(F.AI.radius(F.Model.makeWorld(fresh),1)<radius);
+ fresh.players[1].stamina=20;assert.equal(F.AI.radius(F.Model.makeWorld(fresh),1),radius);
  fresh.players[1].stamina=100;fresh.tactics.tempo='burst';assert.ok(F.AI.radius(F.Model.makeWorld(fresh),1)>radius);
  const sx=Float64Array.from(fresh.players.map(p=>p.x)),sy=Float64Array.from(fresh.players.map(p=>p.y)),ex=Float64Array.from(sx);ex[1]+=radius;
- F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex,ey:sy});assert.ok(fresh.players[1].stamina<100);
- const stamina=fresh.players[1].stamina;F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex:sx,ey:sy});assert.ok(fresh.players[1].stamina>stamina);
+ F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex,ey:sy});assert.equal(fresh.players[1].stamina,100);
+ F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex:sx,ey:sy});assert.equal(fresh.players[1].stamina,100);
  for(const scenario of Object.keys(F.Tactics.scenarios)){
   const game=F.Engine.createMatch({...config,scenario});for(const p of game.players)assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y));
   if(scenario==='comeback'){assert.deepEqual(game.score,[0,1]);assert.equal(game.maxTurns,16);}
@@ -63,6 +63,6 @@ async function main(){
    for(let i=0;i<3;i++){F.Engine.playTeamTurn(left,{});F.Engine.playTeamTurn(right,{});assert.deepEqual(left.players,right.players);assert.deepEqual(left.score,right.score);}
    console.log('PASS match',mode);
  }
- console.log('PASS defence, combination grading, stamina, scenarios, API constraints/errors and deterministic matches');
+ console.log('PASS defence, combination grading, neutral stamina compatibility, scenarios, API constraints/errors and deterministic matches');
 }
 main().catch(e=>{console.error(e);process.exit(1)});

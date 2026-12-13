@@ -1,4 +1,4 @@
-/* Шах и Гол — движок матча: создание, начальный удар, разыгрывание хода (все ходят одновременно),
+/* MatchLab — движок матча: создание, начальный удар, разыгрывание хода (все ходят одновременно),
    голы, пенальти, статистика и итог. */
 (function (G) {
   'use strict';
@@ -20,7 +20,7 @@
     const control = cfg.control === 'team' ? 'team' : 'single';
     const match = {
       cfg, m, rules: cfg.rules, lvl, userTeam: cfg.duel && cfg.side === 1 ? 1 : 0, duel: !!cfg.duel, userIdx: control === 'team' ? -1 : cfg.userSlot, players,
-      control, idle: cfg.idle === 'auto' ? 'auto' : 'stay',
+      control, idle: cfg.idle === 'auto' ? 'auto' : 'stay', gkAI: cfg.gkAI !== false,
       ball: { owner: -1, x: m.L / 2, y: m.W / 2 }, score: [0, 0], turn: 0,
       maxTurns: cfg.duel && cfg.clock && cfg.clock !== 'none' ? Engine.ENDLESS : cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
       restart: null, pendingReturn: null, history: [], over: false,
@@ -122,7 +122,7 @@
       if (!ua) {
         if (i === c) ua = { tx: px[i], ty: py[i], ball: { kind: 'hold', dtype: 'carry', tx: px[i], ty: py[i] } };
         // вратарь без приказа всегда возвращается на позицию сам
-        else if (match.idle === 'auto' || W.gk[i]) { orders[i] = { tx: plan.acts[i].tx, ty: plan.acts[i].ty, auto: true }; continue; }
+        else if ((match.idle === 'auto' && !W.gk[i]) || (W.gk[i] && match.gkAI !== false)) { orders[i] = { tx: plan.acts[i].tx, ty: plan.acts[i].ty, auto: true }; continue; }
         else ua = { tx: px[i], ty: py[i] };
       }
       if (i === c) {
@@ -262,7 +262,8 @@
     if (!b || !LS) return b;
     if ((b.kind === 'dribble' || b.kind === 'hold') && b.dtype && !LS.dribble.includes(b.dtype)) b.dtype = 'carry';
     const DT = b.dtype && FC.DRIBBLE_TYPES[b.dtype];
-    if (DT && DT.minSt && W.stamina && W.stamina[i] < DT.minSt) b.dtype = 'carry';
+    // MatchLab does not model stamina as a Rematch mechanic. Every unlocked
+    // dribble remains available for the whole match.
     if (b.kind === 'shot' && !LS.shot.includes(b.type)) b.type = LS.shot.includes('placed') ? 'placed' : LS.shot[0];
     return b;
   };
@@ -500,10 +501,10 @@
     // --------- применяем
     for (let i = 0; i < n; i++) { match.players[i].x = r.px[i]; match.players[i].y = r.py[i]; match.players[i].down = 0; }
     if(FC.Tactics)FC.Tactics.afterTurn(match,W,S);
-    // длинный финт: игрок выдыхается
+    // Длинный финт завершает ход состоянием оглушения на один ход.
     if (act && act.kind === 'dribble' && FC.DRIBBLE_TYPES[act.dtype] && FC.DRIBBLE_TYPES[act.dtype].tire) {
-      match.players[c].stamina = 15;
-      events.push({ type: 'tired', text: name(c) + ' выдохся после длинного финта — пару ходов будет медленнее' });
+      match.players[c].down = 1;
+      events.push({ type: 'down', text: name(c) + ' оглушён после длинного финта — следующий ход движение ограничено' });
     }
     const finalPos = { x: Float64Array.from(r.px), y: Float64Array.from(r.py) };
     // подкат мимо и прыжок вратаря: следующий ход игрок почти не двигается

@@ -272,6 +272,9 @@ body.timed #score { min-width: 60px; }
 #replaybar { display: none; flex: none; align-items: center; gap: 12px; padding: 8px 14px; background: var(--surface); border-top: 1px solid var(--line); }
 body.replaying #replaybar { display: flex; }
 body.replaying #actions, body.replaying #analysis .toggle, body.replaying #cbShow { display: none; }
+body.replaying #side { display: none; }
+body.replaying #viewbanner { display: none; }
+body.replaying #pitchwrap { flex: 1; }
 .rp-btns { display: flex; gap: 6px; }
 .rp-btns button { padding: 7px 11px; white-space: nowrap; }
 #rpPlay { min-width: 118px; } #rpSpeed { min-width: 48px; }

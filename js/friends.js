@@ -1,4 +1,4 @@
-/* Шах и Гол — друзья: код игрока, список, кто сейчас в игре, приглашения в матч.
+/* MatchLab — друзья: код игрока, список, кто сейчас в игре, приглашения в матч.
    Список хранится в профиле этого браузера, а браузеры друзей спрашивают друг друга напрямую,
    пока игра открыта у обоих. Аккаунт (js/account.js) хранит на сервере только код игрока и Эло. */
 (function (G) {
@@ -21,7 +21,7 @@
   F.cleanCard = (c) => ({ uid: c && F.isUid(c.uid) ? c.uid : '', name: FC.Duel.cleanName(c && c.name), elo: elo(c && c.elo), login: FC.Account.cleanLogin(c && c.login) });
   F.card = function () {
     const p = FC.Profile.cur();
-    return { uid: p.uid, name: FC.Duel.cleanName(FC.Profile.settings().duelName || p.name), elo: elo(p.eloD), login: FC.Account.me() ? FC.Account.me().login : '' };
+    return { uid: p.uid, name: FC.Duel.cleanName(FC.Profile.settings().duelName || p.name), elo: elo(p.elo), login: FC.Account.me() ? FC.Account.me().login : '' };
   };
 
   // ------------------------------------------------------------ люди: друзья и те, с кем играли

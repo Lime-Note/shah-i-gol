@@ -64,12 +64,12 @@ FC.Profile.load(); FC.Account.url = 'http://x'; const A = FC.Account, P = FC.Pro
 assert.notEqual(await A.key('one', 'password1'), await A.key('two', 'password1'));
 const idle = async () => { for (let i = 0; i < 20; i++) await new Promise((f) => setTimeout(f, 5)); };
 await assert.rejects(A.register('me', 'password1'), /Логин/); await assert.rejects(A.register('player', 'short'), /Пароль/);
-const was = P.cur().uid; P.cur().eloD = 3999;
+const was = P.cur().uid; P.cur().elo = 3999;
 await A.register('Player', 'password1'); await idle();
-assert.equal(A.me().login, 'player'); assert.equal(P.cur().eloD, 1200, 'рейтинг берётся с сервера'); assert.equal(P.cur().uid, was); assert.equal(FC.Friends.card().login, 'player');
+assert.equal(A.me().login, 'player'); assert.equal(P.cur().elo, 1200, 'рейтинг берётся с сервера'); assert.equal(P.cur().uid, was); assert.equal(FC.Friends.card().login, 'player');
 P.addRecent({ id: room('g'), elo: { before: 1200, after: 1216, delta: 16 } }); net = false; A.report(room('g'), 0, 1); await idle();
 assert.equal(A.me().sent.length, 1); net = true; await say(alien, room('g'), 1, 0); await A.sync(); await idle();
-assert.equal(A.me().sent.length, 0); assert.deepEqual(P.findRecent(room('g')).elo, { before: 1200, after: 1216, delta: 16 }); assert.equal(P.cur().eloD, 1216);
+assert.equal(A.me().sent.length, 0); assert.deepEqual(P.findRecent(room('g')).elo, { before: 1200, after: 1216, delta: 16 }); assert.equal(P.cur().elo, 1216);
 A.logout(); assert.equal(A.me(), null); assert.equal(FC.Friends.card().login, '');
 await assert.rejects(A.login('player', 'password2'), /Неверный/);
 const id1 = P.data.current; await A.register('second', 'password1'); assert.notEqual(P.data.current, id1, 'у каждого аккаунта свой профиль');

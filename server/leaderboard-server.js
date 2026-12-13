@@ -1,4 +1,4 @@
-// Шах и Гол — сервер для публикации: раздаёт игру и хранит онлайн-таблицу лидеров.
+// MatchLab — сервер для публикации: раздаёт игру и хранит онлайн-таблицу лидеров.
 // Запуск: node server/leaderboard-server.js [порт]   (по умолчанию 8080)
 // В настройках игры укажите адрес сервера, например http://localhost:8080
 'use strict';
@@ -59,4 +59,4 @@ http.createServer((req, res) => {
     if (err) return send(res, 404, 'Not found', 'text/plain');
     send(res, 200, data, TYPES[path.extname(file)] || 'application/octet-stream');
   });
-}).listen(PORT, () => console.log('Шах и Гол: http://localhost:' + PORT));
+}).listen(PORT, () => console.log('MatchLab: http://localhost:' + PORT));

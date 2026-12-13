@@ -1,4 +1,4 @@
-/* Шах и Гол — интерфейс: экраны, управление стрелками, панели анализа, анимация. */
+/* MatchLab — интерфейс: экраны, управление стрелками, панели анализа, анимация. */
 (function (G) {
   'use strict';
   const FC = G.FC, M = FC.M, Model = FC.Model;
@@ -90,7 +90,7 @@
   // ============================================================ menu
   function renderMenu() {
     const p = FC.Profile.cur();
-    $('menuProfile').innerHTML = `<span>👤 ${esc(p.name)}</span><span class="badge">Эло ${p.elo}</span><span class="badge">Тренер ${p.eloT || 1200}</span><span class="badge" title="Эло матчей с друзьями">🤝 ${p.eloD}</span><span class="badge">🧩 ${p.puzElo || 1200}</span>`;
+    $('menuProfile').innerHTML = `<span>👤 ${esc(p.name)}</span><span class="badge">Эло ${p.elo}</span><span class="badge">Тренер ${p.elo || 1200}</span><span class="badge" title="Эло матчей с друзьями">🤝 ${p.elo}</span><span class="badge">🧩 ${p.puzElo || 1200}</span>`;
     const acc = FC.Account.me(); $('btnMenuAccount').classList.toggle('hidden', !FC.Account.on());
     $('btnMenuAccount').textContent = acc ? '🔑 Аккаунт: ' + acc.login : '🔑 Вход и регистрация';
     const asks = FC.Friends.requests().length, on = FC.Friends.list().filter((x) => FC.Friends.status(x.uid) === 'on').length;
@@ -1546,10 +1546,10 @@
     const m = UI.match, d = UI.duel, p = FC.Profile.cur(), c = UI.curCfg || UI.cfg, me = m.userTeam;
     let mine, foe;
     if (m.duel && d) {
-      mine = { name: duelName(), elo: d.rate ? d.rate[me] : p.eloD };
+      mine = { name: duelName(), elo: d.rate ? d.rate[me] : p.elo };
       foe = { name: d.foe, elo: d.rate ? d.rate[1 - me] : d.card ? d.card.elo : null };
     } else {
-      mine = { name: p.name, elo: c.control === 'team' ? p.eloT || 1200 : p.elo };
+      mine = { name: p.name, elo: c.control === 'team' ? p.elo || 1200 : p.elo };
       foe = { name: c.career ? c.oppName : 'ИИ «' + FC.LEVELS[c.level].name + '»', elo: FC.LEVELS[c.level].elo };
     }
     return me === 0 ? [mine, foe] : [foe, mine];
@@ -1605,7 +1605,7 @@
     if (down.length) extra += `<div class="warn">На газоне после подката: ${down.join(', ')} — радиус движения меньше.</div>`;
     if (m.duel) extra += UI.duel ? '<div class="note">' + esc(duelStatus()[1]) + '</div>' : '';
     else extra += '<div class="note">Соперник: '+esc(FC.Tactics.styles[FC.Tactics.activeStyle(m,1-m.userTeam)]||'Баланс')+' · '+esc(FC.RemoteAI.status)+'</div>';
-    const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + ' Вратарь без приказа сам возвращается на позицию.';
+    const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + (m.gkAI !== false ? ' ИИ-вратарь возвращается на позицию.' : ' ИИ-вратарь отключён, вратарь управляется вручную.');
     $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Тренер${ps ? ' · выбран №' + ps.num + ' ' + posOf(ps) : ''}</span></div><div class="sit-sub">${text} ${idle}</div>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
   }
   function renderSit() {
@@ -1634,14 +1634,15 @@
     // навыки по линии: защитник — минимум финтов, нападающий — всё и точнее бьёт
     if (pl && cu() >= 0) {
       if (pl.dtype && ars.dribble.indexOf(pl.dtype) < 0) pl.dtype = 'carry';
-      const DT0 = pl.dtype && FC.DRIBBLE_TYPES[pl.dtype], st0 = m.players[cu()].stamina ?? 100;
-      if (DT0 && DT0.minSt && st0 < DT0.minSt) pl.dtype = 'carry';
+      const DT0 = pl.dtype && FC.DRIBBLE_TYPES[pl.dtype];
       if (pl.shotType && ars.shot.indexOf(pl.shotType) < 0) { pl.shotType = null; if (pl.ball && pl.ball.kind === 'shot') { pl.ball = null; pl.mode = 'idle'; } }
     }
     const LS = cu() >= 0 && FC.LINE_SKILLS && FC.lineOf ? FC.LINE_SKILLS[FC.lineOf(m.players[cu()].role)] : null;
     if (tm) {
       h += tacticsPanel();
       h += comboPanel();
+      const gk = m.players.find((p, i) => p.team === m.userTeam && p.gk);
+      if (gk) h += `<div class="act-row gk-control"><span class="lbl">Вратарь №${gk.num}</span><button id="btnGkAI" class="${m.gkAI !== false ? 'on' : ''}" aria-pressed="${m.gkAI !== false}">${m.gkAI !== false ? 'ИИ включён' : 'Ручное управление'}</button></div>`;
       h += '<div class="pchips">' + m.players.map((p, i) => (mine(i) ? `<button class="pchip${i === UI.sel ? ' sel' : ''}${hasOrder(i) ? ' has' : ''}${m.ball.owner === i ? ' ball' : ''}" data-sel="${i}" title="${esc(FC.ROLES[p.role].name)}${hasOrder(i) ? ' — есть приказ' : ''}">${p.num}<small>${posOf(p)}</small></button>` : '')).join('') + '</div>';
       if (cu() >= 0) {
         const ps = m.players[cu()];
@@ -1653,10 +1654,9 @@
     } else if (hasBall()) {
       const po = passOnly();
       if (!po && ars.dribble.length > 1) {
-        const stC = m.players[cu()].stamina ?? 100;
         h += '<div class="act-row"><span class="lbl">Дриблинг (тяните от игрока)</span>' + ars.dribble.map((k) => {
-          const DT = FC.DRIBBLE_TYPES[k], tired = DT.minSt && stC < DT.minSt;
-          return `<button data-dt="${k}" class="${pl.dtype === k ? 'on' : ''}"${tired ? ' disabled' : ''} title="${esc(DT.desc + (tired ? ' Сейчас выносливость ' + Math.round(stC) + '% — нужно ' + DT.minSt + '%.' : ''))}">${DT.name}</button>`;
+          const DT = FC.DRIBBLE_TYPES[k];
+          return `<button data-dt="${k}" class="${pl.dtype === k ? 'on' : ''}" title="${esc(DT.desc)}">${DT.name}</button>`;
         }).join('') + '</div>';
         if (pl.dtype && FC.DRIBBLE_TYPES[pl.dtype]) h += `<div class="note">${esc(FC.DRIBBLE_TYPES[pl.dtype].desc)}</div>`;
       }
@@ -1719,6 +1719,7 @@
     bindCombo();bindTactics();
     $('actions').querySelectorAll('[data-sel]').forEach((b) => (b.onclick = () => select(+b.dataset.sel)));
     const bra = $('btnResetAll'); if (bra) bra.onclick = resetPlan;
+    const gkToggle = $('btnGkAI'); if (gkToggle) gkToggle.onclick = () => { m.gkAI = m.gkAI === false; resetPlan(); renderActions(); renderSit(); UI.dirty = true; };
     $('actions').querySelectorAll('[data-dt]').forEach((b) => (b.onclick = () => {
       pl.dtype = b.dataset.dt;
       if (pl.ball && pl.ball.kind === 'dribble') { const [tx, ty] = clampU(pl.ball.tx, pl.ball.ty, toolRadius()); pl.ball = { kind: 'dribble', dtype: pl.dtype, tx, ty }; }
@@ -1923,7 +1924,7 @@
       <div class="stat-big">
         <div><b>${sum.graded ? sum.acc.toFixed(1) + '%' : '—'}</b><span>точность решений</span></div>
         <div><b>${sum.graded ? sum.gameRating : '—'}</b><span>рейтинг игры</span></div>
-        ${elo ? `<div><b>${elo.after} <span class="${dcls}">${elo.delta >= 0 ? '+' : ''}${elo.delta}</span></b><span>${duel ? 'Эло с друзьями' : tm ? 'Эло тренера' : 'Эло'} (было ${elo.before})</span></div>` : `<div><b>—</b><span>${duel ? 'товарищеский матч' : 'без рейтинга: откатов ' + m.undos}</span></div>`}
+        ${elo ? `<div><b>${elo.after} <span class="${dcls}">${elo.delta >= 0 ? '+' : ''}${elo.delta}</span></b><span>${duel ? 'Единый рейтинг' : tm ? 'Единый рейтинг' : 'Эло'} (было ${elo.before})</span></div>` : `<div><b>—</b><span>${duel ? 'товарищеский матч' : 'без рейтинга: откатов ' + m.undos}</span></div>`}
       </div>
       ${careerHtml}
       <div id="reviewFriend">${duel ? friendOffer() : ''}</div>
@@ -1937,7 +1938,7 @@
             <tr><td></td><td>Точные пасы</td><td>${s.passesOk[0]}/${s.passes[0]} — ${s.passesOk[1]}/${s.passes[1]}</td></tr>
             <tr><td></td><td>Отборы</td><td>${s.tackles[0]} — ${s.tackles[1]}</td></tr>
           </table>
-          <p class="note">${duel ? (elo ? 'Эло с друзьями меняется только по результату: сколько один получил, столько другой потерял. Победа над сильным соперником стоит дороже.' : 'Товарищеский матч не меняет рейтинг.') + ' Достижения за матчи с друзьями не даются.' : tm ? 'Эло тренера меняется по результату (50%) и по точности приказов (50%): здесь вся команда — ваша.' : 'Эло меняется по результату (35%) и по точности ваших решений (65%): счёт зависит и от ИИ-партнёров, а решения — только ваши.'}</p>
+          <p class="note">${duel ? (elo ? 'Единый рейтинг меняется только по результату: сколько один получил, столько другой потерял. Победа над сильным соперником стоит дороже.' : 'Товарищеский матч не меняет рейтинг.') + ' Достижения за матчи с друзьями не даются.' : tm ? 'Единый рейтинг меняется по результату (50%) и по точности приказов (50%): здесь вся команда — ваша.' : 'Эло меняется по результату (35%) и по точности ваших решений (65%): счёт зависит и от ИИ-партнёров, а решения — только ваши.'}</p>
         </div>
       </div>
       <div class="panel-foot"><button data-go="menu">В меню</button><span>${tm || C0.career ? '' : '<button id="btnAgainPos">Сменить позицию</button> '}<button class="primary" id="btnAgain">${C0.career ? 'Продолжить карьеру' : duel ? 'Реванш' : 'Ещё матч'}</button></span></div>`;
@@ -2317,7 +2318,7 @@
   // ============================================================ мои матчи
   function renderMatches() {
     const p = FC.Profile.cur(), tab = UI.mTab || 'all';
-    $('matchesBody').innerHTML = FC.Views.matches(p.recent, tab, p, sparkline(p.history.filter((h) => h.control === 'duel'), '#d29a2a'));
+    $('matchesBody').innerHTML = FC.Views.matches(p.recent, tab, p, sparkline(p.history.filter((h) => h.control === 'rated'), '#d29a2a'));
     $('matchesBody').querySelectorAll('[data-mtab]').forEach((b) => (b.onclick = () => { UI.mTab = b.dataset.mtab; renderMatches(); }));
     $('matchesBody').querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => openSaved(b.dataset.open)));
   }
@@ -2354,11 +2355,11 @@
         <div class="stat-big"><div><b>${p.elo}</b><span>Эло</span></div><div><b>${p.games}</b><span>матчей</span></div><div><b>${p.wins}/${p.draws}/${p.losses}</b><span>В/Н/П</span></div><div><b>${p.bestAcc || 0}%</b><span>лучшая точность</span></div></div>
         ${sparkline(p.history.filter((h) => h.control !== 'team' && h.control !== 'duel'))}
         <h3 style="margin:10px 0 4px">📋 Тренер</h3>
-        <div class="stat-big"><div><b>${p.eloT || 1200}</b><span>Эло тренера</span></div><div><b>${p.gamesT || 0}</b><span>матчей</span></div><div><b>${p.winsT || 0}/${p.drawsT || 0}/${p.lossesT || 0}</b><span>В/Н/П</span></div><div><b>${p.bestAccT || 0}%</b><span>лучшая точность</span></div></div>
+        <div class="stat-big"><div><b>${p.elo || 1200}</b><span>Единый рейтинг</span></div><div><b>${p.games || 0}</b><span>матчей</span></div><div><b>${p.wins || 0}/${p.draws || 0}/${p.losses || 0}</b><span>В/Н/П</span></div><div><b>${p.bestAcc || 0}%</b><span>лучшая точность</span></div></div>
         ${sparkline(p.history.filter((h) => h.control === 'team'), '#1d3fd9')}
         <h3 style="margin:10px 0 4px">🤝 С друзьями</h3>
-        <div class="stat-big"><div><b>${p.eloD}</b><span>Эло с друзьями</span></div><div><b>${p.gamesD}</b><span>матчей</span></div><div><b>${p.winsD}/${p.drawsD}/${p.lossesD}</b><span>В/Н/П</span></div></div>
-        ${p.gamesD ? sparkline(p.history.filter((h) => h.control === 'duel'), '#d29a2a') : ''}
+        <div class="stat-big"><div><b>${p.elo}</b><span>Единый рейтинг</span></div><div><b>${p.games}</b><span>матчей</span></div><div><b>${p.wins}/${p.draws}/${p.losses}</b><span>В/Н/П</span></div></div>
+        ${p.games ? sparkline(p.history.filter((h) => h.control === 'rated'), '#d29a2a') : ''}
         <div class="act-row"><button data-go="matches">🕘 Мои матчи</button><button data-go="friends">👥 Друзья</button></div>
         <h3 style="margin:10px 0 4px">🧩 Задачи</h3>
         <div class="stat-big"><div><b>${p.puzElo || 1200}</b><span>рейтинг задач</span></div><div><b>${p.puzSolved || 0}/${p.puzTried || 0}</b><span>решено</span></div><div><b>${p.puzBest || 0}</b><span>лучшая серия</span></div></div>
@@ -2393,7 +2394,7 @@
       $('lbBody').innerHTML = '<p class="note">Загрузка…</p>';
       P.fetchOnline().then((rows) => {
         rows.forEach((r) => (r.me = r.id === p.id));
-        const coach = rows.filter((r) => r.eloT != null).map((r) => Object.assign({}, r, { elo: r.eloT, games: r.gamesT, bestAcc: r.bestAccT })).sort((a, b) => b.elo - a.elo);
+        const coach = rows.filter((r) => r.elo != null).map((r) => Object.assign({}, r, { elo: r.elo, games: r.games, bestAcc: r.bestAcc })).sort((a, b) => b.elo - a.elo);
         $('lbBody').innerHTML = '<h3 style="margin:4px 0">Игроки</h3>' + table(rows) + (coach.length ? '<h3 style="margin:12px 0 4px">Тренеры</h3>' + table(coach) : '');
       }).catch((e) => { $('lbBody').innerHTML = `<p class="note">Не удалось загрузить: ${esc(e.message)}</p>`; });
     }
@@ -2432,7 +2433,7 @@ ${remoteSettings()}
     $('inServer').onchange = (e) => { s.serverUrl = e.target.value.trim(); FC.Profile.save(); };
     $('btnResetProfiles').onclick = () => {
       if (confirm('Удалить все профили, рейтинг, друзей и историю матчей? Это необратимо.')) {
-        try { localStorage.removeItem('shahigol.v1'); } catch (e) { /* */ }
+        try { localStorage.removeItem('matchlab.v2'); localStorage.removeItem('shahigol.v1'); } catch (e) { /* */ }
         FC.Archive.trim([]).catch(() => {});
         FC.Profile.load(); applyTheme(); friendsSync(); renderSettings();
       }
@@ -2462,8 +2463,8 @@ ${remoteSettings()}
       </ul>
       <h3>Режим «Тренер»</h3>
       <p>Вы командуете <b>всеми</b> своими игроками, ИИ играет только за соперника. Тяните стрелку от любого своего игрока — это приказ ему. Клик по игроку — выбрать его (<kbd>Tab</kbd> — следующий), выбранный обведён жёлтым. Когда выбран владелец мяча, клик по партнёру открывает меню пасов (там же кнопка «Выбрать», чтобы дать партнёру забег). Пас «в ноги» идёт туда, куда бежит партнёр по вашему приказу, — так строятся комбинации. <kbd>Shift</kbd>+стрелка двигает всю линию игрока (защиту, полузащиту, атаку), <kbd>Ctrl</kbd>+стрелка — всех полевых.</p>
-      <p>Перед матчем выберите, что делают игроки без приказа: <b>стоят на месте</b> (полный контроль, оценивается каждый) или <b>держат позицию сами</b> (играют как ИИ и не оцениваются). Каждый приказ оценивается так же, как в обычном режиме, — относительно лучшего хода этого игрока при ваших приказах остальным. Ход команды — средняя точность (владелец мяча считается дважды). У тренера свой рейтинг Эло.</p>
-<h3>Новая тактика и защита</h3><p>Панель «Тактика» задаёт темп и общую оборону. Рывки увеличивают дальность, но тратят силы; экономный темп и паузы восстанавливают их. «Сдерживать и страховать» распределяет опеку, «Прессинг и опека» посылает ближних к мячу. Любую стрелку можно поправить. Переключатель групп заменяет Shift/Ctrl на телефоне. Зоны с вашей схемы зеркально показаны у чужих ворот.</p><h3>Комбинации тренера</h3><p>Кнопка «Спланировать комбинацию» позволяет задать до четырёх фаз на поле. В каждой фазе задайте пас, приём и забеги игроков, затем нажмите «Следующая фаза». Это схема успешного исполнения, а не прогноз действий соперника. Сохраните комбинацию и выполняйте фазы клавишей Enter. Между ходами приказы можно менять; при потере мяча, другом получателе или стандарте цепочка прекращается. «Назад» возвращает к предыдущей фазе для исправлений.</p>
+      <p>Перед матчем выберите, что делают игроки без приказа: <b>стоят на месте</b> (полный контроль, оценивается каждый) или <b>держат позицию сами</b> (играют как ИИ и не оцениваются). Каждый приказ оценивается так же, как в обычном режиме, — относительно лучшего хода этого игрока при ваших приказах остальным. Ход команды — средняя точность (владелец мяча считается дважды). Все рейтинговые режимы используют единый рейтинг.</p>
+<h3>Новая тактика и защита</h3><p>Панель «Тактика» задаёт темп и общую оборону. Рывки и темп влияют только на тренировочную модель движения. Турнирная система выносливости отключена. «Сдерживать и страховать» распределяет опеку, «Прессинг и опека» посылает ближних к мячу. Любую стрелку можно поправить. Переключатель групп заменяет Shift/Ctrl на телефоне. Зоны с вашей схемы зеркально показаны у чужих ворот.</p><h3>Комбинации тренера</h3><p>Кнопка «Спланировать комбинацию» позволяет задать до четырёх фаз на поле. В каждой фазе задайте пас, приём и забеги игроков, затем нажмите «Следующая фаза». Это схема успешного исполнения, а не прогноз действий соперника. Сохраните комбинацию и выполняйте фазы клавишей Enter. Между ходами приказы можно менять; при потере мяча, другом получателе или стандарте цепочка прекращается. «Назад» возвращает к предыдущей фазе для исправлений.</p>
       <h3>Задачи, карьера, разбор</h3>
       <ul>
         <li><b>🧩 Задачи</b> — позиции из матчей, где есть один явно сильный ход. Один ход — решено, если он оценён как «Лучший» или выше. У задач свой рейтинг и серии; подбираются под ваш уровень.</li>
@@ -2478,7 +2479,7 @@ ${remoteSettings()}
       <h3>🤝 Матч с другом</h3>
       <p>В меню нажмите «Играть с другом по ссылке», создайте матч и отправьте ссылку. Друг открывает её в браузере и играет за чёрных. Оба расставляют приказы одновременно и не видят чужих; ход разыгрывается, когда готовы оба. Пока соперник не походил, приказы можно изменить. Если связь прервётся, она восстановится сама. Комната существует, пока игра открыта у того, кто её создал.</p>
       <p><b>Часы</b> выбирает создатель матча. Часы каждого идут, только пока он думает: во время показа хода и после отправки приказов они стоят. За разыгранный ход время добавляется обоим. У кого оно вышло, тот проиграл при любом счёте. Если связь прервалась, часы ждут.</p>
-      <p><b>Эло с друзьями</b> — отдельный рейтинг: он меняется только по результату и одинаково у обоих. Выход посреди матча и просроченное время — поражение; если связь пропала, матч не засчитывается. Можно создать и товарищеский матч, без рейтинга.</p>
+      <p><b>Единый рейтинг</b> — отдельный рейтинг: он меняется только по результату и одинаково у обоих. Выход посреди матча и просроченное время — поражение; если связь пропала, матч не засчитывается. Можно создать и товарищеский матч, без рейтинга.</p>
       <p><b>Друзья:</b> добавьте соперника после матча или отправьте ему свою ссылку с экрана «Друзья». Когда игра открыта у обоих, друг виден «в игре», и его можно позвать без ссылки. Друзья и рейтинг хранятся в этом браузере.</p>
       <h3>Откат хода</h3>
       <p>Кнопка «↶ Отменить прошлый ход» (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) или «↶ Переходить» в панели «Как можно было лучше» возвращает позицию до последнего хода вместе с вашими стрелками — можно сыграть иначе. Откатить можно только один, последний ход. При повторении того же хода результат будет тем же, а матч с откатами не меняет рейтинг Эло.</p>
@@ -2496,7 +2497,9 @@ ${remoteSettings()}
         <li>Сложность: ${Object.values(FC.LEVELS).map((l) => `${l.icon} <b>${l.name}</b> (${l.tag})`).join(', ')}. Чем выше уровень — тем сильнее соперник и тем больше приёмов в вашем арсенале.</li>
       </ul>
       <h3>Рейтинг Эло</h3>
-      <p>После матча Эло меняется по результату (35%) и точности решений (65%) с учётом силы соперника. Профили и таблица лидеров — в разделе «Профиль и рейтинг».</p>`;
+      <p>После матча единый рейтинг меняется по результату (35%) и точности решений (65%) с учётом силы соперника. Профили и таблица лидеров — в разделе «Профиль и рейтинг».</p>
+      <h3>Сообщество Rematch</h3>
+      <p>MatchLab — независимый тренировочный проект. Для расписаний, турнирных регламентов и статистики сообщества используйте <a href="https://rematchcis.ru/" target="_blank" rel="noopener">REMATCH:СНГ</a>. MatchLab не заявляет об официальном партнёрстве со Sloclap или организаторами турниров. Фотографии, логотипы и персональные материалы игроков в проект не включаются без разрешения.</p>`;
   }
   // Multi-phase coach planning. Each phase is confirmed separately against the real defence.
   function comboInput(){
@@ -2861,7 +2864,7 @@ ${remoteSettings()}
       <div class="panel-foot"><button data-go="menu">Отменить матч</button></div>`;
     $('duelCopy').onclick = () => copyFrom($('duelLinkOut'), $('duelCopy'));
     paintInvites();
-    const sh = $('duelShare'); if (sh) sh.onclick = () => navigator.share({ title: 'Шах и Гол', text: 'Сыграем?', url: link }).catch(() => {});
+    const sh = $('duelShare'); if (sh) sh.onclick = () => navigator.share({ title: 'MatchLab', text: 'Сыграем?', url: link }).catch(() => {});
   }
   const JOIN_STATUS = {
     signal: 'Подключаемся… Если это надолго, проверьте интернет.', found: 'Матч найден, соединяемся…', open: 'Соединение есть, получаем матч…',
@@ -3272,7 +3275,7 @@ ${remoteSettings()}
     $('accHead').textContent = me ? 'Аккаунт' : reg ? 'Регистрация' : 'Вход';
     if (me) {
       $('accountBody').innerHTML = `<p>Вы вошли как <b>${esc(me.login)}</b>.</p>
-        <div class="stat-big"><div><b>${p.eloD}</b><span>Эло с друзьями</span></div><div><b>${p.gamesD}</b><span>матчей</span></div><div><b>${p.winsD}/${p.drawsD}/${p.lossesD}</b><span>В/Н/П</span></div></div>
+        <div class="stat-big"><div><b>${p.elo}</b><span>Единый рейтинг</span></div><div><b>${p.games}</b><span>матчей</span></div><div><b>${p.wins}/${p.draws}/${p.losses}</b><span>В/Н/П</span></div></div>
         ${me.sent.length ? '<p class="note" role="status">Последний результат отправлен, ждём подтверждения от соперника.</p>' : ''}
         <p class="note">Войдите с этим логином на другом устройстве, и Эло будет то же. Матч идёт в рейтинг, если соперник тоже вошёл в аккаунт.</p>
         <div class="panel-foot"><button id="accOut">Выйти из аккаунта</button><button class="primary" data-go="back">Готово</button></div>`;
@@ -3371,7 +3374,7 @@ ${remoteSettings()}
     F.onrequest = (x) => toast('👥 ' + x.name + ': заявка в друзья');
     setInterval(() => { if (!document.hidden && (UI.screen === 'friends' || (UI.screen === 'duel' && UI.duel && !UI.duel.foe))) F.refresh(); }, 20000);
     // Вторая вкладка с игрой пишет в тот же профиль: берём свежие данные, чтобы не затереть их старыми.
-    window.addEventListener('storage', (e) => { if (e.key === 'shahigol.v1' && e.newValue) { FC.Profile.load(); applyTheme(); friendsSync(); if (UI.screen === 'matches') renderMatches(); } });
+    window.addEventListener('storage', (e) => { if ((e.key === 'matchlab.v2' || e.key === 'shahigol.v1') && e.newValue) { FC.Profile.load(); applyTheme(); friendsSync(); if (UI.screen === 'matches') renderMatches(); } });
     friendsSync();
   }
 

@@ -88,9 +88,8 @@
     if(match.duel&&t!==match.userTeam)return match.oppTactics?.defense||'balanced';
     let style=t===match.userTeam?(match.tactics?.defense||'balanced'):(match.cfg.oppStyle||'adaptive');
     if(style==='adaptive'){
-      const fatigue=match.players.filter(p=>p.team===t&&!p.gk).reduce((s,p)=>s+(p.stamina??100),0)/(match.m.n-1);
       const behind=match.score[t]<match.score[1-t];
-      style=fatigue<45?'compact':behind?'press':match.score[t]>match.score[1-t]?'counter':match.turn%9<3?'press':match.turn%9<6?'counter':'compact';
+      style=behind?'press':match.score[t]>match.score[1-t]?'counter':match.turn%9<3?'press':match.turn%9<6?'counter':'compact';
     }
     return style;
   };
@@ -98,8 +97,7 @@
     if(t===match.userTeam)return match.tactics?.tempo||'balanced';
     if(match.duel)return match.oppTactics?.tempo||'balanced';
     const style=T.activeStyle(match,t);
-    const tired=match.players.filter(p=>p.team===t).some(p=>(p.stamina??100)<35);
-    return tired?'patient':style==='press'?'burst':'balanced';
+    return style==='press'?'burst':'balanced';
   };
   T.initialize=function(match){
     match.tactics={tempo:'balanced',defense:'balanced'};
@@ -125,13 +123,8 @@
     return W;
   };
   T.afterTurn=function(match,W,S){
-    for(let i=0;i<W.n;i++){
-      const p=match.players[i],distance=Math.hypot(S.ex[i]-S.sx[i],S.ey[i]-S.sy[i]);
-      const effort=distance/W.m.moveR,tempo=T.tempo[W.tempo?.[p.team]||'balanced'];
-      const cost=effort*4.2*tempo.cost+(W.slide[i]?4:0);
-      const recovery=effort<.2?5:effort<.55?2.5:1;
-      p.stamina=M.clamp((p.stamina??100)+recovery-cost,15,100);
-    }
+    // Stamina is kept at a neutral compatibility value. It is not a gameplay system.
+    for(const p of match.players) p.stamina=100;
   };
   T.position=function(W,i,x,y,attacking){
     if(W.gk[i])return [x,y];

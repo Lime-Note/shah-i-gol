@@ -129,8 +129,11 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  #rotatePhone .note { color:#b9cbbf;max-width:280px;margin:20px auto; }
 }
 @media (max-width:1000px) and (orientation:portrait), (pointer:coarse) and (max-width:1400px) and (orientation:portrait) {
- body.match-visible #rotatePhone { display:grid;place-items:center;position:fixed;inset:0;padding:24px;text-align:center;background:#142b20;color:#fff;z-index:1000; }
- body.match-visible #app { visibility:hidden; }
+ #main { flex-direction:column; overflow:hidden; }
+ #pitchwrap { flex:none; height:clamp(230px,34dvh,390px); min-height:230px; }
+ #side[data-mobile-window] { inset:8px; transform:none; width:auto; max-width:none; max-height:calc(100dvh - 16px); }
+ body.match-visible #mobileControls { grid-template-columns:repeat(3,minmax(0,1fr)); }
+ body.match-visible #mobileGo { grid-column:span 3; }
 }
 @media (max-width:1000px), (pointer:coarse) and (max-width:1400px) {
  #drawbar { left:6px;bottom:6px;gap:2px; }

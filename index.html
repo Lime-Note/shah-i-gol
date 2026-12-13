@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Шах и Гол</title>
+  <title>MatchLab — тренировочный симулятор Rematch</title>
   <link rel="icon" href="icon.png">
-  <script>try { var t = JSON.parse(localStorage.getItem('shahigol.v1')).settings.theme; if (t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'; } catch (e) { /* первый запуск */ }</script>
+  <script>try { var d = JSON.parse(localStorage.getItem('matchlab.v2') || localStorage.getItem('shahigol.v1') || 'null'), t = d && d.settings && d.settings.theme; if (t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'; } catch (e) { /* первый запуск */ }</script>
   <link rel="stylesheet" href="css/style.css?v=20261213-6">
   <link rel="stylesheet" href="css/mobile.css?v=20261213-6">
   <meta name="theme-color" content="#237a34">
@@ -15,7 +15,7 @@
 <body>
   <div id="app">
     <header id="topbar">
-      <div class="brand"><span class="logo">♞</span><span>ШАХ И ГОЛ</span></div>
+      <div class="brand"><span class="logo">♞</span><span>MATCHLAB</span></div>
       <div id="scoreboard" class="hidden">
         <span class="team" title="Белые"><i class="chip w"></i><span class="who"><b id="whoW"></b><small id="eloW"></small></span></span>
         <span id="tcW" class="tc hidden" title="Время белых"></span>
@@ -80,7 +80,7 @@
   <!-- ====================== Экраны ====================== -->
   <div id="screen-menu" class="screen pitchbg">
     <div class="menu-card">
-      <div class="title"><span class="logo big">♞</span><h1>ШАХ И ГОЛ</h1></div>
+      <div class="title"><span class="logo big">♞</span><h1>MATCHLAB</h1></div>
       <p class="subtitle">Футбол, в котором думают как в шахматах. Каждый ваш ход оценивается: от <b class="c-brilliant">!!</b> до <b class="c-blunder">??</b>.</p>
       <div id="menuProfile" class="menu-profile"></div>
       <div class="menu-buttons">

@@ -1,4 +1,4 @@
-/* Шах и Гол — ИИ (играет всеми игроками, кроме вас) и оценщик ходов.
+/* MatchLab — ИИ (играет всеми игроками, кроме вас) и оценщик ходов.
    ИИ не помнит прошлое: решения принимаются только по текущей позиции. Партнёры отдают мяч тому,
    кто сейчас в лучшей позиции (в том числе вам). Оценщик сравнивает ваш ход со всеми доступными
    альтернативами по матожиданию — исход (повезло/не повезло) на оценку не влияет. */
@@ -33,7 +33,7 @@
     let r = m.moveR;
     if (hasBall) r = m.dribR * (dtype ? FC.DRIBBLE_TYPES[dtype].rK : 1);
     else if (after) r = m.moveR * 0.7;
-    if(W.stamina) r *= (0.62+0.38*W.stamina[i]/100)*(FC.Tactics.tempo[W.tempo[W.team[i]]]?.speed||1);
+    if (FC.Tactics && W.tempo) r *= (FC.Tactics.tempo[W.tempo[W.team[i]]]?.speed || 1);
     if (W.down[i]) r *= 0.35;
     return r;
   };
@@ -149,8 +149,6 @@
     // чем ближе игрок к атаке, тем больше у него финтов и ударов
     const LS = FC.LINE_SKILLS[W.line[c]];
     if (LS) types = { pass: types.pass, shot: types.shot.filter((k) => LS.shot.includes(k)), dribble: types.dribble.filter((k) => LS.dribble.includes(k)) };
-    // финт с усталостью — только для отдохнувшего игрока
-    types.dribble = types.dribble.filter((k) => !(FC.DRIBBLE_TYPES[k] && FC.DRIBBLE_TYPES[k].minSt && W.stamina && W.stamina[c] < FC.DRIBBLE_TYPES[k].minSt));
     if (!types.dribble.length) types.dribble = ['carry'];
     const passOnly = restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner' || restart === 'kick';
     const offsideOn = !(restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner');

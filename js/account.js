@@ -1,4 +1,4 @@
-/* Шах и Гол — аккаунт: регистрация, вход и Эло матчей с друзьями на сервере (server/accounts).
+/* MatchLab — аккаунт: регистрация, вход и Эло матчей с друзьями на сервере (server/accounts).
    Без аккаунта игра работает как раньше, и рейтинг хранится только в этом браузере. */
 (function (G) {
   'use strict';
@@ -31,7 +31,8 @@
 
   // Данные сервера главнее того, что лежит в браузере.
   function take(p, u) {
-    p.eloD = u.elo; p.gamesD = u.games; p.winsD = u.wins; p.drawsD = u.draws; p.lossesD = u.losses;
+    p.elo = u.elo; p.games = u.games; p.wins = u.wins; p.draws = u.draws; p.losses = u.losses;
+    FC.Profile.upgrade(p);
     if (FC.Friends.isUid(u.uid)) p.uid = u.uid;
   }
   // У каждого аккаунта свой профиль: второй вход с того же компьютера не смешает чужие матчи.

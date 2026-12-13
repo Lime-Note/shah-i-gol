@@ -1,4 +1,4 @@
-/* Шах и Гол — разметка экранов «Разбор партии», «Мои матчи» и «Друзья». Только строки HTML, без обработчиков. */
+/* MatchLab — разметка экранов «Разбор партии», «Мои матчи» и «Друзья». Только строки HTML, без обработчиков. */
 (function (G) {
   'use strict';
   const FC = G.FC, A = FC.Analysis;
@@ -68,7 +68,7 @@
         <div class="mr-elo">${e.elo ? V.delta(e.elo) + `<small>${e.elo.after}</small>` : '<small>без Эло</small>'}</div>
         <button data-open="${esc(e.id)}" ${e.rep ? '' : 'disabled title="Запись не сохранилась: хранятся последние ' + FC.Archive.keep + ' партий"'}>Разбор</button></div>`).join('');
     return `<div class="tabs"><button data-mtab="all" class="${tab === 'all' ? 'on' : ''}">Все</button><button data-mtab="duel" class="${tab === 'duel' ? 'on' : ''}">С друзьями</button></div>
-      ${tab === 'duel' ? `<div class="stat-big"><div><b>${p.eloD}</b><span>Эло с друзьями</span></div><div><b>${p.gamesD}</b><span>рейтинговых матчей</span></div><div><b>${p.winsD}/${p.drawsD}/${p.lossesD}</b><span>В/Н/П</span></div></div>${p.gamesD ? spark : ''}` : ''}
+      ${tab === 'duel' ? `<div class="stat-big"><div><b>${p.elo}</b><span>Единый рейтинг</span></div><div><b>${p.games}</b><span>рейтинговых матчей</span></div><div><b>${p.wins}/${p.draws}/${p.losses}</b><span>В/Н/П</span></div></div>${p.games ? spark : ''}` : ''}
       ${rows || '<p class="note">Здесь появятся сыгранные матчи: счёт, изменение Эло и разбор.</p>'}
       <p class="note">Счёт: сначала ваши голы. Хранятся последние ${FC.Profile.recentMax} матчей, разбор есть у последних ${FC.Archive.keep}.</p>`;
   };

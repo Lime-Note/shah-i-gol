@@ -19,8 +19,8 @@ async function main() {
   // 2. Профиль: старые профили получают новые поля, код игрока переживает перезагрузку.
   store['shahigol.v1'] = JSON.stringify({ current: 'p1', profiles: { p1: { id: 'p1', name: 'Старый', elo: 1300, games: 5, wins: 3, draws: 1, losses: 1, history: [] } } });
   P.load(); const uid = P.cur().uid;
-  assert.ok(F.Friends.isUid(uid)); P.load(); assert.equal(P.cur().uid, uid); assert.equal(P.cur().elo, 1300); assert.equal(P.cur().eloD, 1200);
-  const r1 = P.applyDuel(1, [1200, 1400]); assert.equal(r1.after, 1200 + r1.delta); assert.equal(P.cur().winsD, 1); assert.equal(P.cur().elo, 1300);
+  assert.ok(F.Friends.isUid(uid)); P.load(); assert.equal(P.cur().uid, uid); assert.equal(P.cur().elo, 1300); assert.equal(P.cur().eloD, 1300);
+  const r1 = P.applyDuel(1, [1200, 1400]); assert.equal(r1.after, 1300 + r1.delta); assert.equal(P.cur().wins, 4); assert.equal(P.cur().elo, r1.after);
   for (let i = 0; i < 60; i++) P.addRecent({ id: 'g' + i }); assert.equal(P.cur().recent.length, P.recentMax); assert.equal(P.findRecent('g59').id, 'g59'); assert.equal(P.findRecent('g0'), null);
 
   // 3. Друзья: чужим данным верим только по формату, незнакомцы без заявки в список не попадают.
