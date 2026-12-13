@@ -376,7 +376,7 @@
       const isk = osk.intercept;
       for (let k = 0; k < K; k++) {
         const u = (k + 0.5) / K;
-        if (T.loft && u > 0.16) break;
+        if (T.loft && u > (T.lowU || 0.16)) break;
         if (!T.loft && u > 0.93) break;
         const s = t0 + (1 - t0) * u;
         const bx = px0 + (qx - px0) * u, by = py0 + (qy - py0) * u;
@@ -409,7 +409,7 @@
     const gki = W.gkIdx[ot];
     if (T.loft && gki >= 0 && Model.inOwnBox(W, ot, qx, qy)) {
       const gd = Math.hypot(ex[gki] - qx, ey[gki] - qy);
-      const pc = rem * 0.85 * osk.gk * M.sig((m.moveR * 0.45 + 1.5 - gd) / 1.2);
+      const pc = rem * Math.min(0.95, 0.85 * (T.gkClaim || 1)) * osk.gk * M.sig((m.moveR * 0.45 + 1.5 - gd) / 1.2);
       if (pc > 0.002) { out.push({ k: 'int', p: pc, by: gki, x: qx, y: qy }); rem -= pc; }
     }
     if (opt && opt.free) {

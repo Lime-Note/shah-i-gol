@@ -381,7 +381,7 @@
         // пас + приём мяча адресатом
         const RT = FC.RECV_TYPES[o.via.kind] || { name: 'Приём', done: 'приём' };
         st.passesOk[tc]++;
-        bp.push({ t: 0.55, x: o.via.x, y: o.via.y, loft: !!T.loft });
+        bp.push({ t: 0.55, x: o.via.x, y: o.via.y, loft: !!T.loft, high: !!(T.loft && T.high) });
         const head = T.name + ': ' + name(c) + ' → ' + name(o.via.r);
         if (o.k === 'ok') {
           const chain = o.by !== o.via.r;
@@ -398,21 +398,21 @@
           const f = fin(); bp.push({ t: 1, x: f.x, y: f.y });
           events.push({ type: 'loose', text: head + (o.recvFail ? ' · «' + RT.name + '» не удался — мяч отскочил' : ' · передача ' + RT.done + ' неточная') });
         }
-      } else if (o.k === 'ok') { st.passesOk[tc]++; bp.push({ t: 1, x: o.x, y: o.y, loft: !!T.loft }); events.push({ type: 'pass', text: T.name + ': ' + name(c) + ' → ' + name(o.by) }); }
+      } else if (o.k === 'ok') { st.passesOk[tc]++; bp.push({ t: 1, x: o.x, y: o.y, loft: !!T.loft, high: !!(T.loft && T.high) }); events.push({ type: 'pass', text: T.name + ': ' + name(c) + ' → ' + name(o.by) }); }
       else if (o.k === 'free') {
         const w = r.ball.owner, head = T.name + ': ' + name(c) + ' → ';
-        bp.push({ t: w >= 0 ? 0.9 : 1, x: o.x, y: o.y, loft: !!T.loft });
+        bp.push({ t: w >= 0 ? 0.9 : 1, x: o.x, y: o.y, loft: !!T.loft, high: !!(T.loft && T.high) });
         if (w >= 0) bp.push({ t: 1, x: r.px[w], y: r.py[w] });
         if (w >= 0 && W.team[w] === tc) { st.passesOk[tc]++; events.push({ type: 'pass', text: head + name(w) }); }
         else if (w >= 0) events.push({ type: 'int', text: 'Пас на ход достался ' + (W.team[w] === match.userTeam ? 'вашей команде: ' : 'сопернику: ') + '№' + W.num[w], team: W.team[w] });
         else events.push({ type: 'free', text: head + 'свободная зона. Мяч ничейный, ' + name(act.to) + ' бежит к нему' });
       }
-      else if (o.k === 'int') { bp.push({ t: Math.min(1, t0 + 0.75), x: r.px[o.by], y: r.py[o.by], loft: !!T.loft }); events.push({ type: 'int', text: 'Перехват: ' + name(o.by), team: W.team[o.by] }); }
+      else if (o.k === 'int') { bp.push({ t: Math.min(1, t0 + 0.75), x: r.px[o.by], y: r.py[o.by], loft: !!T.loft, high: !!(T.loft && T.high) }); events.push({ type: 'int', text: 'Перехват: ' + name(o.by), team: W.team[o.by] }); }
       else if (o.k === 'lost') { events.push({ type: 'int', text: 'Финт не прошёл — мяч у ' + name(o.by), team: W.team[o.by] }); }
       else if (o.k === 'off') { events.push({ type: 'off', text: 'Офсайд! Штрафной в пользу ' + (tc === match.userTeam ? 'соперника' : 'вашей команды') }); }
       else {
         const land = o.land, f = fin();
-        if (land) bp.push({ t: 0.8, x: land.x, y: land.y, loft: !!T.loft });
+        if (land) bp.push({ t: 0.8, x: land.x, y: land.y, loft: !!T.loft, high: !!(T.loft && T.high) });
         bp.push({ t: 1, x: f.x, y: f.y, loft: !land && !!T.loft });
         let txt = 'Неточный пас';
         if (land && act.to >= 0) txt = r.ball.owner === act.to ? 'Неточный пас, но ' + name(act.to) + ' дотянулся' : 'Неточный пас: мяч прошёл в ' + m1(land.off) + ' м от ' + name(act.to);
