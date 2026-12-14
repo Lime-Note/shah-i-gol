@@ -1,0 +1,99 @@
+/* MatchLab navigation and match controls */
+:root, :root[data-theme=dark] { --accent:#08755d; --accent-d:#055643; }
+:root[data-theme=dark] { --accent:#16775f; --accent-d:#126850; }
+#screen-menu { background:radial-gradient(ellipse at 18% 0%,#15554d,transparent 65%),repeating-linear-gradient(115deg,#10282d 0 90px,#102b30 90px 180px); }
+#screen-menu .menu-card {
+  display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);
+  width:min(880px,100%); max-height:100%; overflow:auto; gap:20px 30px;
+  padding:clamp(16px,3vw,32px); text-align:left; align-items:start;
+}
+.menu-card .title { justify-content:start; gap:10px; }
+.menu-card .title h1 { font-size:32px; font-weight:800; letter-spacing:-1.6px; }
+.logo,.logo.big { background:#ccf875; color:#102b30; }
+.logo.big { width:42px;height:42px;border-radius:12px; }
+#menuProfile { align-self:center; justify-content:end; margin:0; overflow-wrap:anywhere; flex-wrap:wrap; }
+#menuProfile .badge { background:var(--ok-bg2); color:var(--ok-text); padding:7px 12px; }
+#mlLearn { display:none; }
+.menu-buttons { min-width:0; grid-column:1; grid-row:2; gap:8px; }
+.menu-buttons h2 { margin:0 0 2px; color:var(--muted); font-size:12px; letter-spacing:1.6px; text-transform:uppercase; }
+.menu-buttons h2:not(:first-child) { margin-top:10px; }
+.menu-buttons button { min-width:0; min-height:43px; border-radius:11px; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+.menu-buttons button[data-go=setup],.menu-buttons button[data-go=duel] { padding:14px 18px; text-align:left; font-size:19px; }
+.menu-buttons small { display:block; font-size:13px; font-weight:400; margin-top:4px; }
+#mlGuide { grid-column:2;grid-row:2; align-self:stretch; border-radius:16px; background:#0f3234; color:white; padding:18px; display:flex; flex-direction:column; gap:14px; }
+#mlGuide svg { height:auto; flex:none; display:block; width:100%; background:repeating-linear-gradient(90deg,#176454 0 10%,#196b59 10% 20%); border-radius:10px; }
+.ml-caption { display:flex; align-items:center; justify-content:space-between; font-size:18px; }
+#mlGuide button { border:1px solid #ffffff36; color:#edfff8; background:transparent; min-height:38px; padding:6px; font-size:13px; }
+#mlGuide button:hover { background:#ffffff14; }
+#mlGuide button[aria-pressed=true] { color:#102b30; background:#ccf875; font-weight:bold; }
+#mlGuide button[hidden] {display:none}
+#mlLessons { display:grid;grid-template-columns:repeat(4,1fr);gap:4px; }
+#mlCopy { font-size:15px; line-height:1.5; margin:0; flex:1; }
+#mlGuide button[data-go] { min-height:44px; font-weight:600; }
+#screen-setup .panel { max-height:100%; display:flex; flex-direction:column; overflow:hidden; }
+#screen-setup .panel-head { position:static; flex:none; }
+#setupBody { overflow:auto; min-height:0; overscroll-behavior:contain; padding:2px 6px 6px 2px; }
+#setupBody details { border:1px solid var(--line); margin-bottom:10px; border-radius:14px; }
+#setupBody summary { padding:14px; font-weight:650; font-size:16px; cursor:pointer; }
+#setupBody summary small { display:block; margin:5px 0 0 18px; color:var(--muted); font-weight:400; font-size:13px; line-height:1.5; }
+#setupBody .setup-sec,#setupBody details>p { margin:0 14px 16px; }
+#setupBody .opts { grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); }
+#setupBody .opt { min-width:0; overflow-wrap:anywhere; }
+#setupBody .opt.sel { border-color:var(--accent); background:var(--ok-bg2); }
+#setupBody .opt.sel .t:before { content:'✓';color:var(--ok-text); }
+#setupBody .opt .t { flex-wrap:wrap; }
+#screen-setup .panel-foot { margin-top:8px; flex:none; }
+#screen-setup .panel-foot button { min-height:44px; }
+#sitcard summary { cursor:pointer; margin-top:8px; color:var(--muted); font-size:13px; }
+.ml-tip { padding:12px; background:var(--info-bg); color:var(--info-text); border-radius:10px; line-height:1.45; margin-bottom:10px; }
+.ml-tip strong { display:block; margin-bottom:4px; }
+.ml-tip button { display:block; margin-top:8px; }
+#actions:has(.ml-tip) .sel-head { display:none; }
+#actions .act-row button { min-height:38px; }
+#actions .act-row button.on { box-shadow:inset 0 0 0 1px var(--accent); }
+#actions .pchips { gap:6px; }
+#actions .pchip { min-width:38px; min-height:40px; }
+#actions .pchip.has:before { content:'✓';font-size:11px; }
+#actions .combo-panel:not(:has(#comboStart)) { border-color:var(--ok-line); }
+#actions .combo-panel:has(#comboStart) { padding:0; background:none; border:none; }
+#comboStart { width:100%; }
+#actions .note { line-height:1.5; }
+#btnGo { position:sticky;bottom:0;z-index:2; box-shadow:0 -6px 10px var(--card); }
+@media (max-width:740px) {
+  #screen-menu .menu-card { display:flex;flex-direction:column;align-items:stretch;gap:14px;max-width:480px; }
+  .menu-card .title { justify-content:center; }
+  #menuProfile { justify-content:center; }
+  #mlLearn { display:block; }
+  #mlGuide { order:3; padding:12px; }
+  #mlLessons { grid-template-columns:repeat(2,1fr); }
+  #mlGuide button,.menu-buttons button { min-height:46px; }
+  #screen-setup .panel { padding:12px; }
+  #setupBody .opts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #setupBody .opt { padding:9px; }
+  #setupBody .setup-sec { margin:0 8px 10px; }
+  #setupBody .opt .s { font-size:13px; }
+  #screen-setup .panel-foot button {padding:8px;}
+  #topbar { gap:4px;padding-inline:5px; }
+  #topbar button { padding:6px 9px; }
+  #scoreboard {gap:4px;}
+  #scoreboard .who small,#scoreboard .who b {display:none;}
+  #scoreboard .chip {flex:none;}
+  #scoreboard #score {font-size:17px;min-width:42px;}
+  #scoreboard .tc {font-size:13px;}
+  body.timed #turninfo {display:none;}
+}
+@media (max-width:380px) {
+  #setupBody .opts {grid-template-columns:1fr;}
+  #mobileControls button {font-size:13px;}
+}
+@media (max-width:1000px), (pointer:coarse) and (max-width:1400px) {
+  #side #actions .act-row button { min-height:50px; min-width:min(128px,100%); }
+  #pitchwrap .popup button { overflow-wrap:anywhere; min-width:0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  button { transition:background-color .14s,border-color .14s,box-shadow .14s; }
+  button:active:not(:disabled) { scale:.98; }
+  .screen:not(.hidden)>.panel,.screen:not(.hidden)>.menu-card,#side[data-mobile-window],.popup:not(.hidden) { animation:ml-enter .18s ease-out; }
+  .ml-group[open] .setup-sec { animation:ml-enter .15s ease-out; }
+  @keyframes ml-enter { from {opacity:.3;translate:0 6px} to {opacity:1;translate:0 0} }
+}

@@ -19,7 +19,8 @@
     if (!FC.FORMATIONS[UI.cfg.mode][UI.cfg.formation]) UI.cfg.formation = Object.keys(FC.FORMATIONS[UI.cfg.mode])[0];
     UI.R = new FC.Renderer($('pitch'));
     applyTheme();
-    bindStatic(); bindCanvas(); bindMobile(); bindDraw();
+    FC.Presentation.guide(); bindStatic(); bindCanvas(); bindMobile(); bindDraw();
+    $('sitcard').addEventListener('toggle', e => { if(e.target.isConnected) UI.sitOpen=e.target.open; },true);
     window.addEventListener('resize', () => { UI.R.resize(); UI.dirty = true; closePassMenu(); syncMobile(); });
     window.addEventListener('keydown', onKey);
     UI.show('menu');
@@ -90,7 +91,7 @@
   // ============================================================ menu
   function renderMenu() {
     const p = FC.Profile.cur();
-    $('menuProfile').innerHTML = `<span>👤 ${esc(p.name)}</span><span class="badge">Эло ${p.elo}</span><span class="badge">Тренер ${p.elo || 1200}</span><span class="badge" title="Эло матчей с друзьями">🤝 ${p.elo}</span><span class="badge">🧩 ${p.puzElo || 1200}</span>`;
+    $('menuProfile').innerHTML = `<span>${esc(p.name)}</span><span class="badge">Эло ${p.elo}</span>`;
     const acc = FC.Account.me(); $('btnMenuAccount').classList.toggle('hidden', !FC.Account.on());
     $('btnMenuAccount').textContent = acc ? '🔑 Аккаунт: ' + acc.login : '🔑 Вход и регистрация';
     const asks = FC.Friends.requests().length, on = FC.Friends.list().filter((x) => FC.Friends.status(x.uid) === 'on').length;
@@ -132,6 +133,7 @@
     h += '<div class="setup-sec"><h3>Схема вашей команды</h3><div class="opts">' + Object.keys(FC.FORMATIONS[c.mode]).map((f) =>
       card('formation', f, c.formation === f, `<span class="t">${f}</span><span class="s">${FC.FORMATIONS[c.mode][f].map((s) => FC.ROLES[s.r].short).join(' · ')}</span>`)).join('') + '</div></div>';
     $('setupBody').innerHTML = h;
+    FC.Presentation.setup($('setupBody'));
     updateSetupFoot();
     $('setupBody').querySelectorAll('.opt').forEach((b) => {
       b.onclick = () => {
@@ -140,6 +142,8 @@
         if (g === 'mode') { c.formation = Object.keys(FC.FORMATIONS[k])[0]; c.userSlot = defaultSlot(k, c.formation); }
         if (g === 'formation') c.userSlot = defaultSlot(c.mode, k);
         renderSetup();
+        const active = [...$('setupBody').querySelectorAll('.opt.sel')].find(x=>x.dataset.g===g);
+        active?.focus({preventScroll:true});
         updateSetupFoot();
       };
     });
@@ -863,7 +867,7 @@
     let dur = (SPEED[stS.speed] || 950) * (speedK || 1);
     const isShot = !!(act && act.kind === 'shot');
     if (isShot && stS.fx !== false) dur *= 1.7; // удар — в замедлении
-    UI.anim = { t0: performance.now(), dur, a: out.res.anim, shot: isShot };
+    UI.anim = { t0: performance.now(), dur, a: out.res.anim, shot: isShot, act };
     UI.trail = [];
     if (act && (act.kind === 'pass' || act.kind === 'shot')) {
       const T = act.kind === 'pass' ? FC.PASS_TYPES[act.type] : FC.SHOT_TYPES[act.type];
@@ -1024,6 +1028,7 @@
         px[i] = a.from.x[i] + (a.to.x[i] - a.from.x[i]) * ek; py[i] = a.from.y[i] + (a.to.y[i] - a.from.y[i]) * ek;
       }
       ballPos = ballAt(a, e, px, py);
+      if (st.fx !== false) FC.Presentation.motion(UI,R,a,e,px,py,ballPos);
       if (ballPos && FC.Profile.settings().fx !== false) {
         const tr = UI.trail || (UI.trail = []);
         tr.push({ x: ballPos.x, y: ballPos.y, l: ballPos.lift || 0 });
@@ -1038,7 +1043,7 @@
         g.restore();
       }
       // ваш ход — полупрозрачной стрелкой
-      drawTurnActs(UI.lastTurn, 0.35, false);
+      if (!UI.anim.replay) drawTurnActs(UI.lastTurn, 0.35, false);
     } else if (UI.state === 'goal' || UI.rpHold) {
       const a = UI.lastTurn.anim; px = a.to.x; py = a.to.y;
       ballPos = ballAt(a, 1, px, py);
@@ -1110,7 +1115,7 @@
         drawAct(pos, planActOf(i, pos), i === UI.sel ? 1 : 0.8, false, i, tgt);
       }
     }
-    if (UI.viewPrev && UI.lastTurn) {
+    if (UI.viewPrev && UI.lastTurn && !UI.anim?.replay) {
       if (UI.lastTurn.other) drawTurnActs({ team: true, before: UI.lastTurn.before, orders: UI.lastTurn.other }, 0.35, false);
       drawTurnActs(UI.lastTurn, 1, false);
       if (UI.lastTurn.team) {
@@ -1127,8 +1132,13 @@
       const pp = UI.viewPrev ? Object.assign({}, p, { down: UI.lastTurn.before.down[i] }) : p;
       R.player(pp, px[i], py[i], { labels: st.labels, highlight: hl, sel: live && team() && i === UI.sel });
     }
-    if (ballPos) R.ball(ballPos.x, ballPos.y, ballPos.lift || 0);
-    if (UI.lastTurn && (live || UI.viewPrev)) {
+    if (ballPos) {
+      R.ctx.save();
+      if (UI.anim && st.fx !== false) FC.Presentation.spin(R,ballPos,M.clamp((now-UI.anim.t0)/UI.anim.dur,0,1));
+      R.ball(ballPos.x, ballPos.y, ballPos.lift || 0);
+      R.ctx.restore();
+    }
+    if (UI.lastTurn && !UI.anim?.replay && (live || UI.viewPrev)) {
       const pk = UI.popT && live ? M.clamp((now - UI.popT) / 450, 0, 1) : 1;
       const sc = pk < 1 ? (pk < 0.4 ? 0.2 + pk / 0.4 * 1.4 : 1.6 - 0.6 * (pk - 0.4) / 0.6) : 1;
       if (UI.lastTurn.team) { for (const it of UI.lastTurn.eval.items) R.badge(px[it.i], py[it.i], it.ev.cls, sc); } else R.badge(px[m.userIdx], py[m.userIdx], UI.lastTurn.eval.cls, sc);
@@ -1605,8 +1615,8 @@
     if (down.length) extra += `<div class="warn">На газоне после подката: ${down.join(', ')} — радиус движения меньше.</div>`;
     if (m.duel) extra += UI.duel ? '<div class="note">' + esc(duelStatus()[1]) + '</div>' : '';
     else extra += '<div class="note">Соперник: '+esc(FC.Tactics.styles[FC.Tactics.activeStyle(m,1-m.userTeam)]||'Баланс')+' · '+esc(FC.RemoteAI.status)+'</div>';
-    const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + (m.gkAI !== false ? ' ИИ-вратарь возвращается на позицию.' : ' ИИ-вратарь отключён, вратарь управляется вручную.');
-    $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Тренер${ps ? ' · выбран №' + ps.num + ' ' + posOf(ps) : ''}</span></div><div class="sit-sub">${text} ${idle}</div>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
+    const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + (!m.m.gk ? '' : m.gkAI !== false ? ' Вратарь возвращается сам.' : ' Управляйте вратарём вручную.');
+    $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Тренер${ps ? ' · выбран №' + ps.num + ' ' + posOf(ps) : ''}</span></div><details ${UI.sitOpen?"open":""}><summary>Управление и подсказки</summary><div class="sit-sub">${text} ${idle}</div></details>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
   }
   function renderSit() {
     if (team()) { renderSitTeam(); return; }
@@ -1661,7 +1671,7 @@
         if (pl.dtype && FC.DRIBBLE_TYPES[pl.dtype]) h += `<div class="note">${esc(FC.DRIBBLE_TYPES[pl.dtype].desc)}</div>`;
       }
       if (!po && LS && LS.title) h += `<div class="note">${esc(LS.title)}</div>`;
-      h += '<div class="note">Пас: клик по партнёру — меню пасов (двойной клик — сразу пас низом).</div>';
+      h += '<div class="note">Двойное нажатие на партнёра — быстрый пас низом.</div>';
       if (!po) {
         h += `<div class="act-row"><span class="lbl">Удар по воротам</span><button id="btnShot" class="${pl.shotOpen || (pl.ball && pl.ball.kind === 'shot') ? 'on' : ''}">⚽ Удар <kbd>S</kbd></button></div>`;
         if (pl.shotOpen || (pl.ball && pl.ball.kind === 'shot')) {
@@ -1717,6 +1727,7 @@
     h += `<button id="btnGo" class="primary">${UI.state === 'waiting' ? 'Изменить приказы' : (UI.comboDraft ? 'Сохранить комбинацию' : 'Сделать ход') + ' <kbd>Enter</kbd>'}</button>`;
     $('actions').innerHTML = h;
     bindCombo();bindTactics();
+    FC.Presentation.actions(UI,cu(),passOnly(),select);
     $('actions').querySelectorAll('[data-sel]').forEach((b) => (b.onclick = () => select(+b.dataset.sel)));
     const bra = $('btnResetAll'); if (bra) bra.onclick = resetPlan;
     const gkToggle = $('btnGkAI'); if (gkToggle) gkToggle.onclick = () => { m.gkAI = m.gkAI === false; resetPlan(); renderActions(); renderSit(); UI.dirty = true; };
@@ -2583,7 +2594,7 @@ ${remoteSettings()}
     const m=UI.match,name=UI.mobileWindow;
     if(!m||!['roster','pass','defend'].includes(name))return;
     const list=m.players.map((p,i)=>({p,i})).filter(({p,i})=>name==='defend'?p.team!==m.userTeam:p.team===m.userTeam&&(name!=='pass'||i!==cu()));
-    $('mobileRoster').innerHTML='<p class="note">'+(name==='pass'?'Выберите получателя, затем тип передачи.':name==='defend'?'Выберите соперника. Приказ получит выбранный вами игрок.':'Выберите игрока крупной кнопкой, затем задайте движение на поле или откройте «Действия».')+'</p><div class="mobile-roster-grid">'+list.map(({p,i})=>`<button data-mobile-player="${i}" class="${i===cu()?'on':''}"><b>№${p.num}${m.ball.owner===i?' ⚽':''}</b><span>${esc(FC.ROLES[p.role].name)}</span><small>Силы ${Math.round(p.stamina??100)}%${hasOrder(i)?' · приказ задан':''}</small></button>`).join('')+'</div>';
+    $('mobileRoster').innerHTML='<p class="note">'+(name==='pass'?'Выберите получателя, затем тип передачи.':name==='defend'?'Выберите соперника. Приказ получит выбранный вами игрок.':'Выберите игрока крупной кнопкой, затем задайте движение на поле или откройте «Действия».')+'</p><div class="mobile-roster-grid">'+list.map(({p,i})=>`<button data-mobile-player="${i}" class="${i===cu()?'on':''}"><b>№${p.num}${m.ball.owner===i?' ⚽':''}</b><span>${esc(FC.ROLES[p.role].name)}</span><small>${hasOrder(i)?'Приказ задан':'Без приказа'}</small></button>`).join('')+'</div>';
   }
   function syncMobile(){
     const active=!UI.screen&&!!(UI.match||UI.state==='pick');
@@ -2726,7 +2737,7 @@ ${remoteSettings()}
   function tacticsPanel(){
     if(!team()||!FC.Tactics)return '';
     const m=UI.match,t=m.tactics||{tempo:'balanced',defense:'balanced'},p=m.players[cu()];
-    return `<details class="tactics-panel" ${UI.tacticsOpen?'open':''}><summary>Тактика · ${FC.Tactics.tempo[t.tempo].name} · запас сил ${Math.round(p?.stamina??100)}%</summary>
+    return `<details class="tactics-panel" ${UI.tacticsOpen?'open':''}><summary>Тактика · ${FC.Tactics.tempo[t.tempo].name}</summary>
       <div class="act-row"><span class="lbl">Темп: рывки быстрее, но расходуют силы</span>${Object.entries(FC.Tactics.tempo).map(([k,v])=>`<button data-tempo="${k}" class="${t.tempo===k?'on':''}">${v.name}</button>`).join('')}</div>
       <div class="act-row"><span class="lbl">Командная защита</span><button data-defend="compact">Сдерживать и страховать</button><button data-defend="press">Прессинг и опека</button></div>
       <div class="act-row"><label class="lbl" for="moveGroup">Передвигать пальцем</label><select id="moveGroup"><option value="one">Одного игрока</option><option value="line">Всю линию</option><option value="all">Всех полевых</option></select></div>
