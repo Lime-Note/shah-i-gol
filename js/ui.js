@@ -1290,8 +1290,8 @@
         });
         g.restore();
       }
-      // ваш ход — полупрозрачной стрелкой
-      drawTurnActs(UI.lastTurn, 0.35, false);
+      // ваш ход — полупрозрачной стрелкой (в «Матче целиком» — без стрелок)
+      if (!UI.rpCinema) drawTurnActs(UI.lastTurn, 0.35, false);
     } else if (UI.state === 'goal' || UI.rpHold) {
       const a = UI.lastTurn.anim; px = a.to.x; py = a.to.y;
       ballPos = ballAt(a, 1, px, py);
@@ -2276,6 +2276,7 @@
     $('btnAgain').onclick = () => { if (duel) { duelAgain(); return; } UI.backStack = []; if (C0.career) { UI.match = null; $('scoreboard').classList.add('hidden'); go('career'); } else startMatch(C0); };
     $('reviewBody').querySelectorAll('[data-rk]').forEach((b) => (b.onclick = () => openReplay(+b.dataset.rk)));
     const brp = $('btnReplay'); if (brp) { brp.onclick = () => { openReplay(0); autoReplay(true); }; $('btnReport').onclick = () => go('report'); }
+    const bwt = $('btnWatch'); if (bwt) bwt.onclick = () => { openReplay(0); cinemaReplay(true); };
     bindGraph($('reviewBody')); bindFriendOffer();
     if ($('btnAgainPos')) $('btnAgainPos').onclick = () => { startPick(); };
     UI.state = 'review';
@@ -2444,7 +2445,7 @@
     if (!UI.turnLog || !UI.turnLog.length) return '';
     const km = keyMoments();
     const list = km.slice(0, 10).map((x) => { const c = FC.CLASSES[x.cls]; return `<button class="km" data-rk="${x.k}"><span class="cls-dot" style="background:${c.color}">${c.sym}</span><span class="min">${x.minute}'</span><span>${esc(x.text)}</span></button>`; }).join('');
-    return `<div class="act-row review-go"><button id="btnReport" class="primary">🔍 Подробный разбор</button><button id="btnReplay">▶ Повтор партии</button></div>
+    return `<div class="act-row review-go"><button id="btnReport" class="primary">🔍 Подробный разбор</button><button id="btnReplay">▶ Повтор партии</button><button id="btnWatch" title="Все ходы подряд одной анимацией, без стрелок и оценок">🎬 Смотреть матч</button></div>
       <h3 style="margin:14px 0 6px">Ход матча</h3>${advGraph()}<div class="note">Белое — преимущество вашей команды, точки — ключевые моменты, ⚽ — голы. Нажмите на график, чтобы открыть этот ход.</div>
       <div class="review-km"><h3 style="margin:10px 0 6px">Ключевые моменты</h3>${list || '<p class="note">Ни зевков, ни гениальных ходов — ровный матч.</p>'}
 </div>`;
@@ -2538,7 +2539,7 @@
     if (!UI.bannerHTML) UI.bannerHTML = $('viewbanner').innerHTML;
     UI.replayFrom = UI.screen || 'review';
     UI.state = 'replay'; drawReset(); UI.fx = null;
-    UI.rpPlay = false; UI.rpHold = false; UI.rpSide = side === 'foe' && UI.match.duel ? 'foe' : 'me'; UI.rpSpeed = UI.rpSpeed || 1;
+    UI.rpPlay = false; UI.rpHold = false; UI.rpCinema = false; UI.rpSide = side === 'foe' && UI.match.duel ? 'foe' : 'me'; UI.rpSpeed = UI.rpSpeed || 1;
     UI.replayK = M.clamp(k, 0, UI.turnLog.length - 1);
     renderReplayBar(); UI.show(null); showReplayTurn();
     foeJob();
@@ -2553,7 +2554,7 @@
     const N = UI.turnLog.length, duel = !!UI.match.duel, kms = keyMoments().map((x) => x.k);
     $('replaybar').innerHTML = `<div class="rp-btns"><button id="rpPrevK" title="Предыдущий ключевой момент" aria-label="Предыдущий ключевой момент">⏮</button><button id="rpPrev" title="Ход назад (←)" aria-label="Ход назад">◀</button><button id="rpPlay" class="primary"></button><button id="rpNext" title="Ход вперёд (→)" aria-label="Ход вперёд">▶</button><button id="rpNextK" title="Следующий ключевой момент" aria-label="Следующий ключевой момент">⏭</button></div>
       <div class="rp-seek"><input type="range" id="rpSeek" min="0" max="${N - 1}" step="1" aria-label="Ход партии"><span id="rpText"></span></div>
-      <div class="rp-btns"><button id="rpSpeed" title="Скорость просмотра"></button>${duel ? '<button data-rps="me" title="Разбирать мои приказы">Мои</button><button data-rps="foe" title="Разбирать приказы соперника">Соперник</button>' : ''}<button id="rpInfo" data-mobile-window="review">Разбор</button><button id="rpExit" title="Закрыть повтор (Esc)">Закрыть</button></div>`;
+      <div class="rp-btns"><button id="rpSpeed" title="Скорость просмотра"></button>${duel ? '<button data-rps="me" title="Разбирать мои приказы">Мои</button><button data-rps="foe" title="Разбирать приказы соперника">Соперник</button>' : ''}<button id="rpCinema" title="Смотреть матч целиком: все ходы подряд, без стрелок, оценок и пауз">🎬 Матч целиком</button><button id="rpInfo" data-mobile-window="review">Разбор</button><button id="rpExit" title="Закрыть повтор (Esc)">Закрыть</button></div>`;
     $('rpPrev').onclick = () => stepReplay(-1); $('rpNext').onclick = () => stepReplay(1);
     $('rpPlay').onclick = () => autoReplay(!UI.rpPlay);
     $('rpPrevK').onclick = () => { const p = kms.filter((x) => x < UI.replayK).pop(); if (p != null) gotoReplay(p); };
@@ -2561,11 +2562,13 @@
     $('rpSeek').oninput = (e) => gotoReplay(+e.target.value); $('rpSeek').onchange = (e) => e.target.blur();
     $('rpSpeed').onclick = () => { UI.rpSpeed = RP_SPEED[(RP_SPEED.indexOf(UI.rpSpeed) + 1) % RP_SPEED.length]; paintReplayBar(); };
     $('replaybar').querySelectorAll('[data-rps]').forEach((b) => (b.onclick = () => { autoReplay(false); UI.rpSide = b.dataset.rps; showReplayTurn(); }));
+    $('rpCinema').onclick = () => cinemaReplay(!UI.rpCinema);
     $('rpExit').onclick = closeReplay;
   }
   function paintReplayBar() {
     const N = UI.turnLog.length, k = UI.replayK; if (!$('rpPlay')) return;
     $('rpPlay').textContent = UI.rpPlay ? '⏸ Пауза' : '▶ Смотреть';
+    const rc = $('rpCinema'); if (rc) { rc.classList.toggle('on', !!UI.rpCinema); rc.setAttribute('aria-pressed', !!UI.rpCinema); }
     $('rpSeek').value = k; $('rpText').textContent = `Ход ${k + 1}/${N} · ${UI.turnLog[k].before.minute}'`;
     $('rpSpeed').textContent = String(UI.rpSpeed).replace('.', ',') + '×';
     $('rpPrev').disabled = k === 0; $('rpNext').disabled = k === N - 1;
@@ -2608,7 +2611,7 @@
   }
   function gotoReplay(k) {
     if (UI.state !== 'replay') return;
-    clearTimeout(UI.rpTimer); UI.rpPlay = false;
+    clearTimeout(UI.rpTimer); UI.rpPlay = false; UI.rpCinema = false;
     UI.replayK = M.clamp(k, 0, UI.turnLog.length - 1); showReplayTurn();
   }
   function stepReplay(d) { const k = UI.replayK + d; if (UI.state === 'replay' && k >= 0 && k < UI.turnLog.length) gotoReplay(k); }
@@ -2617,10 +2620,38 @@
     if (UI.state !== 'replay') return;
     clearTimeout(UI.rpTimer);
     const was = UI.rpPlay; UI.rpPlay = on;
+    if (UI.rpCinema) {
+      // «Матч целиком»: пауза держит последний кадр, продолжение — со следующего хода
+      if (on && !UI.anim) { if (UI.rpHold) UI.replayK = UI.replayK < UI.turnLog.length - 1 ? UI.replayK + 1 : 0; runReplay(); }
+      paintReplayBar(); return;
+    }
     if (on) { if (!was && UI.replayK === UI.turnLog.length - 1) UI.replayK = 0; runReplay(); } else if (was) showReplayTurn();
     paintReplayBar();
   }
-  function runReplay() { showReplayTurn(); UI.rpTimer = setTimeout(playReplay, 900 / UI.rpSpeed); }
+  function runReplay() {
+    if (UI.rpCinema) { cinemaTurn(); playReplay(); return; }
+    showReplayTurn(); UI.rpTimer = setTimeout(playReplay, 900 / UI.rpSpeed);
+  }
+  // «Матч целиком»: все ходы подряд одной анимацией — без стрелок приказов, оценок и пауз между ходами.
+  function cinemaReplay(on) {
+    if (UI.state !== 'replay') return;
+    clearTimeout(UI.rpTimer);
+    if (!on) { UI.rpCinema = false; UI.anim = null; UI.rpPlay = false; showReplayTurn(); paintReplayBar(); return; }
+    UI.rpCinema = true; UI.anim = null; UI.rpPlay = true;
+    if (UI.replayK >= UI.turnLog.length - 1) UI.replayK = 0;
+    runReplay(); paintReplayBar();
+  }
+  function cinemaTurn() {
+    const k = UI.replayK; UI.lastTurn = replayTurn(k);
+    UI.viewPrev = false; UI.rpHold = false; UI.popT = 0; UI.anOpen = false; UI.cbOpen = false; FC.Marks.reset();
+    $('goalflash').classList.add('hidden'); $('viewbanner').classList.add('hidden');
+    $('analysis').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
+    $('sitcard').innerHTML = `<div class="sit-title"><span class="pill att">Матч</span><span>${UI.turnLog[k].before.minute}' · ход ${k + 1} из ${UI.turnLog.length}</span></div>`;
+    $('actions').innerHTML = '';
+    $('hintbar').innerHTML = '<span><kbd>Пробел</kbd> — пауза / дальше</span><span><kbd>←</kbd>/<kbd>→</kbd> — к разбору хода</span><span><kbd>Esc</kbd> — закрыть</span>';
+    paintReplayScore(false); paintReplayBar(); renderReplayList();
+    UI.dirty = true;
+  }
   function playReplay() {
     if (UI.state !== 'replay' || UI.anim) return;
     clearTimeout(UI.rpTimer);
@@ -2632,13 +2663,21 @@
     UI.anim = null; UI.rpHold = true; paintReplayScore(true);
     if (goal) { const gf = $('goalflash'); gf.textContent = lt.goalFor === UI.match.userTeam ? 'ГОЛ!' : 'ГОЛ соперника'; gf.classList.remove('hidden'); }
     clearTimeout(UI.rpTimer);
+    if (UI.rpCinema) {
+      UI.rpTimer = setTimeout(() => {
+        if (UI.state !== 'replay' || UI.replayK !== k || !UI.rpCinema) return;
+        if (UI.rpPlay && k < UI.turnLog.length - 1) { UI.replayK++; runReplay(); }
+        else if (k >= UI.turnLog.length - 1) { UI.rpPlay = false; paintReplayBar(); }
+      }, (goal ? 1300 : 60) / sp);
+      return;
+    }
     UI.rpTimer = setTimeout(() => {
       if (UI.state !== 'replay' || UI.replayK !== k) return;
       if (UI.rpPlay && k < UI.turnLog.length - 1) { UI.replayK++; runReplay(); } else { UI.rpPlay = false; showReplayTurn(); }
     }, (goal ? 1300 : UI.rpPlay ? 250 : 700) / sp);
   }
   function closeReplay() {
-    clearTimeout(UI.rpTimer); UI.rpPlay = false; UI.rpHold = false;
+    clearTimeout(UI.rpTimer); UI.rpPlay = false; UI.rpHold = false; UI.rpCinema = false;
     UI.viewPrev = false; UI.anim = null; $('goalflash').classList.add('hidden');
     const vb = $('viewbanner'); vb.classList.add('hidden'); if (UI.bannerHTML) vb.innerHTML = UI.bannerHTML;
     $('coachbox').classList.add('hidden'); UI.gifs = [];
@@ -2835,7 +2874,34 @@ ${remoteSettings()}
     const d=UI.comboDraft,q=UI.comboQueue;
     if(d)return `<div class="combo-panel"><b>Комбинация · фаза ${d.phases.length+1}/${FC.Combos.maxPhases}</b><p class="note">Задайте пас, приём и забеги на поле. Здесь показано ожидаемое продолжение при успешных передачах; соперник ещё не ответил.</p><div class="act-row"><button id="comboNext" ${d.phases.length>=FC.Combos.maxPhases-1?'disabled':''}>Следующая фаза →</button><button id="comboBack" ${!d.phases.length?'disabled':''}>← Назад</button></div><div class="act-row"><button id="comboSave">Сохранить комбинацию</button><button id="comboCancel">Отменить планирование</button></div></div>`;
     if(q)return `<div class="combo-panel"><b>Комбинация · фаза ${q.index+1}/${q.phases.length}</b><p class="note">Приказы загружены. Можно изменить стрелки перед ходом. При срыве передачи цепочка остановится.</p><button id="comboStop">Отменить оставшиеся фазы</button></div>`;
-    return '<div class="combo-panel"><button id="comboStart">📋 Спланировать комбинацию</button><p class="note">До 4 фаз: стенка, третий игрок, забегания, пас под удар.</p></div>';
+    return debutPanel()+'<div class="combo-panel"><button id="comboStart">📋 Спланировать комбинацию</button><p class="note">До 4 фаз: стенка, третий игрок, забегания, пас под удар.'+(FC.Debuts&&FC.Debuts.atKickoff(UI.match)?' Спланированную с центра комбинацию можно запомнить как дебют.':'')+'</p></div>';
+  }
+  // ---- дебюты: заготовленное начало с центра поля в один клик
+  function debutPanel(){
+    const m=UI.match;if(!FC.Debuts||!FC.Debuts.atKickoff(m)||UI.comboDraft)return '';
+    const list=FC.Debuts.list(m),own=FC.Debuts.ownKick(m);
+    let h='<div class="combo-panel debuts"><b>Дебют — '+(own?'начало с мячом':'начало без мяча')+'</b>';
+    if(list.length)h+='<div class="act-row">'+list.map(d=>'<button data-debut="'+esc(d.id)+'" class="primary" title="Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами">▶ '+esc(d.name)+'</button><button data-debut-del="'+esc(d.id)+'" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button>').join('')+'</div>';
+    else h+='<p class="note">Задайте приказы на первый ход (или спланируйте комбинацию) и запомните их — в следующий раз это начало запустится одним кликом.</p>';
+    h+='<div class="act-row"><button id="debutSave" title="Запомнить текущие приказы'+(UI.comboQueue&&UI.comboQueue.index===0?' и всю комбинацию':'')+' как дебют для этого формата и расстановки">⭐ Запомнить как дебют</button></div></div>';
+    return h;
+  }
+  function debutSave(){
+    const m=UI.match;if(!FC.Debuts.atKickoff(m))return;
+    const q=UI.comboQueue,phases=q&&q.index===0?FC.Combos.copy(q.phases):[comboPhase()];
+    phases[0].orders=FC.Combos.copy(UI.orders);
+    if(!Object.keys(phases[0].orders).some(k=>planToUa(+k,phases[0].orders[k]))){toast('Сначала задайте приказы на первый ход');return;}
+    const name=prompt('Название дебюта',(FC.Debuts.ownKick(m)?'Начало с мячом ':'Начало без мяча ')+(FC.Debuts.list(m).length+1));
+    if(name==null)return;
+    const d=FC.Debuts.save(m,name.trim()||'Дебют',phases);
+    if(d){toast('Дебют «'+d.name+'» сохранён: фаз '+d.phases.length);renderActions();}
+  }
+  function debutPlay(id){
+    const m=UI.match,phases=FC.Debuts.phases(m,id);
+    if(!phases){toast('Этот дебют не подходит к текущей позиции');return;}
+    UI.comboDraft=null;UI.comboQueue={phases,index:0,auto:true};
+    UI.orders=FC.Combos.copy(phases[0].orders);UI.sel=phases[0].owner>=0?phases[0].owner:defaultSel();UI.plan=ensureOrder(UI.sel);
+    comboRender();confirmTurn();
   }
   function comboRender(){UI._W=null;UI.dirty=true;closePassMenu();refreshAll();}
   function comboStart(){
@@ -2881,10 +2947,13 @@ ${remoteSettings()}
     const phase=q.phases[q.index];
     if(!FC.Combos.canContinue(UI.match,phase)){UI.comboQueue=null;toast('Комбинация прервана: мяч или стандарт изменили план');return;}
     UI.orders=FC.Combos.copy(phase.orders);UI.sel=phase.owner;UI.plan=ensureOrder(UI.sel);
+    if(q.auto){const m=UI.match;setTimeout(()=>{if(UI.match===m&&UI.comboQueue===q&&UI.state==='play'&&!UI.anim&&!UI.viewPrev)confirmTurn();},450);}
   }
   function bindCombo(){
-    const handlers={comboStart,comboNext,comboBack,comboSave,comboCancel,comboStop:()=>{UI.comboQueue=null;renderActions();}};
+    const handlers={comboStart,comboNext,comboBack,comboSave,comboCancel,debutSave,comboStop:()=>{UI.comboQueue=null;renderActions();}};
     for(const [id,fn]of Object.entries(handlers)){const b=$(id);if(b)b.onclick=fn;}
+    document.querySelectorAll('[data-debut]').forEach(b=>b.onclick=()=>debutPlay(b.dataset.debut));
+    document.querySelectorAll('[data-debut-del]').forEach(b=>b.onclick=()=>{if(confirm('Удалить этот дебют?')){FC.Debuts.remove(b.dataset.debutDel);renderActions();}});
   }
 
   // Touch navigation uses separate windows, leaving the full landscape pitch visible.
