@@ -116,5 +116,49 @@ A.logout(); await A.login('player', 'password1'); assert.equal(P.data.current, i
   assert.equal((await call('POST', '/api/debut', { name: 'big', mode: '5v5', formation: 'Ромб', data: { phases: [{ orders: { 1: { tx: 'x'.repeat(13000) } } }] } }, u1.token)).code, 400);
 }
 console.log('PASS профиль, общий рейтинг, топ, дебюты, лайки и обсуждение');
+
+// гениальные ходы для витрины и подбор соперника
+{
+  const u1 = await call('POST', '/api/register', { login: 'brill', key: key('f') }, null, '7.7.7.7');
+  const u2 = await call('POST', '/api/register', { login: 'brill2', key: key('9') }, null, '7.7.7.8');
+  const xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], pl = xs.map((v, i) => [i < 5 ? 0 : 1, i + 1, 'ST']);
+  const good = { mode: '5v5', data: { u: 2, pl, desc: 'Пас вразрез', anim: { from: { x: xs, y: xs }, to: { x: xs, y: xs }, ball: [] } } };
+  assert.equal((await call('POST', '/api/brilliant', good)).code, 401, 'без входа не публикуется');
+  assert.equal((await call('POST', '/api/brilliant', { ...good, mode: '9v9' }, u1.token)).code, 400);
+  assert.equal((await call('POST', '/api/brilliant', { mode: '5v5', data: { ...good.data, u: 40 } }, u1.token)).code, 400);
+  assert.equal((await call('POST', '/api/brilliant', { mode: '5v5', data: { ...good.data, anim: { from: { x: ['a'], y: xs }, to: { x: xs, y: xs } } } }, u1.token)).code, 400);
+  const b = await call('POST', '/api/brilliant', good, u1.token);
+  assert.ok(b.id > 0);
+  const list = (await call('GET', '/api/brilliant')).list;
+  assert.equal(list[0].login, 'brill'); assert.equal(list[0].data.desc, 'Пас вразрез'); assert.ok(!('user' in list[0]));
+  assert.equal((await call('POST', '/api/brilliant/delete', { id: b.id }, u2.token)).code, 404, 'чужой ход не удалить');
+  assert.equal((await call('POST', '/api/brilliant/delete', { id: b.id }, u1.token)).code, 200);
+  for (let i = 0; i < 5; i++) await call('POST', '/api/brilliant', good, u1.token);
+  assert.equal((await call('POST', '/api/brilliant', good, u1.token)).code, 429, 'не больше 5 в сутки');
+
+  // подбор: поддельные сокеты, сама логика очереди
+  const { Lobby } = await import('../server/accounts/worker.js');
+  const L = new Lobby({}, env), sent = new Map();
+  const sock = (name) => { const ws = { name, closed: false, send: (m) => sent.get(ws).push(JSON.parse(m)), close() { this.closed = true; } }; sent.set(ws, []); return ws; };
+  const add = async (name, elo, extra) => { const ws = sock(name); L.q.set(ws, { ws, elo: 1200, name: '', login: '', uid: '', since: 0, ready: false }); await L.join(L.q.get(ws), JSON.stringify({ t: 'join', name, elo, ...extra })); return ws; };
+  const a = await add('Аня', 1200), far = await add('Далеко', 1900);
+  assert.ok(!sent.get(a).some((m) => m.t === 'match'), 'далёкий по рейтингу сразу не подходит');
+  assert.equal(sent.get(a).at(-1).n, 2, 'видно, сколько людей в поиске');
+  const b2 = await add('Боря', 1260);
+  const ma = sent.get(a).find((m) => m.t === 'match'), mb = sent.get(b2).find((m) => m.t === 'match');
+  assert.ok(ma && mb && ma.room === mb.room && /^[a-z2-9]{16}$/.test(ma.room), 'близкие по рейтингу получили одну комнату');
+  assert.deepEqual([ma.role, mb.role], ['host', 'guest']); assert.equal(ma.foe.name, 'Боря'); assert.equal(mb.foe.elo, 1200);
+  assert.ok(a.closed && b2.closed && !far.closed); assert.equal(L.q.size, 1);
+  L.drop(far, true);
+  const twin = await add('Клон', 1900, { uid: 'abcdefghijkmnpqrstuv' }), twin2 = await add('Клон', 1900, { uid: 'abcdefghijkmnpqrstuv' });
+  assert.ok(!sent.get(twin).some((m) => m.t === 'match'), 'сам с собой не играет');
+  const logged = await add('Чужой', 3000, { token: u2.token });
+  assert.equal(L.q.get(logged).elo, 1200, 'у вошедшего рейтинг берётся из базы');
+  L.q.get(twin).since = Date.now() - 60000; L.pair();
+  assert.ok(sent.get(twin).some((m) => m.t === 'match') && sent.get(logged).some((m) => m.t === 'match'), 'чем дольше ждут, тем шире окно');
+  [twin2].forEach((w) => L.drop(w, true)); L.pair();
+  assert.equal(L.timer, 0, 'пустая очередь не крутит таймер');
+}
+console.log('PASS гениальные ходы и подбор соперника');
 console.log('PASS регистрация, вход, подтверждение результата, споры, перебор паролей, работа без сети');
 process.exit(0);

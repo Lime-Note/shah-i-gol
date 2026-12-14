@@ -196,12 +196,31 @@ async function unsay(db, req) {
   return { ok: true };
 }
 
+// Гениальные ходы игроков для витрины на главной: один сыгранный ход — расстановка, движение игроков и мяча,
+// описание. Хранятся последние 500; публикует сам игрок (из игры, если он вошёл), удалить может только автор.
+const nums = (a) => Array.isArray(a) && a.length >= 8 && a.length <= 22 && a.every((v) => typeof v === 'number' && Number.isFinite(v));
+const brilList = async (db) => ({ list: (await db.prepare('SELECT brilliant.id, brilliant.mode, brilliant.data, brilliant.t, users.login, users.elo, cards.avatar, cards.country FROM brilliant JOIN users ON users.id = brilliant.user LEFT JOIN cards ON cards.user = users.id ORDER BY brilliant.t DESC LIMIT 30').all()).results.map((r) => Object.assign(r, { data: JSON.parse(r.data) })) });
+async function brilAdd(db, req) {
+  const me = await auth(db, req), b = await body(req, 12000), d = b.data, json = JSON.stringify(d || null);
+  const a = d && d.anim, ok = MODES.includes(b.mode) && d && typeof d === 'object' && a && a.from && a.to && nums(a.from.x) && nums(a.from.y) && nums(a.to.x) && nums(a.to.y) && Array.isArray(d.pl) && d.pl.length === a.from.x.length && Number.isInteger(d.u) && d.u >= 0 && d.u < d.pl.length;
+  if (!ok || json.length > 10000) throw new Fail(400, 'Неверный ход');
+  await limit(db, 'bril ' + me.id, 5, DAY);
+  const r = await db.prepare('INSERT INTO brilliant (user, mode, data, t) VALUES (?1, ?2, ?3, ?4) RETURNING id').bind(me.id, b.mode, json, Date.now()).first();
+  await db.prepare('DELETE FROM brilliant WHERE id NOT IN (SELECT id FROM brilliant ORDER BY t DESC LIMIT 500)').run();
+  return { id: r.id };
+}
+async function brilDel(db, req) {
+  const me = await auth(db, req), id = debutId((await body(req)).id);
+  if (!await db.prepare('DELETE FROM brilliant WHERE id = ?1 AND user = ?2 RETURNING id').bind(id, me.id).first()) throw new Fail(404, 'Удалить можно только свой ход');
+  return { ok: true };
+}
 const ROUTES = {
   'POST /api/register': register, 'POST /api/login': enter, 'POST /api/logout': leave, 'POST /api/match': match,
   'GET /api/me': async (db, req) => ({ user: view(await auth(db, req)), card: await db.prepare('SELECT avatar, country, club, role, about FROM cards WHERE user = (SELECT user FROM sessions WHERE hash = ?1)').bind(await sha((req.headers.get('Authorization') || '').slice(7))).first() }),
   'GET /api/top': top, 'GET /api/player': player, 'POST /api/card': saveCard, 'POST /api/rate': rate,
   'GET /api/debuts': debuts, 'GET /api/debut': debut, 'POST /api/debut': debutAdd, 'POST /api/debut/delete': debutDel,
-  'POST /api/debut/like': like, 'POST /api/debut/comment': say, 'POST /api/comment/delete': unsay
+  'POST /api/debut/like': like, 'POST /api/debut/comment': say, 'POST /api/comment/delete': unsay,
+  'GET /api/brilliant': brilList, 'POST /api/brilliant': brilAdd, 'POST /api/brilliant/delete': brilDel
 };
 // Посредник для матчей, когда сети игроков не пускают прямое соединение: два сокета с общим
 // случайным номером, всё пришедшее от одного уходит другому. Ничего не хранится.
@@ -252,12 +271,72 @@ export class Watch {
   webSocketClose(ws) { if (this.ctx.getTags(ws).includes('host')) this.tell(this.ctx.getWebSockets('view'), '{"t":"idle"}'); }
   webSocketError(ws) { this.webSocketClose(ws); }
 }
+// Подбор соперника: одна общая очередь (/match). Игрок присылает {t:'join', elo, name, uid, token?}; если он
+// вошёл в аккаунт, рейтинг берём из базы. Пару ищем среди близких по рейтингу: окно ±100 и шире на 25 за
+// каждую секунду ожидания (до ±800). Нашли — обоим уходит номер новой комнаты, дальше обычный матч двоих.
+const ROOM = 'abcdefghijkmnpqrstuvwxyz23456789';
+export class Lobby {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.q = new Map(); this.timer = 0; }
+  async fetch(req) {
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response(null, { status: 426 });
+    if (this.q.size >= 500) return new Response(null, { status: 409 });
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    const me = { ws: server, elo: 1200, name: 'Игрок', login: '', uid: '', since: Date.now(), ready: false };
+    this.q.set(server, me);
+    server.addEventListener('message', (ev) => this.join(me, ev.data).catch(() => this.drop(server, true)));
+    server.addEventListener('close', () => this.drop(server));
+    server.addEventListener('error', () => this.drop(server));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async join(me, msg) {
+    if (me.ready || typeof msg !== 'string' || msg.length > 600) return;
+    const b = JSON.parse(msg);
+    if (!b || b.t !== 'join') return;
+    me.name = clean(b.name, 24) || 'Игрок';
+    me.elo = Math.max(100, Math.min(4000, Math.round(+b.elo) || 1200));
+    me.uid = typeof b.uid === 'string' && /^[a-z0-9]{20}$/.test(b.uid) ? b.uid : '';
+    if (typeof b.token === 'string' && /^[0-9a-f]{64}$/.test(b.token) && this.env && this.env.DB) {
+      const u = await this.env.DB.prepare('SELECT users.login, users.elo FROM sessions JOIN users ON users.id = sessions.user WHERE sessions.hash = ?1 AND sessions.t > ?2').bind(await sha(b.token), Date.now() - SESSION).first();
+      if (u) { me.login = u.login; me.elo = u.elo; }
+    }
+    if (!this.q.has(me.ws)) return;
+    me.ready = true; me.since = Date.now();
+    this.pair();
+    if (!this.timer) this.timer = setInterval(() => this.pair(), 2000);
+  }
+  span(p, now) { return Math.min(800, 100 + (now - p.since) / 40); }
+  pair(now = Date.now()) {
+    const list = [...this.q.values()].filter((p) => p.ready).sort((a, b) => a.since - b.since), used = new Set();
+    for (const a of list) {
+      if (used.has(a)) continue;
+      let best = null, bd = Infinity;
+      for (const b of list) {
+        if (b === a || used.has(b) || (a.login && a.login === b.login) || (a.uid && a.uid === b.uid)) continue;
+        const d = Math.abs(a.elo - b.elo);
+        if (d <= Math.max(this.span(a, now), this.span(b, now)) && d < bd) { best = b; bd = d; }
+      }
+      if (!best) continue;
+      used.add(a); used.add(best);
+      const room = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => ROOM[v % 32]).join('');
+      this.send(a, { t: 'match', room, role: 'host', foe: { name: best.name, elo: best.elo } });
+      this.send(best, { t: 'match', room, role: 'guest', foe: { name: a.name, elo: a.elo } });
+      this.drop(a.ws, true); this.drop(best.ws, true);
+    }
+    const left = [...this.q.values()].filter((p) => p.ready);
+    left.forEach((p) => this.send(p, { t: 'wait', n: left.length, span: Math.round(this.span(p, now)) }));
+    if (!this.q.size && this.timer) { clearInterval(this.timer); this.timer = 0; }
+  }
+  send(p, o) { try { p.ws.send(JSON.stringify(o)); } catch (e) { /* уже закрыт */ } }
+  drop(ws, close) { this.q.delete(ws); if (close) try { ws.close(1000); } catch (e) { /* уже закрыт */ } }
+}
 export default {
   async fetch(req, env) {
     const relay = /^\/relay\/([a-z0-9]{12})$/.exec(new URL(req.url).pathname);
     if (relay && env.RELAY) return env.RELAY.get(env.RELAY.idFromName(relay[1])).fetch(req);
     const watch = /^\/watch\/([a-z0-9]{20})(\/host)?$/.exec(new URL(req.url).pathname);
     if (watch && env.WATCH) return env.WATCH.get(env.WATCH.idFromName(watch[1])).fetch(req);
+    if (new URL(req.url).pathname === '/match' && env.LOBBY) return env.LOBBY.get(env.LOBBY.idFromName('global')).fetch(req);
     const send = (code, data) => new Response(data === null ? null : JSON.stringify(data), { status: code, headers: HEADERS });
     if (req.method === 'OPTIONS') return send(204, null);
     const fn = ROUTES[req.method + ' ' + new URL(req.url).pathname];
