@@ -114,7 +114,9 @@ function cardOf(b) {
     club: clean(b.club, 24), role: ROLES.includes(b.role) ? b.role : '', about: clean(b.about, 160)
   };
 }
-const PUBLIC = 'users.login, users.elo, users.games, users.wins, users.draws, users.losses, cards.avatar, cards.country, cards.club, cards.role';
+// Основатели: первые 10 зарегистрированных аккаунтов. og — номер (1–10), у остальных null.
+const OG = 'CASE WHEN users.id IN (SELECT id FROM users ORDER BY id LIMIT 10) THEN (SELECT COUNT(*) FROM users AS u2 WHERE u2.id <= users.id) END AS og';
+const PUBLIC = 'users.login, users.elo, users.games, users.wins, users.draws, users.losses, cards.avatar, cards.country, cards.club, cards.role, ' + OG;
 async function saveCard(db, req) {
   const me = await auth(db, req), c = cardOf(await body(req, 13000));
   await limit(db, 'card ' + me.id, 30, 3600000);
@@ -145,7 +147,7 @@ const debutId = (v) => { const id = Number(v); if (!Number.isInteger(id) || id <
 async function debuts(db, req) {
   const q = new URL(req.url).searchParams, mode = MODES.includes(q.get('mode')) ? q.get('mode') : null;
   const order = q.get('sort') === 'top' ? 'debuts.likes DESC, debuts.t DESC' : 'debuts.t DESC';
-  return { list: (await db.prepare(`SELECT debuts.id, debuts.name, debuts.about, debuts.mode, debuts.formation, debuts.likes, debuts.comments, debuts.t, users.login, cards.avatar FROM debuts JOIN users ON users.id = debuts.user LEFT JOIN cards ON cards.user = users.id WHERE ?1 IS NULL OR debuts.mode = ?1 ORDER BY ${order} LIMIT 60`).bind(mode).all()).results };
+  return { list: (await db.prepare(`SELECT debuts.id, debuts.name, debuts.about, debuts.mode, debuts.formation, debuts.likes, debuts.comments, debuts.t, users.login, cards.avatar, ${OG} FROM debuts JOIN users ON users.id = debuts.user LEFT JOIN cards ON cards.user = users.id WHERE ?1 IS NULL OR debuts.mode = ?1 ORDER BY ${order} LIMIT 60`).bind(mode).all()).results };
 }
 async function debut(db, req) {
   const id = debutId(new URL(req.url).searchParams.get('id'));
@@ -199,7 +201,8 @@ async function unsay(db, req) {
 // Гениальные ходы игроков для витрины на главной: один сыгранный ход — расстановка, движение игроков и мяча,
 // описание. Хранятся последние 500; публикует сам игрок (из игры, если он вошёл), удалить может только автор.
 const nums = (a) => Array.isArray(a) && a.length >= 8 && a.length <= 22 && a.every((v) => typeof v === 'number' && Number.isFinite(v));
-const brilList = async (db) => ({ list: (await db.prepare('SELECT brilliant.id, brilliant.mode, brilliant.data, brilliant.t, users.login, users.elo, cards.avatar, cards.country FROM brilliant JOIN users ON users.id = brilliant.user LEFT JOIN cards ON cards.user = users.id ORDER BY brilliant.t DESC LIMIT 30').all()).results.map((r) => Object.assign(r, { data: JSON.parse(r.data) })) });
+// ?h=48 — только ходы за последние 48 часов.
+const brilList = async (db, req) => ({ list: (await db.prepare('SELECT brilliant.id, brilliant.mode, brilliant.data, brilliant.t, users.login, users.elo, cards.avatar, cards.country, ' + OG + ' FROM brilliant JOIN users ON users.id = brilliant.user LEFT JOIN cards ON cards.user = users.id WHERE brilliant.t >= ?1 ORDER BY brilliant.t DESC LIMIT 30').bind(Date.now() - Math.min(720, Math.max(1, Number(new URL(req.url).searchParams.get('h')) || 720)) * 3600000).all()).results.map((r) => Object.assign(r, { data: JSON.parse(r.data) })) });
 async function brilAdd(db, req) {
   const me = await auth(db, req), b = await body(req, 12000), d = b.data, json = JSON.stringify(d || null);
   const a = d && d.anim, ok = MODES.includes(b.mode) && d && typeof d === 'object' && a && a.from && a.to && nums(a.from.x) && nums(a.from.y) && nums(a.to.x) && nums(a.to.y) && Array.isArray(d.pl) && d.pl.length === a.from.x.length && Number.isInteger(d.u) && d.u >= 0 && d.u < d.pl.length;
@@ -208,6 +211,35 @@ async function brilAdd(db, req) {
   const r = await db.prepare('INSERT INTO brilliant (user, mode, data, t) VALUES (?1, ?2, ?3, ?4) RETURNING id').bind(me.id, b.mode, json, Date.now()).first();
   await db.prepare('DELETE FROM brilliant WHERE id NOT IN (SELECT id FROM brilliant ORDER BY t DESC LIMIT 500)').run();
   return { id: r.id };
+}
+// Записи партий для просмотра: позиции до хода, движение игроков и мяча, события и счёт (без приказов и оценок).
+// Хранятся последние 30 партий каждого игрока; «жаркие» (от 10 гениальных ходов на обе команды) — дольше, до 300.
+const GAME_MAX = 900000;
+async function gameAdd(db, req) {
+  const me = await auth(db, req), b = await body(req, GAME_MAX), d = b.data;
+  const turns = d && Array.isArray(d.turns) ? d.turns : null, json = JSON.stringify(d || null);
+  const brill = Number.isInteger(b.brill) && b.brill >= 0 && b.brill <= 400 ? b.brill : 0;
+  const score = Array.isArray(b.score) && b.score.length === 2 && b.score.every((v) => Number.isInteger(v) && v >= 0 && v <= 99) ? b.score.join(':') : null;
+  if (!MODES.includes(b.mode) || !turns || turns.length < 3 || turns.length > 600 || !score || json.length > GAME_MAX - 2000 ||
+      !turns.every((t) => t && t.anim && t.anim.from && t.anim.to && nums(t.anim.from.x) && nums(t.anim.to.x))) throw new Fail(400, 'Неверная запись партии');
+  await limit(db, 'game ' + me.id, 15, DAY);
+  const r = await db.prepare('INSERT INTO games (user, mode, rules, vs, score, side, brill, turns, data, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id')
+    .bind(me.id, b.mode, clean(b.rules, 10), clean(b.vs, 40), score, b.side === 1 ? 1 : 0, brill, turns.length, json, Date.now()).first();
+  await db.prepare('DELETE FROM games WHERE user = ?1 AND brill < 10 AND id NOT IN (SELECT id FROM games WHERE user = ?1 ORDER BY t DESC LIMIT 30)').bind(me.id).run();
+  await db.prepare('DELETE FROM games WHERE brill >= 10 AND id NOT IN (SELECT id FROM games WHERE brill >= 10 ORDER BY t DESC LIMIT 300)').run();
+  return { id: r.id };
+}
+const GAME_ROW = 'games.id, games.mode, games.rules, games.vs, games.score, games.side, games.brill, games.turns, games.t, users.login, users.elo, cards.avatar, cards.country, ' + OG;
+async function gameList(db, req) {
+  const login = clean(new URL(req.url).searchParams.get('login'), 20).toLowerCase();
+  return { list: (await db.prepare('SELECT ' + GAME_ROW + ' FROM games JOIN users ON users.id = games.user LEFT JOIN cards ON cards.user = users.id WHERE users.login = ?1 ORDER BY games.t DESC LIMIT 30').bind(login).all()).results };
+}
+const hot = async (db) => ({ list: (await db.prepare('SELECT ' + GAME_ROW + ' FROM games JOIN users ON users.id = games.user LEFT JOIN cards ON cards.user = users.id WHERE games.brill >= 10 ORDER BY games.brill DESC, games.t DESC LIMIT 40').all()).results });
+async function game(db, req) {
+  const id = debutId(new URL(req.url).searchParams.get('id'));
+  const g = await db.prepare('SELECT ' + GAME_ROW + ', games.data FROM games JOIN users ON users.id = games.user LEFT JOIN cards ON cards.user = users.id WHERE games.id = ?1').bind(id).first();
+  if (!g) throw new Fail(404, 'Эта запись уже удалена');
+  return { game: Object.assign(g, { data: JSON.parse(g.data) }) };
 }
 async function brilDel(db, req) {
   const me = await auth(db, req), id = debutId((await body(req)).id);
@@ -220,7 +252,8 @@ const ROUTES = {
   'GET /api/top': top, 'GET /api/player': player, 'POST /api/card': saveCard, 'POST /api/rate': rate,
   'GET /api/debuts': debuts, 'GET /api/debut': debut, 'POST /api/debut': debutAdd, 'POST /api/debut/delete': debutDel,
   'POST /api/debut/like': like, 'POST /api/debut/comment': say, 'POST /api/comment/delete': unsay,
-  'GET /api/brilliant': brilList, 'POST /api/brilliant': brilAdd, 'POST /api/brilliant/delete': brilDel
+  'GET /api/brilliant': brilList, 'POST /api/brilliant': brilAdd, 'POST /api/brilliant/delete': brilDel,
+  'POST /api/game': gameAdd, 'GET /api/games': gameList, 'GET /api/game': game, 'GET /api/hot': hot
 };
 // Посредник для матчей, когда сети игроков не пускают прямое соединение: два сокета с общим
 // случайным номером, всё пришедшее от одного уходит другому. Ничего не хранится.

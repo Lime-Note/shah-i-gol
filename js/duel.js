@@ -83,6 +83,8 @@
     if (a.slide === true) o.slide = true;
     if (a.slide === true && a.slideOut === true) o.slideOut = true;
     if (a.dive === true && p.gk) o.dive = true;
+    if (a.poke === true && !p.gk && a.slide !== true) o.poke = true;
+    if (a.air === true && !p.gk && a.slide !== true && a.poke !== true) o.air = true;
     if (a.auto === true) o.auto = true;
     if (a.autoMove === true) o.autoMove = true;
     const r = a.recv;

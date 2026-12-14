@@ -98,3 +98,17 @@
 .ml-spin { width: 20px; height: 20px; border-radius: 50%; border: 3px solid #2f9e4455; border-top-color: #2f9e44; animation: ml-spin 0.9s linear infinite; flex: none; }
 @keyframes ml-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .ml-spin { animation: none; } }
+
+/* Основатель, партии топа, базовые дебюты */
+.ml-og { display: inline-block; font-size: 11px; font-weight: 800; padding: 1px 6px; border-radius: 999px; color: #3b2a00; background: linear-gradient(90deg, #ffd166, #f4a93b); vertical-align: middle; white-space: nowrap; }
+.ml-bril-who .ml-who-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.ml-bril-who .ml-cc, .ml-bril-who .ml-og { justify-self: start; }
+.ml-bril-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ml-game { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; width: 100%; text-align: left; margin: 0 0 6px; }
+.ml-game > span:nth-child(2) { display: grid; gap: 2px; }
+.ml-game small { opacity: .8; }
+.ml-game-score { display: grid; justify-items: end; gap: 2px; font-size: 18px; }
+.ml-game-score small { font-size: 12px; }
+.ml-debut-base { cursor: default; }
+.ml-base-icon { font-size: 26px; width: 34px; text-align: center; }
+#gamesBody .ml-bar { margin-bottom: 8px; }

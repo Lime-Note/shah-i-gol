@@ -101,8 +101,62 @@
     FC.Profile.save();
     return x;
   };
+  // ------------------------------------------------------------ базовые дебюты
+  // Есть у всех с самого начала, подходят к любому формату и расстановке: приказы строятся
+  // по позициям игроков на разыгрыше. Первый ход — по заготовке, дальше — сами.
+  D.BASIC = [
+    { id: 'b:back', own: true, name: 'Откат и разгон', desc: 'Пас назад самому заднему полевому, двое впереди убегают по диагонали к флангам. Соперник выходит в прессинг — а у вас уже три варианта паса вперёд.' },
+    { id: 'b:wing', own: true, name: 'Выход на фланг', desc: 'Крайний игрок рвёт вперёд по бровке, пас ему на ход. Остальные поднимаются следом.' },
+    { id: 'b:deep', own: true, name: 'Сразу за спину', desc: 'Самый передний убегает в разрез, пас ему вразрез с центра. Рискованно, но соперник ещё не перестроился.' },
+    { id: 'b:press', own: false, name: 'Высокий прессинг', desc: 'Двое передних бегут на мяч, остальные поднимаются. Ошибка соперника на разыгрыше — и мяч ваш у чужих ворот.' },
+    { id: 'b:block', own: false, name: 'Компактный блок', desc: 'Все полевые отходят и сужаются к центру. Соперник разыгрывает мяч, но перед ним стена.' }
+  ];
+  D.basic = function (match) {
+    if (!D.atKickoff(match)) return [];
+    const own = D.ownKick(match), t = match.userTeam, dir = t === 0 ? 1 : -1, m = match.m, ps = match.players, M = FC.M;
+    const field = teamIdx(match, t).filter((i) => !ps[i].gk), c = match.ball.owner;
+    const R = m.moveR * 0.92, f = (i) => dir * ps[i].x, side = (i) => (ps[i].y >= m.W / 2 ? 1 : -1);
+    const passes = (FC.AI.aiTypes(match, t).pass || []);
+    const order = (i, dx, dy, ball) => {
+      const o = { move: { tx: M.clamp(ps[i].x + dir * dx, 0.6, m.L - 0.6), ty: M.clamp(ps[i].y + dy, 0.6, m.W - 0.6) }, ball: ball || null, slide: false, slideOut: false, dive: false, poke: false, air: false, dtype: 'carry', mode: 'idle', passTo: ball ? ball.to : -1, passType: ball ? ball.type : null, shotType: null, shotOpen: false, touched: true };
+      const l = Math.hypot(o.move.tx - ps[i].x, o.move.ty - ps[i].y), lim = ball ? m.moveR * 0.68 : R;
+      if (l > lim) { o.move.tx = ps[i].x + (o.move.tx - ps[i].x) * lim / l; o.move.ty = ps[i].y + (o.move.ty - ps[i].y) * lim / l; }
+      return o;
+    };
+    const make = (b) => {
+      const orders = {}, rest = field.filter((i) => i !== c).sort((a, z) => f(z) - f(a));
+      if (!rest.length) return null;
+      if (b.id === 'b:back' && own) {
+        const back = rest[rest.length - 1];
+        orders[back] = order(back, -0.4, 0);
+        rest.slice(0, 2).filter((i) => i !== back).forEach((i) => { orders[i] = order(i, R * 0.95, side(i) * R * 0.3); });
+        orders[c] = order(c, R * 0.5, 0, { kind: 'pass', type: 'ground', to: back });
+      } else if (b.id === 'b:wing' && own) {
+        const wide = rest.slice(0, Math.max(1, rest.length - 1)).sort((a, z) => Math.abs(ps[z].y - m.W / 2) - Math.abs(ps[a].y - m.W / 2))[0];
+        orders[wide] = order(wide, R * 0.9, side(wide) * R * 0.15);
+        rest.filter((i) => i !== wide).forEach((i, k) => { orders[i] = order(i, k === rest.length - 2 ? 0 : R * 0.6, 0); });
+        orders[c] = order(c, R * 0.4, 0, { kind: 'pass', type: 'ground', to: wide });
+      } else if (b.id === 'b:deep' && own) {
+        if (!passes.includes('through')) return null;
+        const top = rest[0];
+        orders[top] = order(top, R, 0);
+        rest.slice(1).forEach((i, k) => { orders[i] = order(i, k === rest.length - 2 ? 0 : R * 0.7, side(i) * R * 0.2); });
+        orders[c] = order(c, R * 0.4, 0, { kind: 'pass', type: 'through', to: top });
+      } else if (b.id === 'b:press' && !own) {
+        field.slice().sort((a, z) => f(z) - f(a)).forEach((i, k) => {
+          if (k < 2) { const dx = match.ball.x - ps[i].x, dy = match.ball.y - ps[i].y, l = Math.hypot(dx, dy) || 1; orders[i] = order(i, dir * dx / l * Math.min(R, l - m.restDist * 0.2), dy / l * Math.min(R, l)); }
+          else orders[i] = order(i, R * 0.5, 0);
+        });
+      } else if (b.id === 'b:block' && !own) {
+        field.forEach((i) => { orders[i] = order(i, -R * 0.5, (m.W / 2 - ps[i].y) * 0.35); });
+      } else return null;
+      return [{ owner: own ? c : -1, orders }];
+    };
+    return D.BASIC.filter((b) => b.own === own).map((b) => { const ph = make(b); return ph && Object.assign({ base: true, phases: ph }, b); }).filter(Boolean);
+  };
   // Фазы дебюта в координатах текущего матча (или null, если не подходит к позиции).
   D.phases = function (match, id) {
+    if (String(id).startsWith('b:')) { const b = D.basic(match).find((x) => x.id === id); return b ? FC.Combos.copy(b.phases) : null; }
     const d = store().find((x) => x.id === id);
     if (!d || d.key !== keyOf(match) || d.own !== D.ownKick(match)) return null;
     const ph = convertPhases(d.phases, match, false);

@@ -9,7 +9,7 @@
   const SPEED = { slow: 1500, normal: 950, fast: 550 };
   const PASS_ONLY = { throw: 1, goalkick: 1, gk: 1, corner: 1, kick: 1 };
   const RESTART_NAMES = { throw: 'Аут', goalkick: 'Удар от ворот', gk: 'Мяч у вратаря', corner: 'Угловой', kick: 'Начальный удар', free: 'Штрафной' };
-  const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'career', 'duel', 'report', 'matches', 'friends', 'account', 'debuts'];
+  const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'games', 'duel', 'report', 'matches', 'friends', 'account', 'debuts'];
 
   // ============================================================ init & screens
   let quick;
@@ -58,7 +58,7 @@
     if (name === 'profile') renderProfile();
     if (name === 'settings') renderSettings();
     if (name === 'help') renderHelp();
-    if (name === 'career') renderCareer();
+    if (name === 'games') FC.Social.renderGames($('gamesBody'));
     if (name === 'duel') renderDuel();
     if (name === 'report') renderReport();
     if (name === 'matches') renderMatches();
@@ -116,7 +116,7 @@
       try { await go; if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) { /* поворот не обязателен */ }
     };
     document.addEventListener('fullscreenchange', () => { const f = !!document.fullscreenElement; $('btnFull').textContent = f ? '🗗' : '⛶'; $('btnFull').title = f ? 'Выйти из полноэкранного режима' : 'Во весь экран'; $('btnFull').setAttribute('aria-label', $('btnFull').title); setTimeout(() => { if (UI.R) { UI.R.resize(); UI.dirty = true; } }, 200); });
-    $('btnMenuCareer').onclick = () => go('career');
+    // режим «Карьера» убран из меню; достижения из career.js продолжают работать
     $('btnQuit').onclick = () => { duelLeave(); UI.comboDraft=null; UI.comboQueue=null; FC.Sound.crowd(false); UI.match = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); UI.backStack = []; UI.show('menu'); };
   }
 
@@ -264,7 +264,7 @@
     const c = m.ball.owner;
     return c >= 0 && m.pendingReturn.from === c && m.ctrl[c] ? c : -1;
   }
-  const newPlan = () => ({ move: null, ball: null, slide: false, slideOut: false, dive: false, dtype: 'carry', mode: 'idle', passTo: -1, passType: null, shotType: null, shotOpen: false, touched: false });
+  const newPlan = () => ({ move: null, ball: null, slide: false, slideOut: false, dive: false, poke: false, air: false, dtype: 'carry', mode: 'idle', passTo: -1, passType: null, shotType: null, shotOpen: false, touched: false });
   // Позиция игрока по-английски (GK, CB, ST…).
   const posOf = (p) => (FC.posName ? FC.posName(p) : FC.ROLES[p.role].short);
   // Что из арсенала доступно этому игроку по его роли (вратарь — только ведение и т. д.).
@@ -934,6 +934,8 @@
     if (!pl.move && !pl.stay && pl.recv && team() && UI.match.idle === 'auto') return { tx: p.x, ty: p.y, recv: Object.assign({}, pl.recv), autoMove: true };
     const ua = { tx: pl.move ? pl.move.tx : p.x, ty: pl.move ? pl.move.ty : p.y, slide: !!(pl.slide && pl.move), recv: pl.recv ? Object.assign({}, pl.recv) : null };
     if (ua.slide && pl.slideOut) ua.slideOut = true;
+    if (pl.poke && !ua.slide && !p.gk) ua.poke = true;
+    if (pl.air && !ua.slide && !ua.poke && !p.gk) ua.air = true;
     if (pl.move && pl.move.via && pl.move.via.length) ua.via = pl.move.via.map((q) => ({ x: q.x, y: q.y }));
     if (pl.dive && pl.move && p.gk) { ua.dive = true; ua.slide = false; delete ua.via; }
     return ua;
@@ -1239,7 +1241,7 @@
     }
   }
   // ---- эффекты действий из anim.fx: подкат, прыжок, финты, удар головой / с лёта, штанга, сетка, оглушение
-  const FX_DUR = { slide: 0.35, dive: 0.35, feint: 0.5, roulette: 0.35, elastico: 0.32, rainbow: 0.3, header: 0.22, volley: 0.22, post: 0.28 };
+  const FX_DUR = { poke: 0.3, air: 0.4, slide: 0.35, dive: 0.35, feint: 0.5, roulette: 0.35, elastico: 0.32, rainbow: 0.3, header: 0.22, volley: 0.22, post: 0.28 };
   function fxStart(f) {
     if (f.kind === 'post') { if (FC.Sound.post) FC.Sound.post(); else FC.Sound.tackle(); }
     if (f.kind === 'net' && FC.Presentation.actionFx(UI,f)) UI.netFx = { t0: performance.now(), x: f.x, y: f.y };
@@ -1254,6 +1256,7 @@
       if (t >= f.t && !fired[idx]) { fired[idx] = 1; fxStart(f); }
       if (f.kind === 'net' || !FC.Presentation.actionFx(UI,f)) return;
       if (f.kind === 'stun') { if (t >= f.t && f.i != null) pf(f.i).stars = (now / 900) % 1; return; }
+      if (f.kind === 'pokeLine') { if (t >= f.t) out.world.push({ kind: 'pokeLine', f, k: Math.min(1, (t - f.t) / 0.12) }); return; }
       const t0 = f.kind === 'header' ? f.t - 0.06 : f.t, dur = FX_DUR[f.kind] || 0.3;
       if (t < t0 || t > t0 + dur) return;
       const k = (t - t0) / dur, bell = Math.sin(Math.PI * k);
@@ -1283,6 +1286,11 @@
         o.ox = -dy * w; o.oy = dx * w;
       } else if (f.kind === 'rainbow') {
         pf(f.i).scale = 1 + 0.06 * bell;
+      } else if (f.kind === 'poke') {
+        pf(f.i).scale = 1 + 0.15 * bell;
+        out.world.push({ kind: 'burst', x: f.x, y: f.y, k });
+      } else if (f.kind === 'air') {
+        pf(f.i).scale = 1 + 0.3 * bell;
       } else if (f.kind === 'header') {
         pf(f.i).scale = 1 + 0.25 * bell;
       } else if (f.kind === 'volley') {
@@ -1304,6 +1312,10 @@
         g.globalAlpha = 0.8 * w.a; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.lineCap = 'round';
         g.beginPath(); g.arc(X, Y, r + 6, a0 - 1.8, a0); g.stroke();
         g.beginPath(); g.arc(X, Y, r + 6, a0 + Math.PI - 1.8, a0 + Math.PI); g.stroke();
+      } else if (w.kind === 'pokeLine') {
+        const f = w.f;
+        g.globalAlpha = 0.85 * w.k; g.strokeStyle = '#ffd166'; g.lineWidth = 4; g.lineCap = 'round';
+        g.beginPath(); g.moveTo(R.X(f.x1), R.Y(f.y1)); g.lineTo(R.X(f.x2), R.Y(f.y2)); g.stroke();
       } else if (w.kind === 'burst') {
         const X = R.X(w.x), Y = R.Y(w.y), rr = r * (0.4 + 1.3 * w.k);
         g.globalAlpha = 1 - w.k; g.strokeStyle = '#ffe066'; g.lineWidth = 2.5; g.lineCap = 'round';
@@ -1851,14 +1863,23 @@
     const pl = UI.orders[i]; if (!pl) return null;
     const mv = pl.move || { tx: pos.x[i], ty: pos.y[i] };
     const isC = UI.match.ball.owner === i;
-    return { tx: mv.tx, ty: mv.ty, via: !isC && pl.move ? pl.move.via : null, ball: isC ? pl.ball : null, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !isC && pl.dive && !!pl.move, recv: isC ? null : pl.recv, spot: isC ? null : recvSpot(i) };
+    return { tx: mv.tx, ty: mv.ty, via: !isC && pl.move ? pl.move.via : null, ball: isC ? pl.ball : null, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !isC && pl.dive && !!pl.move, poke: !isC && !!pl.poke, air: !isC && !!pl.air, recv: isC ? null : pl.recv, spot: isC ? null : recvSpot(i) };
   }
   const C = () => FC.COLORS;
 
   function planAct() {
     const pl = UI.plan, pu = UI.match.players[cu()];
     const mv = pl.move || { tx: pu.x, ty: pu.y };
-    return { tx: mv.tx, ty: mv.ty, via: !hasBall() && pl.move ? pl.move.via : null, ball: pl.ball, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !hasBall() && pl.dive && !!pl.move, recv: hasBall() ? null : pl.recv, spot: hasBall() ? null : recvSpot(cu()) };
+    return { tx: mv.tx, ty: mv.ty, via: !hasBall() && pl.move ? pl.move.via : null, ball: pl.ball, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !hasBall() && pl.dive && !!pl.move, poke: !hasBall() && !!pl.poke, air: !hasBall() && !!pl.air, recv: hasBall() ? null : pl.recv, spot: hasBall() ? null : recvSpot(cu()) };
+  }
+  // Линия отбора в метрах: поперёк бега от (x0, y0) к (tx, ty); если игрок стоит — поперёк направления на мяч.
+  function pokeSeg(x0, y0, tx, ty) {
+    const m = UI.match, H = m.m.tackleR * FC.POKE.half, c = m.ball.owner;
+    let dx = tx - x0, dy = ty - y0, l = Math.hypot(dx, dy);
+    if (l < 0.3 && c >= 0) { dx = m.players[c].x - tx; dy = m.players[c].y - ty; l = Math.hypot(dx, dy); }
+    if (l < 1e-6) { dx = 1; dy = 0; l = 1; }
+    const nx = -dy / l, ny = dx / l;
+    return [tx + nx * H, ty + ny * H, tx - nx * H, ty - ny * H];
   }
   function drawAct(pos, act, alpha, ghost, u, tgt, Rd) {
     if (!act) return;
@@ -1920,6 +1941,14 @@
     } else if (ghost && !b) {
       R.label('★ остаться на месте', R.X(x0), R.Y(y0) + R.pr + 22, { size: 11, color: cRun, bold: true });
     }
+    if (!b && act.poke) {
+      // линия отбора: поперёк бега в конце стрелки
+      const [x1, y1, x2, y2] = pokeSeg(x0, y0, act.tx, act.ty), g = R.ctx;
+      g.save(); g.globalAlpha = alpha; g.strokeStyle = cRun; g.lineWidth = 5; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(R.X(x1), R.Y(y1)); g.lineTo(R.X(x2), R.Y(y2)); g.stroke(); g.restore();
+      if (alpha > 0.5) R.label('отбор', R.X(act.tx), R.Y(act.ty) + R.pr + 14, { size: 11, color: cRun, bold: true });
+    }
+    if (!b && act.air && alpha > 0.5) R.label('⬆ второй этаж', R.X(act.tx), R.Y(act.ty) - R.pr - 12, { size: 11, color: cRun, bold: true });
     if (!b && act.recv) drawRecv(pos, act, alpha, tgt, R, u);
   }
 
@@ -2105,7 +2134,14 @@
         if (pl.slide) h += `<button id="btnSlideOut" class="${pl.slideOut ? 'on' : ''}" title="Успешный подкат выбивает мяч за боковую: аут сопернику, без случайного отскока.">В аут</button>`;
       }
       if (gkU && oppHasBall() && diveR(W(), cu()) > 0) h += `<button id="btnDive" class="${pl.dive ? 'on' : ''}" title="${esc(DIVE_DESC)}">🧤 Прыжок</button>`;
+      if (sit === 'defend' && !gkU) {
+        const left = FC.cdLeft(m.players[cu()].cd, FC.POKE.key);
+        h += `<button id="btnPoke" ${left ? 'disabled' : ''} class="${pl.poke ? 'on' : ''}" title="${esc(FC.POKE.desc + (left ? '\nПерезарядка: ещё ' + turnsTxt(left) : ''))}">🦵 Отбор${left ? ' ⏳' + left : ''}</button>`;
+      }
+      if ((sit === 'defend' || sit === 'support') && !gkU) h += `<button id="btnAir" class="${pl.air ? 'on' : ''}" title="${esc(FC.AIR.desc)}">⬆ Второй этаж</button>`;
       h += '</div>';
+      if (pl.poke && !gkU) h += `<div class="note">${esc(FC.POKE.desc)}</div>`;
+      if (pl.air && !gkU) h += `<div class="note">${esc(FC.AIR.desc)}</div>`;
       if (sit === 'defend' && pl.slide && !gkU) h += `<div class="note">${esc(SLIDE_DESC)}${pl.slideOut ? ' Сейчас: в аут.' : ''}</div>`;
       if (gkU && pl.dive) h += `<div class="note">${esc(DIVE_DESC)} Тяните стрелку в угол, куда прыгнуть.</div>`;
       if (!tm && !m.puzzle) {
@@ -2171,7 +2207,9 @@
       renderActions(); renderHint(); UI.dirty = true;
     };
     const br = $('btnReset'); if (br) br.onclick = resetSelected;
-    const bsl = $('btnSlide'); if (bsl) bsl.onclick = () => { pl.slide = !pl.slide; if (!pl.slide) pl.slideOut = false; pl.dive = false; renderActions(); UI.dirty = true; };
+    const bsl = $('btnSlide'); if (bsl) bsl.onclick = () => { pl.slide = !pl.slide; if (!pl.slide) pl.slideOut = false; pl.dive = false; if (pl.slide) pl.poke = pl.air = false; renderActions(); UI.dirty = true; };
+    const bpk = $('btnPoke'); if (bpk) bpk.onclick = () => { pl.poke = !pl.poke; if (pl.poke) { pl.slide = pl.slideOut = pl.air = false; } pl.touched = true; renderActions(); UI.dirty = true; };
+    const bair = $('btnAir'); if (bair) bair.onclick = () => { pl.air = !pl.air; if (pl.air) { pl.slide = pl.slideOut = pl.poke = false; } pl.touched = true; renderActions(); UI.dirty = true; };
     const bso = $('btnSlideOut'); if (bso) bso.onclick = () => { pl.slideOut = !pl.slideOut; renderActions(); UI.dirty = true; };
     const bdv = $('btnDive'); if (bdv) bdv.onclick = () => {
       pl.dive = !pl.dive; pl.slide = false; pl.slideOut = false;
@@ -2653,6 +2691,7 @@
     });
     if (entry.ratingState === 'queued') FC.Account.report(id, m.userTeam, sum.result);
     UI.entry = entry; saveGame(entry);
+    if (!cut) try { FC.Social.uploadGame(UI); } catch (e) { /* запись для зрителей не мешает итогам */ }
     return (m.done = { sum, elo, entry });
   }
   // Полная запись для повтора. Места в браузере может не хватить: матч останется в списке, но без разбора.
@@ -2861,12 +2900,12 @@
     clearTimeout(UI.rpTimer);
     if (UI.rpCinema) {
       if (UI.rpPlay && k < UI.turnLog.length - 1) {
-        UI.replayK++; runReplay();
-        if (goal) {
-          const flash = $('goalflash');
-          flash.classList.remove('hidden');
-          UI.rpTimer = setTimeout(() => flash.classList.add('hidden'), 460 / sp);
-        }
+        // после гола — короткая пауза со вспышкой «ГОЛ!», потом розыгрыш с центра
+        if (goal) UI.rpTimer = setTimeout(() => {
+          if (UI.state !== 'replay' || !UI.rpPlay || UI.replayK !== k) return;
+          $('goalflash').classList.add('hidden'); UI.replayK++; runReplay();
+        }, 1400 / sp);
+        else { UI.replayK++; runReplay(); }
       } else { UI.rpPlay = false; paintReplayBar(); }
       return;
     }
@@ -2950,6 +2989,7 @@
       ${chk('labels', 'Позиции игроков (GK, CB, ST…) над головой')}
       ${chk('cast', 'Друзья могут смотреть мои матчи (с задержкой 2 хода и без моих приказов)')}
       ${chk('brill', 'Показывать мои гениальные ходы на главной у всех (нужен вход в аккаунт)')}
+      ${chk('games', 'Публиковать записи моих доигранных матчей: их можно посмотреть из топа игроков (нужен вход в аккаунт)')}
       ${chk('offside', 'Показывать линию офсайда (правила FIFA)')}
       ${chk('trails', 'Следы движения за прошлый ход')}
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
@@ -3070,12 +3110,12 @@ ${remoteSettings()}
   // ---- дебюты: заготовленное начало с центра поля в один клик
   function debutPanel(){
     const m=UI.match;if(!FC.Debuts||!FC.Debuts.atKickoff(m)||UI.comboDraft)return '';
-    const list=FC.Debuts.list(m),own=FC.Debuts.ownKick(m);
+    const list=FC.Debuts.list(m).concat(FC.Debuts.basic(m)),own=FC.Debuts.ownKick(m);
     let h='<div class="combo-panel debuts"><b>Дебют — '+(own?'начало с мячом':'начало без мяча')+'</b>';
     if(list.length) h+='<ul class="debut-list">'+list.map(d=>
-      '<li><button data-debut="'+esc(d.id)+'" class="primary" title="Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами"><span aria-hidden="true">▶</span><span>'+esc(d.name)+'</span></button>'+
-      '<button data-debut-edit="'+esc(d.id)+'" aria-label="Изменить дебют '+esc(d.name)+'">Изменить</button>'+
-      '<button data-debut-del="'+esc(d.id)+'" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button></li>'
+      '<li><button data-debut="'+esc(d.id)+'" class="primary" title="'+esc(d.base?'Базовый дебют. '+d.desc:'Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами')+'"><span aria-hidden="true">▶</span><span>'+esc(d.name)+(d.base?' <small>· базовый</small>':'')+'</span></button>'+
+      (d.base?'':'<button data-debut-edit="'+esc(d.id)+'" aria-label="Изменить дебют '+esc(d.name)+'">Изменить</button>'+
+      '<button data-debut-del="'+esc(d.id)+'" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button>')+'</li>'
     ).join('')+'</ul>';
     else h+='<p class="note">Задайте приказы на первый ход (или спланируйте комбинацию) и запомните их — в следующий раз это начало запустится одним кликом.</p>';
     h+='<div class="act-row"><button id="debutSave" title="Запомнить текущие приказы'+(UI.comboQueue&&UI.comboQueue.index===0?' и всю комбинацию':'')+' как дебют для этого формата и расстановки">⭐ Запомнить как дебют</button></div></div>';

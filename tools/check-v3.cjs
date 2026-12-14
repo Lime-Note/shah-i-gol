@@ -31,7 +31,8 @@ async function main(){
    for(const type of Object.keys(F.DRIBBLE_TYPES)) {
      const out=dr(type);
      assert.equal(out[0].k,'tkl',type);
-     assert.equal(out[0].s,1);
+     // встреча в точке выхода: когда оба добежали (время теперь зависит от длины пробежки)
+     assert(out[0].s<1 && Math.hypot(out[0].x-20,out[0].y-10.5)<.05,type);
    }
    w.down[d]=1; assert.equal(dr('carry')[0].k,'keep'); w.down[d]=0;
    S.ex[d]=S.sx[d]=18; w.slide[d]=1;
@@ -240,5 +241,30 @@ async function main(){
    const q=F.Engine.createMatch(cup);q.turn=q.maxTurns-1;F.Engine.cupRules(q,F.Model.makeWorld(q),null,-1,[],-1);assert.equal(q.cupS.extra,false);}
  }
  console.log('PASS defence, combination grading, no stamina, scenarios, feint cooldowns, tournament regulation, API constraints/errors and deterministic matches');
+ {
+   // скорость зависит от расстояния, линия отбора, второй этаж и борьба в воздухе
+   const g=fixture(), far=()=>g.players.forEach((p,i)=>Object.assign(p,{x:i<5?3+i:37-i+5,y:i%2?1:19}));
+   const plan=()=>stationary(g), Sof=pl=>({sx:pl.px,sy:pl.py,ex:pl.px.slice(),ey:pl.py.slice(),path:{}});
+   far(); Object.assign(g.players[1],{x:18,y:10}); Object.assign(g.players[6],{x:23,y:10}); g.ball={owner:-1,x:20,y:10};
+   let W=F.Model.makeWorld(g), S=Sof(plan());
+   S.ex[1]=20; S.ex[6]=19; S.v=F.Model.speeds(W,-1);
+   assert.deepEqual(F.Model.looseProbs(W,S,20,10).map(o=>[o.by,o.p]),[[1,1]]);
+   const poke=(dtype,tx,ty,on=1)=>{far();Object.assign(g.players[4],{x:20,y:12});Object.assign(g.players[6],{x:22,y:9});g.ball={owner:4,x:20,y:12};
+     const W=F.Model.makeWorld(g),S=Sof(plan());S.ex[6]=20.4;S.ey[6]=9.6;S.ex[4]=tx;S.ey[4]=ty;W.poke[6]=on;return F.Model.dribbleProbs(W,S,4,dtype)[0];};
+   // эластико проходит через край линии: без отбора мяч остался бы у владельца, с отбором — отлетает
+   assert(poke('elastico',21.86,9.78).poke);
+   assert.equal(poke('elastico',21.86,9.78,0).k,'keep');
+   assert.equal(poke('carry',22.3,13.5).k,'keep');
+   far();Object.assign(g.players[4],{x:20,y:12});Object.assign(g.players[6],{x:22,y:9});g.ball={owner:4,x:20,y:12};
+   let r=F.Engine.resolve(g,F.Model.makeWorld(g),plan(),{4:{tx:20.5,ty:9.4,ball:{kind:'dribble',dtype:'elastico',tx:20.5,ty:9.4}},6:{tx:20.4,ty:9.6,poke:true}});
+   assert(r.events.some(e=>/^Отбор: .*отлетел/.test(e.text)) && r.anim.fx.some(f=>f.kind==='poke') && g.players[6].cd['t:poke']===2);
+   W=F.Model.makeWorld(g); assert.equal(FC.cdLeft(g.players[6].cd,FC.POKE.key),2);
+   const head=(d,air)=>{far();g.restart=null;Object.assign(g.players[2],{x:30,y:3});Object.assign(g.players[3],{x:36,y:10});Object.assign(g.players[7],{x:36+d,y:10.4});Object.assign(g.players[5],{x:39.4,y:10});
+     g.ball={owner:2,x:30,y:3};const W=F.Model.makeWorld(g);W.air[7]=air;const S=Sof(plan());
+     let p=0;for(const l of F.Model.leaves(F.AI.actionOutcomes(W,S,2,{kind:'pass',type:'lofted',to:3,qx:36,qy:10},null,()=>null)))if(l.o.k==='int'&&l.o.by===7)p+=l.p;return p;};
+   const p0=head(0,0),p1=head(0,1),p3=head(3,0);
+   assert(p0>.5&&p0<.65&&p1>.7&&p3<.15,[p0,p1,p3].join());
+ }
+ console.log('PASS скорость по расстоянию, линия отбора, второй этаж, борьба в воздухе');
 }
 main().catch(e=>{console.error(e);process.exit(1)});

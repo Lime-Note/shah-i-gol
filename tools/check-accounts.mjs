@@ -53,7 +53,7 @@ const alien = await call('POST', '/api/register', { login: 'alien', key: key('d'
 assert.equal((await say(alien, room('a'), 0, 1)).code, 409); assert.equal((await say(alien, 'zz', 0, 1)).code, 400); assert.equal((await say(alien, room('f'), 0, 2)).code, 400);
 assert.equal((await say({ token: key('e') }, room('f'), 0, 1)).code, 401);
 const [a, b] = [boss, pal].map((u) => sql.prepare('SELECT elo FROM users WHERE login = ?').get(u.user.login).elo); assert.equal(a + b, 3200, 'сумма рейтингов не меняется');
-const list = Object.values(await call('GET', '/api/top')).filter((x) => x && x.login); assert.deepEqual(Object.keys(list[0]), ['login', 'elo', 'games', 'wins', 'draws', 'losses', 'avatar', 'country', 'club', 'role']);
+const list = Object.values(await call('GET', '/api/top')).filter((x) => x && x.login); assert.deepEqual(Object.keys(list[0]), ['login', 'elo', 'games', 'wins', 'draws', 'losses', 'avatar', 'country', 'club', 'role', 'og']);
 assert.equal((await call('OPTIONS', '/api/me')).code, 204); assert.equal((await call('GET', '/x')).code, 404);
 
 // браузерная часть: ключ зависит от логина, а результат без сети не теряется
@@ -161,5 +161,41 @@ console.log('PASS профиль, общий рейтинг, топ, дебют�
   assert.equal(L.timer, 0, 'пустая очередь не крутит таймер');
 }
 console.log('PASS гениальные ходы и подбор соперника');
+
+// записи партий, «жаркие» партии, ходы за 48 часов, основатели
+{
+  const u1 = await call('POST', '/api/register', { login: 'gamer', key: key('7') }, null, '8.8.8.1');
+  const xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], turn = { anim: { from: { x: xs, y: xs }, to: { x: xs, y: xs }, ball: [] }, events: [{ type: 'pass', text: 'Пас' }], h: { minute: 1, score: [0, 0] } };
+  const rec = (brill, n = 8) => ({ mode: '5v5', rules: 'cup', vs: 'ИИ «Ладья»', side: 0, score: [2, 1], brill, data: { cfg: { mode: '5v5', rules: 'cup' }, names: ['gamer', 'ИИ'], turns: Array(n).fill(turn) } });
+  assert.equal((await call('POST', '/api/game', rec(3))).code, 401, 'без входа не записать');
+  assert.equal((await call('POST', '/api/game', { ...rec(3), mode: '9v9' }, u1.token)).code, 400);
+  assert.equal((await call('POST', '/api/game', rec(3, 2), u1.token)).code, 400, 'слишком короткая');
+  assert.equal((await call('POST', '/api/game', { ...rec(3), score: [1] }, u1.token)).code, 400);
+  assert.equal((await call('POST', '/api/game', { ...rec(3), data: { turns: Array(8).fill({ anim: { from: { x: ['a'] }, to: { x: xs } } }) } }, u1.token)).code, 400);
+  const g1 = await call('POST', '/api/game', rec(3), u1.token), g2 = await call('POST', '/api/game', rec(12), u1.token);
+  assert.ok(g1.id > 0 && g2.id > g1.id);
+  const mine = (await call('GET', '/api/games?login=GAMER')).list;
+  assert.equal(mine.length, 2); assert.equal(mine[0].score, '2:1'); assert.equal(mine[0].turns, 8); assert.ok(!('data' in mine[0]) && !('user' in mine[0]));
+  const hot = (await call('GET', '/api/hot')).list;
+  assert.deepEqual(hot.map((g) => g.id), [g2.id], 'в жарких — только от 10 гениальных ходов');
+  const one = (await call('GET', '/api/game?id=' + g2.id)).game;
+  assert.equal(one.data.turns.length, 8); assert.equal(one.brill, 12); assert.equal(one.login, 'gamer');
+  assert.equal((await call('GET', '/api/game?id=999999')).code, 404);
+  assert.equal((await call('POST', '/api/game', 'x'.repeat(910000), u1.token)).code, 413);
+  // за 48 часов: старый ход не показывается
+  const xs10 = xs, pl = xs.map((v, i) => [i < 5 ? 0 : 1, i + 1, 'ST']);
+  await call('POST', '/api/brilliant', { mode: '5v5', data: { u: 1, pl, anim: { from: { x: xs10, y: xs10 }, to: { x: xs10, y: xs10 }, ball: [] } } }, u1.token);
+  sql.exec("UPDATE brilliant SET t = t - 3 * 86400000 WHERE id = (SELECT MAX(id) FROM brilliant)");
+  const recent = (await call('GET', '/api/brilliant?h=48')).list, all = (await call('GET', '/api/brilliant')).list;
+  assert.ok(all.length > recent.length && recent.every((b) => Date.now() - b.t < 48 * 3600000));
+  // основатели: первые 10 аккаунтов, с номерами
+  const top = Object.values(await call('GET', '/api/top')).filter((r) => r && r.login);
+  const ogs = top.filter((r) => r.og != null).map((r) => r.og).sort((a, b) => a - b);
+  assert.deepEqual(ogs, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].slice(0, ogs.length)); assert.ok(ogs.length === Math.min(10, top.length));
+  assert.equal(top.find((r) => r.login === 'boss').og, 1);
+  assert.equal((await call('GET', '/api/player?login=boss')).player.og, 1);
+  assert.equal(mine[0].og == null, top.findIndex((r) => r.login === 'gamer') < 0 || top.find((r) => r.login === 'gamer').og == null);
+}
+console.log('PASS записи партий, жаркие партии, ходы за 48 часов, основатели');
 console.log('PASS регистрация, вход, подтверждение результата, споры, перебор паролей, работа без сети');
 process.exit(0);

@@ -139,14 +139,15 @@
     const offside = !(restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner');
     const T = FC.PASS_TYPES[a.type];
     const notBack = T.backheel ? !(Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], S.sx[c]) - 1) : false;
-    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free });
-    if (T.oneTwo) { for (const o of outs) if (o.k === 'ok') o.ret = c; return outs; }
-    let rv = a.recv !== undefined ? a.recv : (recvOf ? recvOf(r) : null);
+    let rv = T.oneTwo ? null : a.recv !== undefined ? a.recv : (recvOf ? recvOf(r) : null);
     // навес на игрока у самых ворот: без другого приказа он сразу бьёт головой в дальний угол (так у всех — людей и ИИ)
-    if (rv == null && !free && r >= 0 && T.loft && (!restart || restart === 'corner' || restart === 'free')) {
+    if (!T.oneTwo && rv == null && !free && r >= 0 && T.loft && (!restart || restart === 'corner' || restart === 'free')) {
       const t = W.team[c], gx = t === 0 ? W.L : 0;
       if (Math.hypot(gx - qx, W.Wd / 2 - qy) <= (W.m.sureD || 3) * 1.8) rv = { type: 'volley', aimY: W.Wd / 2 + (qy < W.Wd / 2 ? 1 : -1) * W.m.goalW * 0.36 };
     }
+    const aerial = !!(rv && rv.type === 'volley' && T.loft && !free);
+    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free, aerial });
+    if (T.oneTwo) { for (const o of outs) if (o.k === 'ok') o.ret = c; return outs; }
     return rv ? Model.receptionExpand(W, S, c, outs, a, rv, recvOf) : outs;
   };
 
@@ -350,6 +351,8 @@
     const plan = { acts, oppDist, px, py, forced, called };
     if (AI.improvePlan) AI.improvePlan(match, W, plan);
     AI.autoSlide(match, W, plan);
+    AI.autoPoke(match, W, plan);
+    AI.autoAir(match, W, plan);
     return plan;
   };
   // Защитники под управлением ИИ: простой выход на владельца мяча его не отнимает, поэтому
@@ -366,6 +369,34 @@
       if (d <= bd) { bd = d; best = i; }
     }
     if (best >= 0) { plan.acts[best].slide = true; W.slide[best] = 1; }
+  };
+  // Второй защитник ИИ рядом с владельцем мяча ставит линию отбора там, куда добегает (если отбор не на перезарядке).
+  AI.autoPoke = function (match, W, plan) {
+    const c = match.ball.owner;
+    if (match.duel || c < 0 || (match.restart && match.restart.type)) return;
+    const ctrl = AI.ctrl(match), ot = 1 - W.team[c];
+    let best = -1, bd = W.m.tackleR * 2.4;
+    for (let i = 0; i < W.n; i++) {
+      if (W.team[i] !== ot || ctrl[i] || W.gk[i] || W.down[i] || plan.acts[i].slide || FC.cdLeft(match.players[i].cd, FC.POKE.key)) continue;
+      const d = Math.hypot(plan.acts[i].tx - plan.px[c], plan.acts[i].ty - plan.py[c]);
+      if (d <= bd) { bd = d; best = i; }
+    }
+    if (best >= 0) { plan.acts[best].poke = true; W.poke[best] = 1; }
+  };
+  // Соперник у фланга в последней трети (может навесить): защитник ИИ ближе всех к точке у ворот играет на втором этаже.
+  AI.autoAir = function (match, W, plan) {
+    const c = match.ball.owner;
+    if (match.duel || c < 0 || (match.restart && match.restart.type === 'kickoff')) return;
+    const tc = W.team[c], ot = 1 - tc, m = W.m;
+    if (Model.fx(W, tc, plan.px[c]) < m.L * 0.62) return;
+    const gx = ot === 0 ? (m.sureD || 3) * 1.2 : m.L - (m.sureD || 3) * 1.2, gy = m.W / 2, ctrl = AI.ctrl(match);
+    let best = -1, bd = m.moveR * 1.2;
+    for (let i = 0; i < W.n; i++) {
+      if (W.team[i] !== ot || ctrl[i] || W.gk[i] || W.down[i] || plan.acts[i].slide || plan.acts[i].poke) continue;
+      const d = Math.hypot(plan.acts[i].tx - gx, plan.acts[i].ty - gy);
+      if (d <= bd) { bd = d; best = i; }
+    }
+    if (best >= 0) { plan.acts[best].air = true; W.air[best] = 1; }
   };
 
   // Вратарь ИИ не покидает свою штрафную (кроме борьбы за ничейный мяч рядом).

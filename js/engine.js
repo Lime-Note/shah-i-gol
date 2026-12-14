@@ -438,6 +438,12 @@
       W.slide[i] = tackle({ slide: ua.slide, slideOut: ua.slideOut, i }, hasB);
       W.dive[i] = ua.dive && W.gk[i] && !hasB && !W.down[i] ? 1 : 0;
     }
+    // отбор линией и игра на втором этаже: у людей — из приказов, у ИИ — из плана
+    for (let i = 0; i < n; i++) {
+      const a = orders[i] || plan.acts[i], hasB = c === i, free = !hasB && !W.gk[i] && !W.down[i] && !W.slide[i];
+      W.poke[i] = a.poke && free && !FC.cdLeft(match.players[i].cd, FC.POKE.key) ? 1 : 0;
+      W.air[i] = a.air && free && !W.poke[i] ? 1 : 0;
+    }
     if (match.cup) Engine.cupBox(match, W, px, py, S, new Set(ordered));
     const rng = Engine.turnRng(match);
     let outs, act = null, cdAct = null;
@@ -457,8 +463,11 @@
       }
       if (act.kind === 'dribble' || act.kind === 'hold') { S.ex[c] = act.tx; S.ey[c] = act.ty; }
       if (act.kind === 'shot' && act.mx != null) { S.ex[c] = act.mx; S.ey[c] = act.my; }
+      // каждый бежит со своей скоростью: короткая пробежка заканчивается раньше
+      S.v = Model.speeds(W, c, act.kind === 'dribble' || act.kind === 'hold' ? act.dtype || 'carry' : 'carry');
       outs = FC.AI.actionOutcomes(W, S, c, act, restart, j => orders[j]?.recv);
     } else {
+      S.v = Model.speeds(W, -1);
       outs = Model.looseProbs(W, S, ball.x, ball.y);
       for (const o of outs) if (o.k === 'none') { o.x = ball.x; o.y = ball.y; }
     }
@@ -515,6 +524,10 @@
       if (W.dive[i]) fx.push(Object.assign({ t: 0.3, kind: 'dive', i, x: S.ex[i], y: S.ey[i] }, dirOf(i)));
     }
     if (outs && outs.fooled >= 0) fx.push({ t: 0.1, kind: 'feint', i: outs.fooled, x: px[outs.fooled], y: py[outs.fooled] });
+    for (let i = 0; i < n; i++) {
+      if (W.poke[i] && c >= 0) { const L = Model.pokeLine(W, S, i, c); fx.push({ t: Math.min(0.95, Model.runTime(S, i)), kind: 'pokeLine', i, x: L.x, y: L.y, x1: L.x1, y1: L.y1, x2: L.x2, y2: L.y2 }); }
+      if (W.air[i]) fx.push({ t: Math.min(0.9, Math.max(0.3, Model.runTime(S, i))), kind: 'air', i, x: S.ex[i], y: S.ey[i] });
+    }
     const bstart = c >= 0 ? { x: px[c], y: py[c] } : { x: ball.x, y: ball.y };
     let goalFor = r.goalFor;
     if (act && act.kind === 'pass') {
@@ -570,7 +583,7 @@
         } else if (o.k === 'int') {
           if (!o.recvFail) st.passes[tc]++;
           bp.push({ t: 0.9, x: r.px[o.by], y: r.py[o.by], loft: !o.recvFail && !!o.via.loft2, high: !o.recvFail && !!o.via.loft2 });
-          events.push({ type: 'int', text: head + (o.recvFail ? ' · «' + RT.name + '» не удался — мяч у ' : ' · передача ' + RT.done + ' перехвачена — мяч у ') + name(o.by), team: W.team[o.by] });
+          events.push({ type: 'int', text: head + (o.air ? ' · борьба в воздухе: мяч выиграл ' + name(o.by) + (W.air[o.by] ? ' (второй этаж)' : '') : o.recvFail ? ' · «' + RT.name + '» не удался — мяч у ' + name(o.by) : ' · передача ' + RT.done + ' перехвачена — мяч у ' + name(o.by)), team: W.team[o.by] });
         } else if (o.k === 'off') {
           if (o.via.kind === 'onetouch' || o.via.kind === 'onetouchHigh' || (o.via.kind === 'dummy' && !o.recvFail)) st.passes[tc]++;
           events.push({ type: 'off', text: head + ' · офсайд при передаче — штрафной' });
@@ -639,7 +652,7 @@
       if (o.k === 'tkl' || o.k === 'foul') {
         st.tackles[1 - tc]++;
         bp.push({ t: Math.max(0.05, o.s || 0.6), x: o.x, y: o.y });
-        if (o.k === 'tkl') { bp.push({ t: 1, x: r.px[o.by], y: r.py[o.by] }); events.push({ type: 'tkl', text: (o.slide ? 'Подкат' : o.read ? (o.s === 1 ? 'Отбор на выходе' : 'Путь перекрыт') : 'Отбор') + odds + ': ' + name(o.by), team: W.team[o.by] }); }
+        if (o.k === 'tkl') { bp.push({ t: 1, x: r.px[o.by], y: r.py[o.by] }); events.push({ type: 'tkl', text: (o.slide ? 'Подкат' : o.read ? (o.exit ? 'Отбор на выходе' : 'Путь перекрыт') : 'Отбор') + odds + ': ' + name(o.by), team: W.team[o.by] }); }
         else events.push({ type: 'foul', text: 'Фол: ' + name(o.by) + (r.penFor >= 0 ? ' — ПЕНАЛЬТИ!' : ' — штрафной') });
       } else if (o.k === 'clear') {
         st.tackles[1 - tc]++;
@@ -647,7 +660,8 @@
         events.push({ type: 'tkl', text: 'Подкат в аут' + odds + ': ' + name(o.by) + ' выбивает мяч', team: W.team[o.by] });
       } else if (o.k === 'loose' && o.at) {
         bp.push({ t: Math.max(0.05, o.s || 0.6), x: o.at.x, y: o.at.y }); const f = fin(); bp.push({ t: 1, x: f.x, y: f.y });
-        events.push({ type: 'loose', text: 'Подкат' + odds + ': ' + name(o.by) + ' выбил мяч — он отлетел в сторону' });
+        if (o.poke) { st.tackles[1 - tc]++; fx.push({ t: Math.max(0.05, o.s), kind: 'poke', i: o.by, x: o.at.x, y: o.at.y }); }
+        events.push({ type: 'loose', text: (o.poke ? 'Отбор' : 'Подкат' + odds) + ': ' + name(o.by) + ' выбил мяч — он отлетел в сторону', team: o.poke ? W.team[o.by] : undefined });
       } else if (o.k === 'loose') { bp.push({ t: 0.85, x: S.ex[c], y: S.ey[c] }); const f = fin(); bp.push({ t: 1, x: f.x, y: f.y }); events.push({ type: 'loose', text: o.rainbow ? 'Радуга: мяч приземлился ничейным' : 'Мяч отскочил от ноги' }); }
       else {
         if (act.dtype === 'rainbow') {
@@ -693,6 +707,7 @@
     // перезарядка финтов: прошёл ход — у всех минус один; применённый финт уходит на перезарядку
     for (const p of match.players) if (p.cd) { for (const k of Object.keys(p.cd)) if (!(--p.cd[k] > 0)) delete p.cd[k]; if (!Object.keys(p.cd).length) p.cd = null; }
     if (c >= 0 && !restart && FC.cdOf(cdAct) > 0) { const pc = match.players[c]; pc.cd = Object.assign({}, pc.cd || {}, { [FC.cdKey(cdAct)]: FC.cdOf(cdAct) }); }
+    for (let i = 0; i < n; i++) if (W.poke[i]) { const p = match.players[i]; p.cd = Object.assign({}, p.cd || {}, { [FC.POKE.key]: FC.POKE.cd }); }
     // длинный финт: игрок оглушён на один ход
     if (act && act.kind === 'dribble' && FC.DRIBBLE_TYPES[act.dtype] && FC.DRIBBLE_TYPES[act.dtype].stun) {
       match.players[c].down = 1; match.players[c].stunned = 1;
@@ -733,6 +748,7 @@
       if (kf) fx.push({ t: kf.t, kind: 'net', x: gxL, y: kf.y });
     }
     const arrive = step && (moveShot || movePass) ? { [c]: shotTs } : {};
+    if (o.poke) arrive[c] = arrive[o.by] = Math.max(.05, o.s);
     if (o.read) {
       const t = Math.max(.05, o.s);
       arrive[c] = arrive[o.by] = t;
@@ -748,6 +764,12 @@
         }
         S.path[i] = [...clipped,[finalPos.x[i],finalPos.y[i]]];
       }
+    }
+    // остальные добегают к своей точке со своей скоростью: короткая пробежка заканчивается раньше
+    for (let i = 0; i < n; i++) {
+      if (arrive[i] != null || !S.v) continue;
+      const t = Model.runTime(S, i);
+      if (t > 0.05 && t < 0.97) arrive[i] = Math.round(t * 1000) / 1000;
     }
     // Crosses, through balls and loose balls can also end in the keeper's hands.
     if (!contact && match.ball.hands && keeper !== c && goalFor < 0 && !match.restart && bp.length >= 2) {

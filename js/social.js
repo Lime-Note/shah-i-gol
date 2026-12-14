@@ -104,7 +104,10 @@
       throw new Error('Выберите изображение меньшего размера.');
     } finally { img.close(); }
   }
-  const tag = (r) => [r.country && `<span class="ml-cc" title="${esc(country(r.country))}">${esc(r.country)}</span>`, r.club && `<small>${esc(r.club)}</small>`].filter(Boolean).join(' ');
+  // Основатель: один из первых 10 аккаунтов MatchLab (номер считает сервер).
+  S.OG = 'Основатель';
+  S.og = (r) => (r && Number.isInteger(r.og) && r.og >= 1 && r.og <= 10 ? `<span class="ml-og" title="Один из первых 10 игроков MatchLab">★ ${S.OG} №${r.og}</span>` : '');
+  const tag = (r) => [S.og(r), r.country && `<span class="ml-cc" title="${esc(country(r.country))}">${esc(r.country)}</span>`, r.club && `<small>${esc(r.club)}</small>`].filter(Boolean).join(' ');
 
   // Запросы к серверу аккаунтов. Если игрок вошёл, запрос идёт от его имени.
   async function api(method, path, data, needLogin) {
@@ -272,7 +275,8 @@
       w.box.querySelector('.ml-modal-card').insertAdjacentHTML('beforeend', '');
       w.box.querySelector('.note').outerHTML = `<div class="ml-card-top">${S.ava(u.avatar, 64)}<div><h3 style="margin:0">${esc(u.login)}</h3>${tag(u)}${u.role ? ` <small>· ${esc((S.ROLES.find((r) => r[0] === u.role) || [])[1])}</small>` : ''}</div></div>
         <div class="stat-big"><div><b>${u.elo}</b><span>рейтинг</span></div><div><b>${place}</b><span>место</span></div><div><b>${u.games || 0}</b><span>матчей</span></div><div><b>${u.wins || 0}/${u.draws || 0}/${u.losses || 0}</b><span>В/Н/П</span></div></div>
-        ${u.about ? `<p>${esc(u.about)}</p>` : ''}`;
+        ${u.about ? `<p>${esc(u.about)}</p>` : ''}<h3 style="margin:10px 0 4px">Партии</h3><div id="plGames"><p class="note">Загрузка…</p></div>`;
+      gameRows($('plGames'), () => api('GET', '/api/games?login=' + encodeURIComponent(u.login)), 'Записей пока нет: партии появляются, когда игрок доигрывает матч, войдя в аккаунт.');
     } catch (e) { const n = w.box.querySelector('.note'); if (n) n.textContent = e.message; }
   };
 
@@ -285,18 +289,23 @@
     const o = S.dOpt = Object.assign(S.dOpt || { mode: '', sort: 'new' }, opt || {});
     el.innerHTML = `<p class="note">Дебюты — заготовленное начало матча в один клик. Делитесь своими, берите чужие и обсуждайте, что работает.</p>
       <div class="ml-bar"><div class="tabs">${MODES.map(([k, n]) => `<button data-dm="${k}" class="${o.mode === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="tabs">${[['new', 'Новые'], ['top', 'Популярные']].map(([k, n]) => `<button data-ds="${k}" class="${o.sort === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      <div class="tabs">${[['base', 'Базовые'], ['new', 'Новые'], ['top', 'Популярные']].map(([k, n]) => `<button data-ds="${k}" class="${o.sort === k ? 'on' : ''}">${n}</button>`).join('')}</div>
       <button class="primary" id="dbPublish">＋ Поделиться своим</button></div>
       <div id="dbList"><p class="note">Загрузка…</p></div>`;
     el.querySelectorAll('[data-dm]').forEach((b) => (b.onclick = () => S.renderDebuts(el, { mode: b.dataset.dm })));
     el.querySelectorAll('[data-ds]').forEach((b) => (b.onclick = () => S.renderDebuts(el, { sort: b.dataset.ds })));
     $('dbPublish').onclick = () => publishForm(el);
     const list = $('dbList');
+    if (o.sort === 'base') {
+      list.innerHTML = '<p class="note">Базовые дебюты есть у всех и подходят к любому формату и расстановке. В начале матча и после гола они уже в разделе «Комбинация» — нажмите ▶, и первый ход сыграется по заготовке.</p>' +
+        FC.Debuts.BASIC.map((d) => `<div class="ml-debut ml-debut-base"><span class="ml-base-icon" aria-hidden="true">${d.own ? '⚽' : '🛡'}</span><span><b>${esc(d.name)}</b><small>${d.own ? 'разыгрываете мяч вы' : 'мяч у соперника'} · любой формат</small><span class="ml-about">${esc(d.desc)}</span></span></div>`).join('');
+      return;
+    }
     try {
       const r = await api('GET', '/api/debuts?sort=' + o.sort + (o.mode ? '&mode=' + o.mode : ''));
       if (!list.isConnected) return;
       list.innerHTML = r.list.length ? r.list.map((d) => `<button class="ml-debut" data-did="${d.id}">${S.ava(d.avatar, 34)}<span><b>${esc(d.name)}</b>
-        <small>${modeName(d.mode)} · ${esc(d.formation)} · ${esc(d.login)} · ${when(d.t)}</small>${d.about ? `<span class="ml-about">${esc(d.about)}</span>` : ''}</span>
+        <small>${modeName(d.mode)} · ${esc(d.formation)} · ${esc(d.login)} ${S.og(d)} · ${when(d.t)}</small>${d.about ? `<span class="ml-about">${esc(d.about)}</span>` : ''}</span>
         <span class="ml-counts">❤ ${d.likes}<br>💬 ${d.comments}</span></button>`).join('') : '<p class="note">Здесь пока пусто. Станьте первым — поделитесь своим дебютом.</p>';
       list.querySelectorAll('[data-did]').forEach((b) => (b.onclick = () => openDebut(el, +b.dataset.did)));
     } catch (e) { if (list.isConnected) list.innerHTML = `<p class="note">Не удалось загрузить: ${esc(e.message)}</p>`; }
@@ -412,6 +421,15 @@
     return { mode, rules: has(FC.RULES, c.rules) ? c.rules : 'fifa', formation: has(forms, c.formation) ? c.formation : first, oppFormation: has(forms, c.oppFormation) ? c.oppFormation : first,
       level: has(FC.LEVELS, c.level) ? c.level : Object.keys(FC.LEVELS)[0], stage: c.stage === 'playoff' ? 'playoff' : 'group', control: 'team', idle: 'auto', seed: 1 };
   }
+  // Ход из чужой записи: только числа нужной длины и короткие тексты.
+  function takeTurn(n, lt) {
+    const arr = (a) => (Array.isArray(a) && a.length === n ? a.map(num) : null);
+    const a = lt && lt.anim, fx = a && a.from && arr(a.from.x), fy = a && a.from && arr(a.from.y), tx = a && a.to && arr(a.to.x), ty = a && a.to && arr(a.to.y);
+    if (!fx || !fy || !tx || !ty) return null;
+    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high) }));
+    const h = lt.h || {}, score = Array.isArray(h.score) ? [num(h.score[0]), num(h.score[1])] : null;
+    return { fx, fy, tx, ty, ball, score, minute: num(h.minute), events: (Array.isArray(lt.events) ? lt.events : []).slice(0, 12).map((e) => String(e && e.text || '').slice(0, 200)) };
+  }
   S.watch = function (uid, name) {
     if (!FC.Account || !FC.Account.on() || !FC.Friends.isUid(uid)) return;
     const w = modal(`<h3 style="margin:0 0 4px">👁 ${esc(name || 'Друг')}</h3>
@@ -429,14 +447,7 @@
       $('wNames').textContent = (x.names || []).map((s) => String(s).slice(0, 30)).join(' — ');
       return true;
     };
-    const take = (lt) => {
-      const n = match.players.length, arr = (a) => (Array.isArray(a) && a.length === n ? a.map(num) : null);
-      const a = lt && lt.anim, fx = a && a.from && arr(a.from.x), fy = a && a.from && arr(a.from.y), tx = a && a.to && arr(a.to.x), ty = a && a.to && arr(a.to.y);
-      if (!fx || !fy || !tx || !ty) return null;
-      const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k.t))), x: num(k.x), y: num(k.y), att: Number.isInteger(k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!k.loft, high: !!k.high }));
-      const h = lt.h || {}, score = Array.isArray(h.score) ? [num(h.score[0]), num(h.score[1])] : null;
-      return { fx, fy, tx, ty, ball, score, minute: num(h.minute), events: (Array.isArray(lt.events) ? lt.events : []).slice(0, 12).map((e) => String(e && e.text || '').slice(0, 200)) };
-    };
+    const take = (lt) => takeTurn(match.players.length, lt);
     const show = (t) => {
       if (t.score) $('wScore').textContent = t.score[0] + ' : ' + t.score[1];
       const gm = t.events.find((s) => /гол|Гол|ГОЛ|Регламент|пощад/.test(s)) || t.events[0] || '';
@@ -531,15 +542,15 @@
     const pl = d.pl.map((p) => ({ team: p && p[0] === 1 ? 1 : 0, num: Math.max(0, Math.min(99, Math.round(num(p && p[1])))), role: FC.ROLES[p && p[2]] ? p[2] : 'CM', down: 0 }));
     const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high) }));
     return { id: r.id, mode, rules: String(d.rules || ''), pl, u: d.u, fx, fy, tx, ty, ball, desc: String(d.desc || '').slice(0, 160), vs: String(d.vs || '').slice(0, 60), minute: Math.round(num(d.minute)),
-      login: String(r.login || '').slice(0, 24), elo: Math.round(num(r.elo)), avatar: r.avatar, country: r.country, t: num(r.t) };
+      login: String(r.login || '').slice(0, 24), elo: Math.round(num(r.elo)), avatar: r.avatar, country: r.country, og: r.og, t: num(r.t) };
   }
   S.showcase = function (box) {
-    box.innerHTML = `<div class="ml-caption"><strong>💎 Гениальные ходы игроков</strong><button id="mlPause">Пауза</button></div>
+    box.innerHTML = `<div class="ml-caption"><strong>💎 Гениальные ходы · 48 часов</strong><button id="mlPause">Пауза</button></div>
       <div class="ml-bril-pitch"><canvas id="brilPitch" aria-label="Повтор гениального хода"></canvas></div>
       <div id="brilWho" class="ml-bril-who"></div>
       <p id="mlCopy" aria-live="polite"></p>
       <div class="ml-bril-nav"><button id="brilPrev" aria-label="Предыдущий ход">←</button><span id="brilN"></span><button id="brilNext" aria-label="Следующий ход">→</button></div>
-      <button data-go="help">Все правила и управление →</button>`;
+      <div class="ml-bril-links"><button data-go="games">🔥 Жаркие партии и партии топа →</button><button data-go="help">Правила и управление →</button></div>`;
     const R = new FC.Renderer($('brilPitch')), still = matchMedia('(prefers-reduced-motion: reduce)');
     let list = [], idx = 0, t0 = performance.now(), paused = false, mode = null, width = 0, fetched = 0;
     const HOLD = 900, MOVE = 1900, END = 1700, CYCLE = HOLD + MOVE + END;
@@ -551,10 +562,10 @@
       $('mlPause').hidden = !list.length || still.matches; $('mlPause').textContent = paused ? 'Смотреть' : 'Пауза';
       if (!b) {
         $('brilWho').innerHTML = '';
-        $('mlCopy').textContent = 'Здесь появляются ходы с оценкой «!! Гениальный ход». Войдите в аккаунт и сыграйте такой ход в матче — его увидят все, кто откроет игру.';
+        $('mlCopy').textContent = 'Здесь появляются ходы с оценкой «!! Гениальный ход» за последние 48 часов. Войдите в аккаунт и сыграйте такой ход в матче — его увидят все, кто откроет игру.';
         return;
       }
-      $('brilWho').innerHTML = `${S.ava(b.avatar, 30)}<span><b>${esc(b.login)}</b> ${b.country ? `<span class="ml-cc">${esc(b.country)}</span>` : ''}<small>Рейтинг ${b.elo} · ${esc(b.vs)} · ${b.minute}'</small></span>`;
+      $('brilWho').innerHTML = `${S.ava(b.avatar, 30)}<span><span class="ml-who-line"><b>${esc(b.login)}</b> ${S.og(b)} ${b.country ? `<span class="ml-cc">${esc(b.country)}</span>` : ''}</span><small>Рейтинг ${b.elo} · ${esc(b.vs)} · ${b.minute}' · ${ago(b.t)}</small></span>`;
       $('mlCopy').innerHTML = '<b class="ml-bril-tag">!! Гениальный ход</b> №' + b.pl[b.u].num + (b.desc ? ': ' + esc(b.desc) : '');
     };
     const show = (i) => { if (!list.length) return; idx = (i + list.length) % list.length; t0 = performance.now(); paint(); };
@@ -563,7 +574,7 @@
     $('mlPause').onclick = () => { paused = !paused; if (!paused) t0 = performance.now(); paint(); };
     const load = async () => {
       fetched = Date.now();
-      try { const r = await api('GET', '/api/brilliant'); list = (r.list || []).map(brillOf).filter(Boolean); } catch (e) { list = []; }
+      try { const r = await api('GET', '/api/brilliant?h=48'); list = (r.list || []).map(brillOf).filter(Boolean); } catch (e) { list = []; }
       idx = 0; t0 = performance.now(); paint();
     };
     const frame = (now) => {
@@ -584,6 +595,89 @@
       const ball = kfBall(b.ball, u, px, py); if (ball) R.ball(ball.x, ball.y, ball.lift);
     };
     paint(); load(); requestAnimationFrame(frame);
+  };
+
+  // ------------------------------------------------------------ записи партий: партии топа и «жаркие» партии
+  const ago = (t) => { const h = Math.floor((Date.now() - t) / 3600000); return h < 1 ? 'только что' : h < 24 ? h + ' ч назад' : when(t); };
+  // Гениальных ходов за матч у обеих команд (оценки соперника есть в матчах с людьми).
+  const brillIn = (ev) => !ev ? 0 : Array.isArray(ev.items) ? ev.items.filter((x) => x.ev && x.ev.cls === 'brilliant').length : ev.cls === 'brilliant' ? 1 : 0;
+  S.brillCount = (log) => (log || []).reduce((s, lt) => s + brillIn(lt.eval) + brillIn(lt.foe && lt.foe.eval), 0);
+  // После доигранного матча запись уходит на сервер: в ней только то, что видно зрителю (без приказов и оценок).
+  S.uploadGame = function (UI) {
+    const A = FC.Account, m = UI.match, st = FC.Profile.settings(), log = UI.turnLog || [];
+    if (st.games === false || !A || !A.on() || !A.me() || !m || !m.over || m.puzzle || m.train || m.undos || log.length < 6) return;
+    const info = castInfo(UI), turns = log.map((lt, k) => Object.assign(slimTurn(lt), { h: histAt(m, k) }));
+    api('POST', '/api/game', { mode: m.cfg.mode, rules: m.rules, vs: info.names[1 - m.userTeam], side: m.userTeam, score: m.score.slice(), brill: S.brillCount(log), data: Object.assign(info, { turns }) }, true).catch(() => { /* без сети — не страшно */ });
+  };
+  const gameLine = (g) => `<button class="ml-game" data-game="${g.id}">${S.ava(g.avatar, 30)}<span><b>${esc(g.login)}</b> ${S.og(g)} <small>${g.elo}</small><small>${modeName(g.mode)} · против ${esc(g.vs || 'соперника')} · ${g.turns} ходов · ${ago(g.t)}</small></span>
+    <span class="ml-game-score"><b>${esc(g.side === 1 ? String(g.score).split(':').reverse().join(':') : g.score)}</b>${g.brill ? `<small>💎 ${g.brill}</small>` : ''}</span></button>`;
+  async function gameRows(el, load, empty) {
+    try {
+      const r = await load();
+      if (!el.isConnected) return;
+      el.innerHTML = r.list.length ? r.list.map(gameLine).join('') : `<p class="note">${esc(empty)}</p>`;
+      el.querySelectorAll('[data-game]').forEach((b) => (b.onclick = () => S.playGame(+b.dataset.game)));
+    } catch (e) { if (el.isConnected) el.innerHTML = `<p class="note">Не удалось загрузить: ${esc(e.message)}</p>`; }
+  }
+  S.renderGames = function (el, tab) {
+    const o = S.gOpt = tab || S.gOpt || 'hot';
+    el.innerHTML = `<div class="ml-bar"><div class="tabs"><button data-gt="hot" class="${o === 'hot' ? 'on' : ''}">🔥 Жаркие партии</button><button data-gt="top" class="${o === 'top' ? 'on' : ''}">🏆 Лучшие игроки</button></div></div><div id="gList"><p class="note">Загрузка…</p></div>`;
+    el.querySelectorAll('[data-gt]').forEach((b) => (b.onclick = () => S.renderGames(el, b.dataset.gt)));
+    const list = $('gList');
+    if (o === 'hot') {
+      list.insertAdjacentHTML('beforebegin', '<p class="note">Партии, где на обе команды сыграно 10 и больше гениальных ходов «!!». Самые насыщенные — сверху.</p>');
+      gameRows(list, () => api('GET', '/api/hot'), 'Пока таких партий нет. Сыграйте матч с 10 гениальными ходами на двоих — он появится здесь.');
+    } else {
+      list.insertAdjacentHTML('beforebegin', '<p class="note">Нажмите на игрока — откроются его последние партии.</p>');
+      S.renderTop(list);
+    }
+  };
+  // Просмотр записанной партии: ход за ходом, с паузой на голах.
+  S.playGame = async function (id) {
+    const w = modal('<p class="note">Загрузка партии…</p>', () => { stop = true; });
+    w.box.classList.add('ml-watch');
+    let stop = false, g;
+    try { g = (await api('GET', '/api/game?id=' + id)).game; } catch (e) { const n = w.box.querySelector('.note'); if (n) n.textContent = e.message; return; }
+    const cfg = cleanCfg(g.data && g.data.cfg);
+    if (!cfg || !w.box.isConnected) return;
+    const match = FC.Engine.createMatch(cfg), n = match.players.length;
+    const turns = (Array.isArray(g.data.turns) ? g.data.turns : []).map((lt) => takeTurn(n, lt)).filter(Boolean);
+    const names = (Array.isArray(g.data.names) ? g.data.names : []).map((s) => String(s).slice(0, 30));
+    w.box.querySelector('.note').outerHTML = `<h3 style="margin:0 0 4px">▶ ${esc(names.join(' — ') || g.login)}</h3>
+      <div class="ml-watch-head"><span>${esc(g.login)} ${S.og(g)} · ${modeName(g.mode)}${g.brill ? ' · 💎 ' + g.brill : ''}</span><b id="gScore">0 : 0</b><span id="gInfo" class="note"></span></div>
+      <div class="ml-watch-pitch"><canvas id="gPitch"></canvas></div><p id="gEvent" class="note" aria-live="polite"></p>
+      <div class="ml-bril-nav"><button id="gPrev" aria-label="Ход назад">◀</button><button id="gPlay" class="primary">⏸ Пауза</button><button id="gNext" aria-label="Ход вперёд">▶</button><button id="gSpeed" title="Скорость">1×</button></div>`;
+    const R = new FC.Renderer($('gPitch')); R.walls = cfg.rules === 'street' || (cfg.rules === 'cup' && cfg.mode === '5v5'); R.setMode(match.m);
+    let k = 0, t0 = performance.now(), playing = true, speed = 1, hold = 0;
+    const MOVE = 1300, PAUSE = 450, GOAL = 1600;
+    const info = () => {
+      const t = turns[k]; if (!t) return;
+      if (t.score) $('gScore').textContent = t.score[0] + ' : ' + t.score[1];
+      $('gInfo').textContent = 'ход ' + (k + 1) + ' из ' + turns.length + (t.minute ? ' · ' + t.minute + "'" : '');
+      $('gEvent').textContent = t.events.find((s) => /гол|Гол|ГОЛ/.test(s)) || t.events[0] || '';
+      $('gPlay').textContent = playing ? '⏸ Пауза' : '▶ Смотреть';
+    };
+    const go = (i) => { k = Math.max(0, Math.min(turns.length - 1, i)); t0 = performance.now(); hold = 0; info(); };
+    $('gPrev').onclick = () => { playing = false; go(k - 1); };
+    $('gNext').onclick = () => { playing = false; go(k + 1); };
+    $('gPlay').onclick = () => { playing = !playing; if (playing && k >= turns.length - 1) go(0); else { t0 = performance.now(); info(); } };
+    $('gSpeed').onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 0.5 : 1; $('gSpeed').textContent = (speed === 0.5 ? '½' : speed) + '×'; };
+    const frame = (now) => {
+      if (stop || !w.box.isConnected) return;
+      requestAnimationFrame(frame);
+      const t = turns[k]; R.begin(); R.drawPitch(); if (!t) return;
+      const goal = t.events.some((s) => /^ГОЛ/.test(s));
+      const u = playing ? Math.min(1, (now - t0) * speed / MOVE) : 1, e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      const px = t.fx.map((x, i) => x + (t.tx[i] - x) * e), py = t.fy.map((y, i) => y + (t.ty[i] - y) * e);
+      match.players.forEach((p, i) => R.player(p, px[i], py[i], { labels: false }));
+      const b = kfBall(t.ball, u, px, py); if (b) R.ball(b.x, b.y, b.lift);
+      if (goal && u >= 1) R.label('ГОЛ!', R.X(match.m.L / 2), R.Y(match.m.W * 0.18), { size: 26, color: '#ffd166', bold: true });
+      // после гола — пауза подольше, чтобы его было видно
+      if (playing && u >= 1 && (now - t0) * speed >= MOVE + (goal ? GOAL : PAUSE)) {
+        if (k < turns.length - 1) go(k + 1); else { playing = false; info(); }
+      }
+    };
+    info(); requestAnimationFrame(frame);
   };
 
   // ------------------------------------------------------------ подбор соперника
@@ -623,7 +717,7 @@
 
   // После запуска игры (профиль уже загружен): трансляция по умолчанию включена, карточка — с сервера.
   if (typeof document !== 'undefined') setTimeout(() => {
-    try { const st = FC.Profile.settings(); if (st.cast === undefined) st.cast = true; if (st.brill === undefined) st.brill = true; } catch (e) { return; }
+    try { const st = FC.Profile.settings(); if (st.cast === undefined) st.cast = true; if (st.brill === undefined) st.brill = true; if (st.games === undefined) st.games = true; } catch (e) { return; }
     S.pull();
   }, 1500);
 })(typeof window !== 'undefined' ? window : globalThis);

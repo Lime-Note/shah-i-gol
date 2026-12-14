@@ -25,3 +25,7 @@ CREATE INDEX IF NOT EXISTS comments_debut ON comments (debut, t);
 -- гениальные ходы для витрины на главной
 CREATE TABLE IF NOT EXISTS brilliant (id INTEGER PRIMARY KEY AUTOINCREMENT, user INTEGER NOT NULL, mode TEXT NOT NULL, data TEXT NOT NULL, t INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS brilliant_t ON brilliant (t);
+-- Записи партий для просмотра (без приказов и оценок): последние 30 у игрока, «жаркие» (brill ≥ 10) — дольше.
+CREATE TABLE IF NOT EXISTS games (id INTEGER PRIMARY KEY AUTOINCREMENT, user INTEGER NOT NULL, mode TEXT NOT NULL, rules TEXT NOT NULL DEFAULT '', vs TEXT NOT NULL DEFAULT '', score TEXT NOT NULL, side INTEGER NOT NULL DEFAULT 0, brill INTEGER NOT NULL DEFAULT 0, turns INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, t INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS games_user ON games (user, t);
+CREATE INDEX IF NOT EXISTS games_hot ON games (brill, t);
