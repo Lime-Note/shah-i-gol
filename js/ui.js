@@ -867,7 +867,7 @@
     let dur = (SPEED[stS.speed] || 950) * (speedK || 1);
     const isShot = !!(act && act.kind === 'shot');
     if (isShot && stS.fx !== false) dur *= 1.7; // удар — в замедлении
-    if (act && UI.lastTurn) UI.lastTurn.motion = { kind: act.kind, type: act.type, dtype: act.dtype };
+    if (act && UI.lastTurn) UI.lastTurn.motion = { kind: act.kind, type: act.type, dtype: act.dtype, via: out.res.o?.recvFail ? undefined : out.res.o?.via?.kind };
     UI.anim = { t0: performance.now(), dur, a: out.res.anim, shot: isShot, act };
     UI.trail = [];
     if (act && (act.kind === 'pass' || act.kind === 'shot')) {
@@ -1029,8 +1029,8 @@
         px[i] = a.from.x[i] + (a.to.x[i] - a.from.x[i]) * ek; py[i] = a.from.y[i] + (a.to.y[i] - a.from.y[i]) * ek;
       }
       ballPos = ballAt(a, e, px, py);
-      if (st.fx !== false) FC.Presentation.motion(UI,R,a,e,px,py,ballPos);
-      if (ballPos && FC.Profile.settings().fx !== false) {
+      const kick = st.fx !== false && FC.Presentation.motion(UI,R,a,e,px,py,ballPos);
+      if (ballPos && !kick && st.fx !== false) {
         const tr = UI.trail || (UI.trail = []);
         tr.push({ x: ballPos.x, y: ballPos.y, l: ballPos.lift || 0 });
         if (tr.length > 16) tr.shift();
@@ -1156,6 +1156,7 @@
       if (ballPos) obs.push({ x: R.X(ballPos.x), y: R.Y(ballPos.y), r: 7 });
       R.flushLabels(late, obs);
     }
+    if (UI.anim) FC.Presentation.kickLabel(UI,R);
   }
   function drawThreatLanes(px, py) {
     const m = UI.match, R = UI.R, w = W(), c = m.ball.owner, ot = m.players[c].team, mm = m.m;

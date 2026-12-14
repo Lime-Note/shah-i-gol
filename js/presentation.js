@@ -214,22 +214,194 @@
     g.restore();
   }
 
+  // Styles change the material. The shape identifies the technique in every palette.
+  const kicks = {
+    pass: {
+      ground:'line', through:'arrows', driven:'rails', lofted:'feather', long:'comet',
+      chip:'pearls', feint:'split', onetwo:'pairs', backheel:'hook',
+      first:'flash', firstLoft:'wings', dummy:'gaps'
+    },
+    shot: {
+      power:'blast', placed:'sight', sidefoot:'crescent', toe:'spike',
+      trivela:'helix', chip:'canopy', feintShot:'fork'
+    }
+  };
+  function technique(kind,type) {
+    return kind==='shot' ? FC.SHOT_TYPES[type] : FC.PASS_TYPES[type];
+  }
+  function flight(R,style,kind,type,u,start,end,pos,loft,high) {
+    const shape=kicks[kind]?.[type];
+    if(!shape || u<=0 || u>=1) return;
+    const g=R.ctx,r=R.pr, dx=end.x-start.x,dy=end.y-start.y;
+    const dist=Math.hypot(dx,dy), pixels=dist*R.s;
+    if(pixels<1) return;
+    const arc=high ? Math.max(3.5,Math.min(9,dist*.35)) : Math.min(7,dist*.18);
+    const height=loft ? arc : 0;
+    const bend=({helix:-1.55, crescent:.78, sight:.32, hook:-.65})[shape]||0;
+    const offset=Math.min(pixels*.11,r*Math.abs(bend))*Math.sign(bend);
+    const path=v=>{
+      const bow=4*v*(1-v);
+      return [R.X(start.x+dx*v)-dy/dist*offset*bow,
+              R.Y(start.y+dy*v)+dx/dist*offset*bow-height*R.s*bow];
+    };
+    const [X,Y]=path(u);
+    pos.x=start.x+dx*u-dy/dist*offset*4*u*(1-u)/R.s;
+    pos.y=start.y+dy*u+dx/dist*offset*4*u*(1-u)/R.s;
+    pos.lift=height*4*u*(1-u);
+    if(style==='clean') return;
+    const [,edge,mid,hot]=themes[style];
+    const length=({line:3,spike:2.7,blast:6.7,comet:7,helix:6,hook:3.7})[shape]||4.8;
+    const span=Math.min(u,length*r/pixels);
+    const prev=path(u-span*.06),angle=Math.atan2(Y-prev[1],X-prev[0]);
+    const phase=tau*u;
+    g.save();g.lineCap='round';g.lineJoin='round';
+    g.globalAlpha=.96*smooth((1-u)*12);
+    function ribbon(width,shift,color,rough=false) {
+      g.beginPath();
+      for(let i=0;i<=24;i++) {
+        const f=i/24,[x,y]=path(u-f*span);
+        const noise=style==='arc' ? .13*Math.sin(i*17+phase*3) :
+          style==='flame' ? .07*Math.sin(f*13-phase*2) : 0;
+        const d=r*(shift(f)+(rough?noise*f:0));
+        g.lineTo(x-Math.sin(angle)*d,y+Math.cos(angle)*d);
+      }
+      g.strokeStyle=color;g.lineWidth=Math.max(1,width*r);g.stroke();
+    }
+    const zero=()=>0;
+    const width=shape==='blast' ? .61:kind==='shot' ? .28:.19;
+    if(shape==='gaps') g.setLineDash([.34*r,.35*r]);
+    ribbon(width+.12,zero,edge,true);
+    ribbon(width,zero,mid,true);ribbon(width*.44,zero,hot);
+    g.setLineDash([]);
+    for(const sign of [-1,1]) {
+      if(shape==='rails') ribbon(.105,()=>sign*.32,hot);
+      if(shape==='feather'||shape==='crescent')
+        ribbon(.13,f=>sign*Math.sin(Math.PI*f)*.42,shape==='crescent'?hot:mid,true);
+      if(shape==='crescent') break;
+      if(shape==='split'||shape==='fork'||shape==='helix')
+        ribbon(.15,f=>sign*(shape==='helix' ? .48*Math.sin(f*10-phase*2):f*f*(shape==='fork'?1.15:.66)),sign===1?mid:hot,true);
+    }
+    if(shape==='pearls') {
+      for(let j=1;j<=5;j++) {
+        const [x,y]=path(u-span*j/5);
+        g.beginPath();g.arc(x,y,r*(.31-.032*j),0,tau);
+        g.lineWidth=.09*r;g.strokeStyle=hot;g.stroke();
+      }
+    }
+    if(shape==='comet') {
+      for(const sign of [-1,1]) ribbon(.11,f=>sign*.48*Math.sin(f*3),hot,true);
+    }
+    g.translate(X,Y);g.rotate(angle);g.scale(r,r);
+    const size=span*pixels/r;
+    function stroke(points,w=.1,color=hot) {
+      g.beginPath();for(const [x,y] of points)g.lineTo(x,y);
+      g.strokeStyle=color;g.lineWidth=w;g.stroke();
+    }
+    function ring(x,y,radius,from=0,to=tau,color=hot) {
+      g.beginPath();g.arc(x,y,radius,from,to);g.strokeStyle=color;g.lineWidth=.09;g.stroke();
+    }
+    function chevron(x,h) {
+      stroke([[x-h,-h],[x,0],[x-h,h]],.23,edge);
+      stroke([[x-h,-h],[x,0],[x-h,h]]);
+    }
+    switch(shape) {
+      case 'arrows': for(let j=1;j<=3;j++) chevron(-size*j*.24,.34);break;
+      case 'pairs': for(const k of [.29,.73]) {ring(-size*k,0,.24);ring(-size*k,0,.35,0,tau,mid);}break;
+      case 'hook': ring(-size*.8,.46,.46,1.5,4.72);chevron(-size*.72,.29);break;
+      case 'canopy': ring(0,0,.88,-1.27,1.27);ring(0,0,1.13,-1,1,mid);break;
+      case 'sight':
+        ring(0,0,.81);
+        for(let j=0;j<4;j++){stroke([[.65,0],[1.08,0]]);g.rotate(Math.PI/2);}break;
+      case 'blast': case 'spike':
+        plume(g,style,u,size,shape==='blast' ? .59:.23,0);
+        if(shape==='blast') ring(-.58,0,.92,-1.46,1.46);
+        for(const s of [-1,1]) stroke([[-.17,s*.36],[-size*.8,s*.72]],.11);
+        break;
+      case 'wings': case 'flash': case 'feather': case 'fork':
+        for(const s of [-1,1]) for(let j=0;j<(shape==='feather'?4:2);j++) {
+          const x=-.55-j*.56;
+          stroke([[x,0],[x-.58,s*(shape==='wings' ? .86:.5)]],.13,j%2?mid:hot);
+        }
+        break;
+    }
+    g.restore();
+  }
+
+  // Follow the recorded flight only up to the first impact. A rebound is not a second kick.
+  function kickSegment(R,style,a,t,pos,act,via) {
+    const frames=a.ball;
+    let i=1;
+    while(i<frames.length && (frames[i].att!=null ||
+      (frames[i].x===frames[i-1].x && frames[i].y===frames[i-1].y))) i++;
+    if(i>=frames.length) return;
+    let type=act.type;
+    const second=t>frames[i].t;
+    if(second) {
+      if(!via || !frames[i+1]) return;
+      type=via==='onetouch' ? (FC.PASS_TYPES[type]?.loft?'firstLoft':'first') :
+        via==='dummy'?'dummy':null;
+      if(!type) return;
+      i++;
+    }
+    const start=frames[i-1],end=frames[i];
+    if(t<=start.t||t>=end.t) return;
+    const extra=second && type==='firstLoft';
+    flight(R,style,act.kind,type,(t-start.t)/(end.t-start.t),start,end,pos,
+      end.loft||extra||(act.kind==='shot'&&type==='chip'),end.high||extra);
+  }
+  view.kickLabel = function(ui,R) {
+    const act=ui.lastTurn?.motion || ui.anim?.act;
+    if(!kicks[act?.kind]?.[act.type]) return;
+    const label=(act.kind==='shot'?'Удар · ':'')+technique(act.kind,act.type).name;
+    const via=act.via==='onetouch' ? (FC.PASS_TYPES[act.type]?.loft?' ↗ 1 касание верхом':' → 1 касание') :
+      act.via==='dummy'?' → пропуск':'';
+    const g=R.ctx,style=FC.Profile.settings().dribbleStyle;
+    g.save();g.font='600 13px "Segoe UI", sans-serif';g.textAlign='center';g.textBaseline='middle';
+    const text=label+via,w=Math.min(R.cw-12,g.measureText(text).width+26);
+    g.translate(R.cw/2,18);
+    g.fillStyle='rgba(10,30,34,.91)';g.beginPath();if(g.roundRect) g.roundRect(-w/2,-13,w,26,12); else g.rect(-w/2,-13,w,26);g.fill();
+    g.fillStyle=themes[style||'flame']?.[2]||'#fff';g.beginPath();g.arc(-w/2+10,0,3,0,tau);g.fill();
+    g.fillStyle='#fff';g.fillText(text,4,0,w-23);g.restore();
+  };
+
+
   view.stylePicker = function(settings) {
     const row=document.createElement('div');
-    row.innerHTML='<div class="form-row"><label for="mlStyle">Стиль финтов</label><select id="mlStyle"></select></div>'+
-      '<canvas width="720" height="210" style="display:block;width:100%;border-radius:12px" aria-label="Пример финта корпусом"></canvas>'+
-      '<div class="form-row"><small class="note">У каждого игрока свой ритм касаний. На результат хода это не влияет.</small><button id="mlDemo">Показать финт</button></div>';
+    row.innerHTML='<div class="form-row"><label for="mlStyle">Стиль эффектов</label><select id="mlStyle"></select></div>'+
+      '<div class="form-row"><label for="mlMove">Пример</label><select id="mlMove"><option value="dribble:feint">Финт корпусом</option></select></div>'+
+      '<canvas width="720" height="210" style="display:block;width:100%;border-radius:12px" aria-label="Предпросмотр приёма"></canvas>'+
+      '<div class="form-row"><small class="note">Стиль общий для финтов, пасов и ударов. На исход хода не влияет.</small><button id="mlDemo">Повторить</button></div>';
     const master=document.querySelector('[data-s="fx"]');
     master.closest('.form-row').after(row);
     const select=$('mlStyle'), canvas=row.querySelector('canvas'), g=canvas.getContext('2d');
     for(const [id,[name]] of Object.entries(themes)) select.add(new Option(name,id));
     select.value=Object.hasOwn(themes,settings.dribbleStyle)?settings.dribbleStyle:'flame';
+    const move=$('mlMove');
+    for(const kind of ['pass','shot']) {
+      const group=document.createElement('optgroup');
+      group.label=kind==='pass'?'Пасы':'Удары';
+      for(const type of Object.keys(kicks[kind])) group.append(new Option(technique(kind,type).name,kind+':'+type));
+      move.append(group);
+    }
+    move.onchange=()=>preview(true);
     const R={ctx:g,X:x=>x,Y:y=>y,s:1,pr:29};
     let frame;
     function paint(t) {
       for(let i=0;i<10;i++){g.fillStyle=i%2?'#146257':'#145c51';g.fillRect(72*i,0,72,210);}
       g.strokeStyle='#ffffff48';g.lineWidth=3;g.beginPath();g.moveTo(360,0);g.lineTo(360,210);g.stroke();
       g.beginPath();g.arc(360,105,87,0,tau);g.stroke();
+      const [kind,type]=move.value.split(':');
+      if(kind!=='dribble') {
+        const info=technique(kind,type), loft=info.loft||info.chip;
+        const y=loft?158:105, p={x:8+56*t,y:y/10};
+        const field={ctx:g,X:x=>10*x,Y:y=>10*y,s:10,pr:24};
+        flight(field,master.checked?select.value:'clean',kind,type,t,{x:8,y:p.y},{x:64,y:p.y},p,loft,info.high===true);
+        FC.Renderer.prototype.player.call(R,{num:9,team:0},80,y,{});
+        if(kind==='pass') FC.Renderer.prototype.player.call(R,{num:7,team:0},640,y,{});
+        else {g.strokeStyle='#fff';g.lineWidth=5;g.strokeRect(638,y-45,46,90);}
+        FC.Renderer.prototype.ball.call(field,p.x,p.y,p.lift);
+        return;
+      }
       const p={num:9,team:0},x=190+380*t,y=105,pos={x,y};
       if(master.checked) dribble(R,p,2,'feint',select.value,t,x,y,380,0,pos,true);
       FC.Renderer.prototype.player.call(R,p,x,y,{});
@@ -257,10 +429,11 @@
 
   // Draw only the action recorded for this player. No position or packet writes.
   view.motion = function (ui,R,a,t,x,y,pos) {
-    if(reduced.matches || !pos || t<=0 || t>=1) return;
+    if(!pos || t<=0 || t>=1) return;
     const turn=ui.lastTurn, c=turn?.before?.ball?.owner;
     const orders=turn?.team ? {...turn.other,...turn.orders} : {[ui.match.userIdx]:turn?.ua};
-    const ball=orders[c]?.ball || ui.anim?.act || turn?.motion, g=R.ctx, r=R.pr;
+    const ball=turn?.motion || ui.anim?.act || orders[c]?.ball, g=R.ctx, r=R.pr;
+    if(reduced.matches) return true;
     const pulse=Math.sin(Math.PI*t);
     g.save();
     for(const [key,order] of Object.entries(orders)) {
@@ -276,24 +449,28 @@
       }
       g.restore();
     }
+    const style=Object.hasOwn(themes,FC.Profile.settings().dribbleStyle)?FC.Profile.settings().dribbleStyle:'flame';
+    const kick=!!kicks[ball?.kind]?.[ball.type];
+    if(kick) kickSegment(R,style,a,t,pos,ball,ball.via);
     const combined=(ball?.kind==='shot' && ball.type==='feintShot') ||
       (ball?.kind==='pass' && ball.type==='feint');
     if(c>=0 && (ball?.kind==='dribble'||combined) && a.ball[0]?.att===c) {
       const end=a.ball[1]?.t || 1;
       const clean=a.ball[1]?.att===c;
-      const style=FC.Profile.settings().dribbleStyle;
+
       dribble(R,ui.match.players[c],c,combined?'feint':ball.dtype,
-        Object.hasOwn(themes,style)?style:'flame',t/end,x[c],y[c],
+        style,t/end,x[c],y[c],
         a.to.x[c]-a.from.x[c],a.to.y[c]-a.from.y[c],pos,clean);
     }
     // Contact rings at the kick, second touch, rebound and landing.
-    for(const k of a.ball) {
+    if (style!=='clean') for(const k of a.ball) {
       const age=(t-k.t)*5;
       if(age<0 || age>=1 || k.att!=null) continue;
-      g.globalAlpha=(1-age)*.85; g.strokeStyle=ball?.kind==='shot'?'#ffcd70':'#ccffec';
+      g.globalAlpha=(1-age)*.85; g.strokeStyle=themes[style][2]||'#ccffec';
       g.lineWidth=2; g.beginPath(); g.arc(R.X(k.x),R.Y(k.y),r*(.7+age*1.65),0,Math.PI*2); g.stroke();
     }
     g.restore();
+    return kick;
   };
   view.spin = function(R,ball,t) {
     if(reduced.matches || !t || ball.lift>0) return;
