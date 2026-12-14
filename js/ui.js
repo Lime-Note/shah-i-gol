@@ -2882,7 +2882,10 @@ ${remoteSettings()}
     const m=UI.match;if(!FC.Debuts||!FC.Debuts.atKickoff(m)||UI.comboDraft)return '';
     const list=FC.Debuts.list(m),own=FC.Debuts.ownKick(m);
     let h='<div class="combo-panel debuts"><b>Дебют — '+(own?'начало с мячом':'начало без мяча')+'</b>';
-    if(list.length)h+='<div class="act-row">'+list.map(d=>'<button data-debut="'+esc(d.id)+'" class="primary" title="Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами">▶ '+esc(d.name)+'</button><button data-debut-del="'+esc(d.id)+'" style="flex:0 0 auto;min-width:44px" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button>').join('')+'</div>';
+    if(list.length) h+='<ul class="debut-list">'+list.map(d=>
+      '<li><button data-debut="'+esc(d.id)+'" class="primary" title="Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами"><span aria-hidden="true">▶</span><span>'+esc(d.name)+'</span></button>'+
+      '<button data-debut-del="'+esc(d.id)+'" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button></li>'
+    ).join('')+'</ul>';
     else h+='<p class="note">Задайте приказы на первый ход (или спланируйте комбинацию) и запомните их — в следующий раз это начало запустится одним кликом.</p>';
     h+='<div class="act-row"><button id="debutSave" title="Запомнить текущие приказы'+(UI.comboQueue&&UI.comboQueue.index===0?' и всю комбинацию':'')+' как дебют для этого формата и расстановки">⭐ Запомнить как дебют</button></div></div>';
     return h;
