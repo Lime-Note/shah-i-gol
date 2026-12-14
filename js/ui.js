@@ -182,7 +182,7 @@
 
   // ============================================================ match start
   function startMatch(cfgOverride) {
-    UI.zoneOverlay=zoneLevel(); UI.pitchZoom=false; UI.moveGroup='one';$('pitchwrap').classList.remove('zoomed');
+    UI.pitchZoom=false; UI.moveGroup='one';$('pitchwrap').classList.remove('zoomed');
     UI.comboDraft=null; UI.comboQueue=null;
     const c = cfgOverride || UI.cfg;
     const st = FC.Profile.settings();
@@ -831,12 +831,9 @@
       else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') toggleView();
       return;
     }
-    // Z (Я) — разметка зон: выкл. → основные → все подписи; работает и пока ждём соперника
-    if (UI.match && (UI.state === 'waiting' || UI.state === 'anim') && e.code === 'KeyZ' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); cycleZones(); return; }
     if (UI.state !== 'play') return;
     if ((e.code === 'KeyF') && !team() && !e.ctrlKey) { e.preventDefault(); fastForward(); return; }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undoTurn(); return; }
-    if (e.code === 'KeyZ' && !e.altKey) { e.preventDefault(); cycleZones(); return; }
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); confirmTurn(); }
     else if (e.key === 'Escape') { if (UI.viewPrev) toggleView(false); else cancelMode(); }
     else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') toggleView();
@@ -1262,7 +1259,6 @@
   function draw(now) {
     const R = UI.R; if (!R.m) return;
     R.begin(); R.drawPitch();
-    if(R===UI.R)drawZoneOverlay();
     const st = FC.Profile.settings();
     if (UI.state === 'pick' && UI.preview) {
       UI.preview.players.forEach((p, i) => {
@@ -2737,7 +2733,6 @@
     $('settingsBody').innerHTML = `
       <div class="form-row"><label for="selTheme">Тема</label><select id="selTheme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="auto">Как в системе</option></select></div>
       ${chk('labels', 'Позиции игроков (GK, CB, ST…) над головой')}
-      <div class="form-row"><label for="selZones">Разметка зон у чужих ворот <small class="note">(клавиша <kbd>Z</kbd>)</small></label><select id="selZones"><option value="0">Выключена</option><option value="1">Зоны и основные подписи</option><option value="2">Зоны и все подписи</option></select></div>
       ${chk('offside', 'Показывать линию офсайда (правила FIFA)')}
       ${chk('trails', 'Следы движения за прошлый ход')}
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
@@ -2753,8 +2748,6 @@ ${remoteSettings()}
       <div class="panel-foot"><button class="danger" id="btnResetProfiles">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
     bindRemoteSettings();
     $('selSpeed').value = s.speed;
-    $('selZones').value = String(zoneLevel());
-    $('selZones').onchange = (e) => setZones(+e.target.value, false);
     $('selTheme').value = s.theme; $('selTheme').onchange = (e) => setTheme(e.target.value);
     $('settingsBody').querySelectorAll('[data-s]').forEach((c) => (c.onchange = () => { s[c.dataset.s] = c.checked; FC.Profile.save(); UI.dirty = true; if (c.dataset.s === 'online') friendsSync(); }));
     $('selSpeed').onchange = (e) => { s.speed = e.target.value; FC.Profile.save(); };
@@ -3061,7 +3054,7 @@ ${remoteSettings()}
       <div class="act-row"><span class="lbl">Командная защита</span><button data-defend="compact">Сдерживать и страховать</button><button data-defend="press">Прессинг и опека</button></div>
       <div class="act-row"><label class="lbl" for="moveGroup">Передвигать пальцем</label><select id="moveGroup"><option value="one">Одного игрока</option><option value="line">Всю линию</option><option value="all">Всех полевых</option></select></div>
       <div class="act-row"><label class="lbl" for="zoneMove">Открыться в зону у чужих ворот</label><select id="zoneMove"><option value="">Выберите зону</option>${(FC.Tactics.namedZones||FC.Tactics.zones).map((z,i)=>`<option value="${i}">${esc(z.n!=null?z.n:z[0])}</option>`).join('')}</select></div>
-      <div class="act-row"><button id="btnZoneOverlay" title="Клавиша Z">Зоны: ${ZONE_NAMES[UI.zoneOverlay||0]} <kbd>Z</kbd></button><button id="btnZoomPitch">${UI.pitchZoom?'Всё поле':'Поле крупнее'}</button></div>${UI.pitchZoom?'<div class="act-row"><button data-pan="0">Свои ворота</button><button data-pan="0.5">Центр</button><button data-pan="1">Чужие ворота</button></div>':''}</details>`;
+      <div class="act-row"><button id="btnZoomPitch">${UI.pitchZoom?'Всё поле':'Поле крупнее'}</button></div>${UI.pitchZoom?'<div class="act-row"><button data-pan="0">Свои ворота</button><button data-pan="0.5">Центр</button><button data-pan="1">Чужие ворота</button></div>':''}</details>`;
   }
   function bindTactics(){
     if(!team())return;
@@ -3079,38 +3072,10 @@ ${remoteSettings()}
       applyDrag(hasBall()?'dribble':'run',pt.x,pt.y,null);renderActions();renderHint();
     };
     $('actions').querySelectorAll('[data-pan]').forEach(b=>b.onclick=()=>{const el=$('pitchwrap');el.scrollTo({left:(el.scrollWidth-el.clientWidth)*Number(b.dataset.pan),top:(el.scrollHeight-el.clientHeight)/2,behavior:'smooth'});});
-    const overlay=$('btnZoneOverlay');if(overlay)overlay.onclick=()=>cycleZones(true);
     const zoom=$('btnZoomPitch');if(zoom)zoom.onclick=()=>{
       UI.pitchZoom=!UI.pitchZoom;$('pitchwrap').classList.toggle('zoomed',UI.pitchZoom);
       UI.R.resize();UI.dirty=true;renderActions();
     };
-  }
-  // ---- разметка зон у чужих ворот: 0 — выкл., 1 — зоны и основные подписи, 2 — все подписи.
-  // Уровень хранится в настройках профиля; Z (Я) или кнопка в «Тактике» переключают его.
-  const ZONE_NAMES=['выкл.','основные','все'];
-  function zoneLevel(){
-    const st=FC.Profile.settings();
-    if(st.zones==null)st.zones=1;
-    return M.clamp(+st.zones||0,0,2);
-  }
-  function setZones(level,announce){
-    const st=FC.Profile.settings();
-    st.zones=M.clamp(level|0,0,2);FC.Profile.save();
-    UI.zoneOverlay=st.zones;UI.dirty=true;
-    if(announce)toast('Разметка зон: '+['выключена','зоны и основные подписи','зоны и все подписи'][st.zones]);
-    if(UI.match&&UI.state!=='pick')renderActions();
-  }
-  function cycleZones(quiet){setZones(((UI.zoneOverlay!=null?UI.zoneOverlay:zoneLevel())+1)%3,!quiet);}
-  function drawZoneOverlay(){
-    if(!UI.zoneOverlay||!UI.match||!FC.Tactics)return;
-    if(FC.Tactics.drawZones){FC.Tactics.drawZones(UI.R,UI.match,UI.zoneOverlay);return;}
-    // запасной вариант: только подписи
-    const R=UI.R,g=R.ctx;
-    for(const z of FC.Tactics.zones){
-      const n=z.n!=null?z.n:z[0];if(!n||(UI.zoneOverlay===1&&!FC.Tactics.major.has(n)))continue;
-      const p=FC.Tactics.zonePoint(UI.match.m,z,UI.match.userTeam);
-      g.save();g.fillStyle='#fff';g.font='600 12px Segoe UI, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(n,R.X(p.x),R.Y(p.y));g.restore();
-    }
   }
   function remoteSettings(){
     const r=FC.RemoteAI;
