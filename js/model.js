@@ -90,6 +90,7 @@
       if (p.gk) W.gkIdx[p.team] = i;
     });
     W.cd = match.players.map((p) => p.cd || null);
+    W.cupGk = match.cupS ? match.cupS.gk.slice() : null; // турнир: сколько пасов на своего вратаря уже было в этой атаке
     W.grid = Model.grids(m);
     return FC.Tactics ? FC.Tactics.decorateWorld(match,W) : W;
   };

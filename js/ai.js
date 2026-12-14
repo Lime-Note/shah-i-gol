@@ -193,6 +193,7 @@
     const fwd = t === 0 ? 1 : -1;
     for (let j = 0; j < W.n; j++) {
       if (j === c || W.team[j] !== t) continue;
+      if (W.cupGk && W.gk[j] && W.cupGk[t] >= FC.CUP.gkPasses) continue; // турнир: второй пас на вратаря за атаку запрещён
       if (offsideOn && !cfg.allowOffside && Model.isOffside(W, px, py, j, px[c], py[c])) continue;
       const D = Math.hypot(px[j] - px[c], py[j] - py[c]);
       for (const tk of types.pass) {

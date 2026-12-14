@@ -18,10 +18,10 @@
     if (!c || !has(FC.MODES, c.mode) || !has(FC.RULES, c.rules) || !has(FC.LENGTHS, c.length)) bad('Неизвестные настройки матча');
     const forms = FC.FORMATIONS[c.mode], first = Object.keys(forms)[0];
     return {
-      mode: c.mode, rules: c.rules, length: c.length, idle: c.idle === 'stay' ? 'stay' : 'auto',
+      mode: c.mode, rules: c.rules === 'cup' && c.mode !== '5v5' ? 'fifa' : c.rules, length: c.length, idle: c.idle === 'stay' ? 'stay' : 'auto',
       formation: has(forms, c.formation) ? c.formation : first, oppFormation: has(forms, c.oppFormation) ? c.oppFormation : first,
       first: c.first === 1 ? 1 : 0, clock: has(FC.CLOCKS, c.clock) ? c.clock : 'none', rated: c.rated !== false,
-      cup: c.mode === '5v5' && (c.cup === 'on' || c.cup === true) ? 'on' : 'off'
+      stage: c.stage === 'playoff' ? 'playoff' : 'group'
     };
   };
   // Рейтинги сторон на начало матча [белые, чёрные]; null — матч без рейтинга.
@@ -117,7 +117,19 @@
       score: pair(s.score), turn: Math.max(0, Math.floor(num(s.turn))), over: s.over === true,
       restart: s.restart && ['throw', 'goalkick', 'gk', 'corner', 'kick', 'free'].includes(s.restart.type) ? { type: s.restart.type, team: s.restart.team === 1 ? 1 : 0 } : null,
       pendingReturn: s.pendingReturn && idx(s.pendingReturn.from) >= 0 && idx(s.pendingReturn.to) >= 0 ? { from: s.pendingReturn.from, to: s.pendingReturn.to } : null,
-      stats
+      stats, ...cleanCup(match, s)
+    };
+  }
+  // Состояние турнирного регламента: счётчики пасов на вратаря и затягивания, дополнительное время.
+  function cleanCup(match, s) {
+    const S = match.cupS;
+    if (!S) return {};
+    const c = s.cupS || {}, cnt = (v) => M.clamp(Math.floor(num(v)), 0, 9), two = (a, f) => [f(a && a[0]), f(a && a[1])];
+    const extra = c.extra === true;
+    return {
+      cupS: { stage: S.stage, reg: S.reg, gk: two(c.gk, cnt), warn: two(c.warn, (v) => (v ? 1 : 0)), holder: c.holder === 0 || c.holder === 1 ? c.holder : -1,
+        best: M.clamp(num(c.best), 0, match.m.L), stall: cnt(c.stall), extra },
+      maxTurns: extra ? S.reg + Math.round(S.reg / 2) : S.reg
     };
   }
   D.cleanState = cleanState;
@@ -155,7 +167,8 @@
   D.snapshot = (match) => copy({
     players: match.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stunned: p.stunned ? 1 : 0, stamina: 100, cd: FC.cleanCd(p.cd) })),
     ball: match.ball, score: match.score, turn: match.turn, over: match.over,
-    restart: match.restart, pendingReturn: match.pendingReturn, stats: match.stats
+    restart: match.restart, pendingReturn: match.pendingReturn, stats: match.stats,
+    ...(match.cupS ? { cupS: match.cupS, maxTurns: match.maxTurns } : {})
   });
   D.apply = function (match, s) {
     s.players.forEach((p, i) => { Object.assign(match.players[i], p); match.players[i].cd = FC.cleanCd(p.cd); });
@@ -163,6 +176,7 @@
     match.restart = s.restart ? Object.assign({}, s.restart) : null;
     match.pendingReturn = s.pendingReturn ? Object.assign({}, s.pendingReturn) : null;
     match.stats = copy(s.stats);
+    if (match.cupS && s.cupS) { match.cupS = copy(s.cupS); match.maxTurns = s.maxTurns; }
   };
   // Копия матча, где людьми управляются обе команды. Исходный матч розыгрыш не меняет.
   function viewFor(match, side, tactics) {

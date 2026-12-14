@@ -172,6 +172,27 @@ async function main() {
     }
     console.log('PASS duel', mode, idle, 'голов', goals, 'расчёт хода до', Math.round(worst) + ' мс');
   }
+  // Турнирные правила в матче с другом: первый пас на вратаря разрешён, второй за ту же атаку — мяч сопернику;
+  // счётчик доходит до гостя вместе с позицией.
+  {
+    const cfg = cfgOf('5v5', { rules: 'cup', stage: 'playoff' });
+    assert.equal(cfg.rules, 'cup'); assert.equal(cfg.stage, 'playoff');
+    assert.equal(D.cleanCfg({ mode: '11v11', rules: 'cup', length: 'short' }).rules, 'fifa');
+    const host = create(cfg, 0), guest = create(cfg, 1);
+    const gk = host.players.findIndex((p) => p.team === 0 && p.gk), c = host.players.findIndex((p) => p.team === 0 && !p.gk);
+    const turn = () => {
+      Object.assign(host.players[c], { x: 8, y: 10 }); Object.assign(host.players[gk], { x: 2, y: 10 });
+      for (const p of host.players) if (p.team === 1) p.x = Math.max(p.x, 25);
+      host.ball = { owner: c, x: 8, y: 10 }; host.restart = null;
+      const [pw, pb] = D.resolve(host, [{ [c]: { tx: 8, ty: 10, ball: { kind: 'pass', type: 'ground', to: gk } } }, {}], bal);
+      D.apply(host, pw.state); D.apply(guest, D.cleanState(guest, wire(pb.state)));
+      return host.players[host.ball.owner].team;
+    };
+    assert.equal(turn(), 0, 'первый пас на вратаря в PvP разрешён');
+    assert.deepEqual(guest.cupS.gk, [1, 0], 'гость знает о первом пасе');
+    assert.equal(turn(), 1, 'второй пас за атаку — мяч сопернику');
+    assert.equal(guest.ball.owner >= 0 && guest.players[guest.ball.owner].team, 1);
+  }
   console.log('PASS равные условия, зеркальность, голы чёрных, проверка данных, совпадение позиций');
 }
 main().catch((e) => { console.error(e); process.exit(1); });

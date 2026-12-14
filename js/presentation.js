@@ -47,7 +47,7 @@
     const groups = [
       ['Кем играть', ['control','mode']],
       ['Соперник и сценарий', ['level','scenario','oppStyle']],
-      ['Команда и правила', ['formation','idle','rules','cup','length']]
+      ['Команда и правила', ['formation','idle','rules','stage','length']]
     ];
     groups.forEach(([title,keys],i) => {
       const list = keys.map(k=>sections.find(s=>s.querySelector('[data-g="'+k+'"]'))).filter(Boolean);

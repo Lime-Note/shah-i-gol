@@ -18,17 +18,22 @@
     forms[cfg.formation].forEach((s) => players.push(mk(0, s)));
     oppForm.forEach((s) => players.push(mk(1, s)));
     const control = cfg.control === 'team' ? 'team' : 'single';
+    // «Турнирный» — только 5×5: поле с бортами (как «Дворовый») плюс регламент; матч 10 минут = обычные 50 ходов
+    const cup = cfg.rules === 'cup' && cfg.mode === '5v5';
     const match = {
-      cfg, m, rules: cfg.rules, lvl, userTeam: cfg.duel && cfg.side === 1 ? 1 : 0, duel: !!cfg.duel, userIdx: control === 'team' ? -1 : cfg.userSlot, players,
-      control, idle: cfg.idle === 'auto' ? 'auto' : 'stay', gkAI: cfg.gkAI !== false, cup: (cfg.cup === true || cfg.cup === 'on') && cfg.mode === '5v5',
+      cfg, m, rules: cfg.rules === 'cup' && !cup ? 'fifa' : cfg.rules, lvl, userTeam: cfg.duel && cfg.side === 1 ? 1 : 0, duel: !!cfg.duel, userIdx: control === 'team' ? -1 : cfg.userSlot, players,
+      control, idle: cfg.idle === 'auto' ? 'auto' : 'stay', gkAI: cfg.gkAI !== false, cup,
       ball: { owner: -1, x: m.L / 2, y: m.W / 2 }, score: [0, 0], turn: 0,
-      maxTurns: cfg.duel && cfg.clock && cfg.clock !== 'none' ? Engine.ENDLESS : cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
+      maxTurns: cup ? FC.LENGTHS.normal.turns : cfg.duel && cfg.clock && cfg.clock !== 'none' ? Engine.ENDLESS : cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
       restart: null, pendingReturn: null, history: [], over: false,
       rng: FC.rng(seed), seed,
       skill: [{ pass: 1, intercept: 1, tackle: 1, gk: 1, shot: 1 }, lvl.opp.skill],
       stats: { poss: [0, 0], shots: [0, 0], onTarget: [0, 0], passes: [0, 0], passesOk: [0, 0], tackles: [0, 0] }
     };
     // ctrl[i] = 1 — игроком управляет пользователь (в «Тренере» — вся команда)
+    // gk — пасы на своего вратаря в текущей атаке; warn — было ли предупреждение за затягивание; holder/best/stall — кто владеет мячом,
+    // докуда продвинулся (метры от своих ворот) и сколько ходов без продвижения; extra — идёт дополнительное время
+    match.cupS = cup ? { stage: cfg.stage === 'playoff' ? 'playoff' : 'group', reg: match.maxTurns, gk: [0, 0], warn: [0, 0], holder: -1, best: 0, stall: 0, extra: false } : null;
     match.ctrl = players.map((p, i) => (control === 'team' ? (p.team === match.userTeam ? 1 : 0) : (i === match.userIdx ? 1 : 0)));
     if (control !== 'team') players[match.userIdx].user = true;
     Engine.kickoff(match, cfg.duel && cfg.first === 1 ? 1 : 0);
@@ -253,45 +258,111 @@
   };
 
   // Турнирный регламент 5×5 (FC.CUP): пощада, пас на вратаря, четверо в своей штрафной.
+  // ---------------------------------------------------------------- турнирный регламент 5×5
+  // Зона «в штрафной или рядом с ней» для команды t (extra — запас в метрах вокруг штрафной).
+  Engine.cupZone = (W, t, x, y, extra) => Model.fx(W, t, x) <= W.m.boxD + extra && Math.abs(y - W.m.W / 2) <= W.m.boxW / 2 + extra;
+  // Обороняется команда без мяча. «Последняя защита» — мяч уже у её штрафной: тогда отходить к воротам можно всем.
+  Engine.cupDefender = function (match, W, px, py) {
+    const c = match.ball.owner;
+    if (!match.cup || c < 0) return -1;
+    const t = 1 - W.team[c];
+    return Engine.cupZone(W, t, px[c], py[c], FC.CUP.last) ? -1 : t;
+  };
+  // Ближайшая к цели точка за пределами зоны, до которой игрок успевает добежать.
+  function cupExit(W, t, i, px, py, x, y) {
+    const C = FC.CUP, m = W.m, out = C.near + 0.4, cy = m.W / 2, front = m.boxD + out;
+    const fx = t === 0 ? front : m.L - front, hw = m.boxW / 2 + out;
+    const cand = [[fx, y], [x, cy - hw], [x, cy + hw]].map(([qx, qy]) => FC.AI.clampTo(W, i, px, py, M.clamp(qx, 0.3, m.L - 0.3), M.clamp(qy, 0.3, m.W - 0.3), FC.AI.radius(W, i)));
+    let best = null, bd = Infinity;
+    for (const q of cand) {
+      if (Engine.cupZone(W, t, q[0], q[1], C.near)) continue;
+      const d = Math.hypot(q[0] - x, q[1] - y);
+      if (d < bd) { bd = d; best = q; }
+    }
+    return best;
+  }
+  // Пункт 3.4: не больше boxMax полевых обороняющейся команды в штрафной или рядом. Лишних (сначала тех, кем
+  // управляет ИИ, и самых дальних от ворот) выводим из зоны. Приказы людей интерфейс проверяет заранее.
+  Engine.cupBox = function (match, W, px, py, S, ordered) {
+    const t = Engine.cupDefender(match, W, px, py);
+    if (t < 0) return;
+    const C = FC.CUP, ins = [];
+    for (let i = 0; i < W.n; i++) if (W.team[i] === t && !W.gk[i] && Engine.cupZone(W, t, S.ex[i], S.ey[i], C.near)) ins.push(i);
+    let extra = ins.length - C.boxMax;
+    if (extra <= 0) return;
+    ins.sort((a, b) => (ordered.has(a) - ordered.has(b)) || (Model.fx(W, t, S.ex[b]) - Model.fx(W, t, S.ex[a])));
+    for (const i of ins) {
+      if (extra <= 0) break;
+      const q = cupExit(W, t, i, px, py, S.ex[i], S.ey[i]);
+      if (q) { S.ex[i] = q[0]; S.ey[i] = q[1]; delete S.path[i]; extra--; }
+    }
+  };
+  // Проверка приказов человека до хода: input — { индекс: приказ с tx/ty }. Возвращает текст ошибки или null.
+  Engine.cupBoxCheck = function (match, input) {
+    if (!match.cup) return null;
+    const W = Model.makeWorld(match), px = Float64Array.from(match.players.map((p) => p.x)), py = Float64Array.from(match.players.map((p) => p.y));
+    const t = Engine.cupDefender(match, W, px, py);
+    if (t !== match.userTeam) return null;
+    const ins = Object.keys(input).map(Number).filter((i) => W.team[i] === t && !W.gk[i] && input[i] && input[i].tx != null && Engine.cupZone(W, t, input[i].tx, input[i].ty, FC.CUP.near));
+    if (ins.length <= FC.CUP.boxMax) return null;
+    return 'Регламент, п. 3.4: в своей штрафной и рядом с ней может быть не больше ' + FC.CUP.boxMax + ' полевых (сейчас ' + ins.map((i) => '№' + match.players[i].num).join(', ') +
+      '). Всем можно отходить только в последней защите — когда мяч уже у вашей штрафной.';
+  };
   Engine.cupRules = function (match, W, act, c, events, goalFor) {
     if (!match.cup) return;
-    const C = FC.CUP, m = match.m, own = match.ball.owner, mine = (t) => (t === match.userTeam ? 'вашей команды' : 'соперника');
+    const C = FC.CUP, m = match.m, S = match.cupS, own = match.ball.owner;
+    const who = (t) => (t === match.userTeam ? 'Ваша команда' : 'Соперник');
+    const handover = (t, x, y, text) => {
+      const px = Float64Array.from(match.players.map((p) => p.x)), py = Float64Array.from(match.players.map((p) => p.y));
+      match.ball = FC.Rules.placeRestart(W, px, py, 'free', 1 - t, M.clamp(x, 0.5, m.L - 0.5), M.clamp(y, 0.5, m.W - 0.5), -1);
+      match.players.forEach((p, i) => { p.x = px[i]; p.y = py[i]; });
+      match.restart = { type: 'free', team: 1 - t };
+      S.gk = [0, 0]; S.holder = -1; S.stall = 0;
+      events.push({ type: 'rule', text, team: 1 - t });
+    };
     if (goalFor >= 0) {
-      match.gkPasses = [0, 0];
+      S.gk = [0, 0]; S.holder = -1; S.stall = 0;
+      if (S.extra) { match.over = true; events.push({ type: 'rule', text: 'Гол в дополнительное время — матч окончен' }); return; }
       if (Math.abs(match.score[0] - match.score[1]) >= C.mercy) {
         match.over = true; match.mercy = true;
         events.push({ type: 'rule', text: 'Правило пощады: разница ' + C.mercy + ' голов — матч окончен' });
+        return;
       }
-      return;
+    } else {
+      // п. 3.3: не больше одного паса на своего вратаря за атаку; атака идёт, пока мяча не коснётся соперник
+      if (own >= 0) S.gk[1 - W.team[own]] = 0;
+      let handed = false;
+      if (act && act.kind === 'pass' && c >= 0 && own >= 0 && own !== c && W.gk[own] && W.team[own] === W.team[c]) {
+        const t = W.team[c];
+        if (++S.gk[t] > C.gkPasses) {
+          handover(t, match.players[own].x, match.players[own].y, 'Регламент, п. 3.3: второй пас на вратаря за одну атаку — мяч переходит сопернику');
+          handed = true;
+        }
+      }
+      // п. 3.3: затягивание — команда держит мяч и stall ходов подряд не продвигается вперёд
+      const o = match.ball.owner;
+      if (!handed && o >= 0) {
+        const t = W.team[o], f = Model.fx(W, t, match.players[o].x);
+        if (t !== S.holder || (act && act.kind === 'shot')) { S.holder = t; S.best = f; S.stall = 0; }
+        else if (f > S.best + C.progress) { S.best = f; S.stall = 0; }
+        else if (++S.stall >= C.stall) {
+          S.stall = 0;
+          if (!S.warn[t]) {
+            S.warn[t] = 1;
+            events.push({ type: 'rule', text: 'Регламент, п. 3.3: ' + who(t).toLowerCase() + ' ' + C.stall + ' хода держит мяч без продвижения — предупреждение за затягивание. В следующий раз мяч перейдёт сопернику', team: t });
+          } else handover(t, match.players[o].x, match.players[o].y, 'Регламент, п. 3.3: затягивание времени — мяч переходит сопернику');
+        }
+      }
     }
-    const gp = match.gkPasses || (match.gkPasses = [0, 0]);
-    if (own >= 0) gp[1 - W.team[own]] = 0; // мяча коснулась обороняющаяся команда — атака соперника закончилась
-    if (act && act.kind === 'pass' && c >= 0 && own >= 0 && own !== c && W.gk[own] && W.team[own] === W.team[c]) {
-      const t = W.team[c];
-      if (++gp[t] > C.gkPasses) {
-        gp[t] = 0;
-        const px = Float64Array.from(match.players.map((p) => p.x)), py = Float64Array.from(match.players.map((p) => p.y));
-        const x = M.clamp(px[own], 0.5, m.L - 0.5), y = M.clamp(py[own], 0.5, m.W - 0.5);
-        match.ball = FC.Rules.placeRestart(W, px, py, 'free', 1 - t, x, y, -1);
-        match.players.forEach((p, i) => { p.x = px[i]; p.y = py[i]; });
-        match.restart = { type: 'free', team: 1 - t };
-        events.push({ type: 'rule', text: 'Регламент: второй пас на вратаря за одну атаку (затягивание времени) — мяч переходит сопернику', team: 1 - t });
-      }
-    }
-    // четверо полевых одновременно в своей штрафной или рядом с ней (подсказка — для своей команды)
-    for (const t of [match.userTeam]) {
-      let k = 0;
-      for (let i = 0; i < W.n; i++) {
-        if (W.team[i] !== t || W.gk[i]) continue;
-        const p = match.players[i], xf = Model.fx(W, t, p.x);
-        if (xf <= m.boxD + C.near && Math.abs(p.y - m.W / 2) <= m.boxW / 2 + C.near) k++;
-      }
-      if (k > C.boxMax) events.push({ type: 'rule', text: 'Регламент: ' + k + ' полевых ' + mine(t) + ' в своей штрафной или рядом — в турнире так нельзя (кроме последней защиты)', team: t });
+    // плей-офф: ничья после основного времени — дополнительное время до первого гола (не дольше половины матча)
+    if (!match.over && S.stage === 'playoff' && !S.extra && match.turn + 1 >= match.maxTurns && match.score[0] === match.score[1]) {
+      S.extra = true; match.maxTurns += Math.round(S.reg / 2);
+      events.push({ type: 'rule', text: 'Ничья в плей-офф — дополнительное время до первого гола' });
     }
   };
   // Матч на время идёт без счёта ходов: вместо игровой минуты показываем номер хода.
   Engine.ENDLESS = 99999;
-  Engine.minute = (match) => match.maxTurns >= Engine.ENDLESS ? match.turn : Math.min(match.m.minutes, Math.round((match.turn / match.maxTurns) * match.m.minutes));
+  Engine.minute = (match) => match.cupS ? Math.round((match.turn / match.cupS.reg) * FC.CUP.minutes) : match.maxTurns >= Engine.ENDLESS ? match.turn : Math.min(match.m.minutes, Math.round((match.turn / match.maxTurns) * match.m.minutes));
 
   // Куда в итоге бегут игроки пользователя (с повторным ограничением радиуса).
   // Навыки по линии: вратарь не финтит, защитник не бьёт «шведкой» и т.д.
@@ -366,6 +437,7 @@
       W.slide[i] = tackle({ slide: ua.slide, slideOut: ua.slideOut, i }, hasB);
       W.dive[i] = ua.dive && W.gk[i] && !hasB && !W.down[i] ? 1 : 0;
     }
+    if (match.cup) Engine.cupBox(match, W, px, py, S, new Set(ordered));
     const rng = Engine.turnRng(match);
     let outs, act = null, cdAct = null;
     if (c >= 0) {

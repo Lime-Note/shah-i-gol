@@ -124,15 +124,14 @@
     h += '<div class="setup-sec"><h3>Стиль соперника</h3><div class="opts">'+Object.entries(FC.Tactics.styles).map(([k,v])=>card('oppStyle',k,(c.oppStyle||'adaptive')===k,'<span class="t">'+v+'</span>')).join('')+'</div></div>';
     h += '<div class="setup-sec"><h3>Режим</h3><div class="opts">' + Object.values(FC.MODES).map((m) =>
       card('mode', m.id, c.mode === m.id, `<span class="t">${m.title}</span><span class="s">${m.sub}. Поле ${m.L}×${m.W} м.</span>`)).join('') + '</div></div>';
-    h += '<div class="setup-sec"><h3>Правила</h3><div class="opts">' + Object.values(FC.RULES).map((r) =>
+    if (FC.RULES[c.rules] && FC.RULES[c.rules].only && FC.RULES[c.rules].only !== c.mode) c.rules = 'fifa';
+    h += '<div class="setup-sec"><h3>Правила</h3><div class="opts">' + Object.values(FC.RULES).filter((r) => !r.only || r.only === c.mode).map((r) =>
       card('rules', r.id, c.rules === r.id, `<span class="t">${r.title}</span><span class="s">${r.desc}</span>`)).join('') + '</div></div>';
-    if (c.mode === '5v5') h += '<div class="setup-sec"><h3>Турнирный регламент</h3><div class="opts">' +
-      card('cup', 'off', c.cup !== 'on', '<span class="t">Обычный матч</span><span class="s">Без ограничений регламента.</span>') +
-      card('cup', 'on', c.cup === 'on', '<span class="t">Регламент 5×5</span><span class="s">Как в турнирах на rematchcis.ru: пощада при разнице 6 голов; второй пас на своего вратаря за одну атаку — мяч сразу сопернику; подсказка, если 4 полевых в своей штрафной.</span>') + '</div></div>';
     h += '<div class="setup-sec"><h3>Сложность</h3><div class="opts">' + Object.values(FC.LEVELS).map((l) =>
       card('level', l.id, c.level === l.id, `<span class="t"><span class="icon">${l.icon}</span>${l.name}<span class="elo">Эло ${l.elo}</span></span><span class="s"><b>${l.tag}.</b> ${l.desc}</span><span class="s">Пасы: ${l.arsenal.pass.length} вида · удары: ${l.arsenal.shot.length} · дриблинг: ${l.arsenal.dribble.length}${l.arsenal.slide ? ' · подкат' : ''} · приёмы: ${(l.arsenal.recv || []).length}</span>`)).join('') + '</div></div>';
-    h += '<div class="setup-sec"><h3>Длительность</h3><div class="opts">' + Object.values(FC.LENGTHS).map((L) =>
-      card('length', L.id, c.length === L.id, `<span class="t">${L.name}</span><span class="s">${L.turns} ходов</span>`)).join('') + '</div></div>';
+    h += '<div class="setup-sec"><h3>Длительность</h3><div class="opts">' + (c.rules === 'cup'
+      ? Object.values(FC.CUP_STAGES).map((g) => card('stage', g.id, (c.stage || 'group') === g.id, `<span class="t">${g.title}</span><span class="s">${g.desc}</span>`)).join('')
+      : Object.values(FC.LENGTHS).map((L) => card('length', L.id, c.length === L.id, `<span class="t">${L.name}</span><span class="s">${L.turns} ходов</span>`)).join('')) + '</div></div>';
     h += '<div class="setup-sec"><h3>Схема вашей команды</h3><div class="opts">' + Object.keys(FC.FORMATIONS[c.mode]).map((f) =>
       card('formation', f, c.formation === f, `<span class="t">${f}</span><span class="s">${FC.FORMATIONS[c.mode][f].map((s) => FC.ROLES[s.r].short).join(' · ')}</span>`)).join('') + '</div></div>';
     $('setupBody').innerHTML = h;
@@ -165,7 +164,7 @@
     UI.state = 'pick';
     UI.backStack = [];
     UI.show(null);
-    UI.R.walls = c.rules === 'street';
+    UI.R.walls = hasWalls(c);
     UI.R.setMode(UI.preview.m);
     $('scoreboard').classList.add('hidden');
     renderBadges(c);
@@ -202,7 +201,7 @@
     $('coachbox').classList.add('hidden');
     UI.state = 'play';
     UI.show(null);
-    UI.R.walls = c.rules === 'street';
+    UI.R.walls = hasWalls(c);
     UI.R.setMode(UI.match.m);
     $('scoreboard').classList.remove('hidden');
     $('analysis').classList.add('hidden');
@@ -907,6 +906,8 @@
     UI.undo = m.puzzle ? null : snap;
     startAnim(out);
   }
+  // Борта вокруг поля: «Дворовый» и «Турнирный» (он есть только в 5×5)
+  const hasWalls = (c) => c.rules === 'street' || (c.rules === 'cup' && c.mode === '5v5');
   function confirmTeamTurn() {
     const m = UI.match, c = m.ball.owner, r = restartType();
     const input = {};
@@ -916,6 +917,8 @@
       toast(RESTART_NAMES[r] + ': владелец мяча №' + m.players[c].num + ' должен отдать пас — кликните по партнёру');
       return;
     }
+    const cupMsg = FC.Engine.cupBoxCheck(m, input);
+    if (cupMsg) { toast(cupMsg); return; }
     if (m.duel) { duelSubmit(input); return; }
     const pos = P();
     const before = { x: pos.x, y: pos.y, ball: Object.assign({}, m.ball), minute: FC.Engine.minute(m), down: m.players.map((p) => p.down) };
@@ -946,6 +949,7 @@
       tactics: m.tactics ? FC.Combos.copy(m.tactics) : null,
       players: m.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stunned: p.stunned || 0, stamina:p.stamina, cd: p.cd ? Object.assign({}, p.cd) : null })),
       ball: Object.assign({}, m.ball), score: m.score.slice(), turn: m.turn,
+      cupS: m.cupS ? JSON.parse(JSON.stringify(m.cupS)) : null, maxTurns: m.maxTurns,
       restart: m.restart ? Object.assign({}, m.restart) : null,
       pendingReturn: m.pendingReturn ? Object.assign({}, m.pendingReturn) : null,
       histLen: m.history.length, over: m.over, stats: JSON.parse(JSON.stringify(m.stats)),
@@ -965,6 +969,7 @@
     s.players.forEach((p, i) => Object.assign(m.players[i], p));
     if(s.tactics)m.tactics=s.tactics;UI._W=null;
     m.ball = s.ball; m.score = s.score; m.turn = s.turn; m.restart = s.restart; m.pendingReturn = s.pendingReturn;
+    if (s.cupS) { m.cupS = s.cupS; m.maxTurns = s.maxTurns; }
     m.history.length = s.histLen; m.over = s.over; m.stats = s.stats;
     UI.comboQueue=s.comboQueue?FC.Combos.copy(s.comboQueue):null;
     UI.history = s.uiHistory; UI.lastTurn = s.lastTurn; UI.undo = null;
@@ -2258,7 +2263,7 @@
     UI.state = 'play';
     UI.backStack = [];
     UI.show(null);
-    UI.R.walls = p.rules === 'street';
+    UI.R.walls = hasWalls(p);
     UI.R.setMode(UI.match.m);
     $('scoreboard').classList.remove('hidden');
     $('analysis').classList.add('hidden');
@@ -2304,7 +2309,7 @@
       body.innerHTML = `<p class="note">Начните в «Дворовой лиге» и поднимитесь до «Лиги Оракула». Сезон — 5 туров против 5 клубов: двое лучших повышаются, последний вылетает. В карьере у вас сначала базовый набор приёмов, остальные открываются за достижения.</p>
         <div class="setup-sec"><h3>Формат</h3><div class="opts">${['5v5', '11v11', '4v4'].map((k) => card('mode', k, opt.mode === k, FC.MODES[k].title, FC.MODES[k].sub)).join('')}</div></div>
         <div class="setup-sec"><p><b>Почти без случайности:</b> пасы, обводка и движение решаются по позиции — выбирается наиболее вероятный исход. Монетка бросается в ударах (гол, сейв или мимо — по показанным шансам) и в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга, мяч после подката). Она одна и та же для обеих команд.</p><h3>Управление</h3><div class="opts">${card('control', 'single', opt.control === 'single', '⚽ Один игрок', 'Вы — один футболист')}${card('control', 'team', opt.control === 'team', '📋 Тренер', 'Вы командуете всеми')}</div></div>
-        <div class="setup-sec"><h3>Правила</h3><div class="opts">${Object.values(FC.RULES).map((r) => card('rules', r.id, opt.rules === r.id, r.title, r.desc)).join('')}</div></div>
+        <div class="setup-sec"><h3>Правила</h3><div class="opts">${Object.values(FC.RULES).filter((r) => !r.only || r.only === opt.mode).map((r) => card('rules', r.id, opt.rules === r.id, r.title, r.desc)).join('')}</div></div>
         <div class="form-row"><label>Название вашего клуба<br><input type="text" id="inTeam" maxlength="24" value="${esc(opt.team || 'ФК ' + prof.name)}"></label></div>
         <div class="panel-foot"><button data-go="menu">Назад</button><button class="primary" id="btnCareerStart">Начать карьеру</button></div>`;
       body.querySelectorAll('[data-cg]').forEach((b) => (b.onclick = () => { opt[b.dataset.cg] = b.dataset.ck; opt.team = $('inTeam').value; renderCareer(); }));
@@ -2660,7 +2665,7 @@
     if (!rec) { e.rep = false; FC.Profile.save(); renderMatches(); toast('Запись этой партии не сохранилась'); return; }
     Object.assign(UI, { match: rec.match, turnLog: rec.turnLog, advHist: rec.advHist, curCfg: rec.cfg, entry: e, history: [], lastTurn: null, anim: null, gifs: [], undo: null, comboDraft: null, comboQueue: null, orders: {}, sel: -1, plan: newPlan(), pitchZoom: false, viewPrev: false, state: 'review' });
     UI._W = null; $('pitchwrap').classList.remove('zoomed');
-    UI.R.walls = rec.cfg.rules === 'street'; UI.R.setMode(rec.match.m);
+    UI.R.walls = hasWalls(rec.cfg); UI.R.setMode(rec.match.m);
     paintSides(e.sides, rec.match.userTeam);
     $('scoreboard').classList.remove('hidden'); renderBadges(rec.cfg);
     go('report');
@@ -3160,14 +3165,15 @@ ${remoteSettings()}
       return;
     }
     const c = duelCfg(), inviteTo = UI.inviteTo && FC.Friends.get(UI.inviteTo);
+    if (FC.RULES[c.rules] && FC.RULES[c.rules].only && FC.RULES[c.rules].only !== c.mode) c.rules = 'fifa';
     el.innerHTML = `<p class="note">Каждый командует своей командой с любого устройства: компьютера или телефона. Оба расставляют приказы, чужих не видно; когда готовы оба, ход разыгрывается. Техника команд одинаковая.</p>
       ${inviteTo ? `<p class="duel-status friend-offer"><span>Выберите настройки, и приглашение получит ${esc(inviteTo.name)}.</span><button id="duelNoInvite">Отменить</button></p>` : ''}
       <div class="setup-sec"><h3>Есть ссылка от друга?</h3><div class="form-row duel-row"><input type="text" id="duelPaste" placeholder="Вставьте ссылку сюда" autocomplete="off" aria-label="Ссылка от друга"><button id="duelJoin">Войти в матч</button></div></div>
       <div class="setup-sec"><h3>Ваше имя</h3><div class="form-row duel-row"><input type="text" id="duelNameIn" maxlength="24" value="${esc(duelName())}" aria-label="Ваше имя"></div></div>
       <div class="setup-sec"><h3>Формат</h3>${optCards('mode', ['5v5', '11v11', '4v4'].map((k) => [k, FC.MODES[k].title, FC.MODES[k].sub]), c.mode)}</div>
-      <div class="setup-sec"><h3>Правила</h3>${optCards('rules', Object.values(FC.RULES).map((r) => [r.id, r.title, r.desc]), c.rules)}</div>
-      ${c.mode === '5v5' ? `<div class="setup-sec"><h3>Турнирный регламент</h3>${optCards('cup', [['off', 'Обычный матч', 'Без ограничений регламента.'], ['on', 'Регламент 5×5', 'Пощада при разнице 6 голов; второй пас на своего вратаря за атаку — мяч сопернику; подсказка про 4 полевых в штрафной.']], c.cup === 'on' ? 'on' : 'off')}</div>` : ''}
-      ${(c.clock || 'none') === 'none' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>` : ''}
+      <div class="setup-sec"><h3>Правила</h3>${optCards('rules', Object.values(FC.RULES).filter((r) => !r.only || r.only === c.mode).map((r) => [r.id, r.title, r.desc]), c.rules)}</div>
+      ${c.rules === 'cup' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('stage', Object.values(FC.CUP_STAGES).map((g) => [g.id, g.title, g.desc]), c.stage === 'playoff' ? 'playoff' : 'group')}</div>`
+        : (c.clock || 'none') === 'none' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>` : ''}
       <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">С часами лимита ходов нет: играете, пока у кого-то не выйдет время. Как в шахматах: часы идут, пока вы думаете, и стоят, когда приказы отданы. У кого вышло время, тот проиграл при любом счёте.</p></div>
       <div class="setup-sec"><h3>Рейтинг</h3>${optCards('rated', [['yes', 'На Эло', 'Победа прибавляет, поражение отнимает. Выход посреди матча — поражение.'], ['no', 'Товарищеский', 'Рейтинг не меняется.']], c.rated === false ? 'no' : 'yes')}${FC.Account.on() && !FC.Account.me() ? '<p class="note">Вы играете без аккаунта: Эло хранится только в этом браузере. <button data-go="account">Войти</button></p>' : ''}</div>
       <div class="setup-sec"><h3>Игроки без приказа</h3>${optCards('idle', [['auto', 'Держат позицию сами', 'Без приказа игрок играет как ИИ и не оценивается.'], ['stay', 'Стоят на месте', 'Двигается только тот, кому дан приказ.']], c.idle)}</div>

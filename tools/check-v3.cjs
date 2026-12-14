@@ -81,16 +81,45 @@ async function main(){
   g.players.forEach(p=>{p.down=0;p.stunned=0;});assert.equal(run('longFeint'),'longFeint');assert.equal(g.players[att].down,1);assert.equal(g.players[att].stunned,1);
   run('carry');assert.equal(g.players[att].stunned,0);
  }
- // Tournament regulation 5v5: second pass to own keeper in one attack hands the ball over; mercy at 6 goals.
+ // Tournament rules (5v5 only): keeper passes, mercy, time-wasting, the box limit, extra time and a 10-minute clock.
  {
-  const g=F.Engine.createMatch({...config,cup:'on'});assert.equal(g.cup,true);
+  const cup={...config,rules:'cup'};
+  const g=F.Engine.createMatch(cup);assert.equal(g.cup,true);assert.equal(g.rules,'cup');assert.equal(g.maxTurns,F.LENGTHS.normal.turns);
+  g.turn=g.maxTurns;assert.equal(F.Engine.minute(g),10);g.turn=0;
   const gk=g.players.findIndex(p=>p.team===0&&p.gk),c=g.players.findIndex(p=>p.team===0&&!p.gk);
-  const pass=()=>{Object.assign(g.players[c],{x:8,y:10});Object.assign(g.players[gk],{x:2,y:10});g.ball={owner:c,x:8,y:10};g.restart=null;
-   for(const p of g.players)if(p.team===1)p.x=Math.max(p.x,25);
+  const away=()=>{for(const p of g.players)if(p.team===1)p.x=Math.max(p.x,25);};
+  const pass=()=>{Object.assign(g.players[c],{x:8,y:10});Object.assign(g.players[gk],{x:2,y:10});g.ball={owner:c,x:8,y:10};g.restart=null;away();
    const w=F.Model.makeWorld(g),pl=F.Engine.prepare(g).plan;F.Engine.resolve(g,w,pl,{[c]:{tx:8,ty:10,ball:{kind:'pass',type:'ground',to:gk}}});return g.players[g.ball.owner].team;};
   assert.equal(pass(),0);assert.equal(pass(),1);assert.equal(g.restart.type,'free');
-  g.score=[6,0];const ev=[];F.Engine.cupRules(g,F.Model.makeWorld(g),null,-1,ev,0);assert.equal(g.over,true);
-  assert.equal(F.Engine.createMatch({...config,mode:'11v11',formation:Object.keys(F.FORMATIONS['11v11'])[0],cup:'on'}).cup,false);
+  // AI never offers a second pass to its own keeper
+  {const w=F.Model.makeWorld(g);w.cupGk=[1,1];const px=Float64Array.from(g.players.map(p=>p.x)),py=Float64Array.from(g.players.map(p=>p.y));
+   const acts=F.AI.genBallActions(w,px,py,c,null,{pass:Object.keys(F.PASS_TYPES),shot:[],dribble:[]},{});assert.ok(acts.every(a=>a.kind!=='pass'||a.to!==gk));}
+  g.score=[6,0];F.Engine.cupRules(g,F.Model.makeWorld(g),null,-1,[],0);assert.equal(g.over,true);
+  assert.equal(F.Engine.createMatch({...cup,mode:'11v11',formation:Object.keys(F.FORMATIONS['11v11'])[0]}).cup,false);
+  // time-wasting: holding the ball 3 turns without progress — warning, then the ball goes to the opponent
+  {const h=F.Engine.createMatch(cup);h.restart=null;const o=h.players.findIndex(p=>p.team===0&&!p.gk);
+   const hold=()=>{const ev=[];h.ball={owner:o,x:h.players[o].x,y:h.players[o].y};F.Engine.cupRules(h,F.Model.makeWorld(h),{kind:'hold'},o,ev,-1);return ev.map(e=>e.text).join(' ');};
+   hold();hold();hold();assert.match(hold(),/предупреждение/);assert.equal(h.ball.owner,o);
+   hold();hold();assert.match(hold(),/затягивание времени — мяч переходит/);assert.equal(h.restart.team,1);}
+  // box: four defenders heading into their own box — the human order is refused, AI players are moved out
+  {const b=F.Engine.createMatch(cup);b.restart=null;const L=b.m.L,Wd=b.m.W;
+   const att=b.players.findIndex(p=>p.team===1&&!p.gk);Object.assign(b.players[att],{x:L/2,y:Wd/2});b.ball={owner:att,x:L/2,y:Wd/2};
+   const def=b.players.map((p,i)=>i).filter(i=>b.players[i].team===0&&!b.players[i].gk);
+   def.forEach((i,k)=>Object.assign(b.players[i],{x:b.m.boxD+2,y:Wd/2-3+2*k}));
+   const input=Object.fromEntries(def.map((i,k)=>[i,{tx:b.m.boxD-1,ty:Wd/2-3+2*k}]));
+   assert.match(F.Engine.cupBoxCheck(b,input)||'',/3\.4/);
+   const three=Object.fromEntries(def.slice(0,3).map(i=>[i,input[i]]));assert.equal(F.Engine.cupBoxCheck(b,three),null);
+   const w=F.Model.makeWorld(b),px=Float64Array.from(b.players.map(p=>p.x)),py=Float64Array.from(b.players.map(p=>p.y));
+   const S={ex:Float64Array.from(px),ey:Float64Array.from(py),path:{}};def.forEach(i=>{S.ex[i]=input[i].tx;S.ey[i]=input[i].ty;});
+   F.Engine.cupBox(b,w,px,py,S,new Set(def.slice(0,3)));
+   assert.equal(def.filter(i=>F.Engine.cupZone(w,0,S.ex[i],S.ey[i],F.CUP.near)).length,3);
+   // last defence: the ball is already at the box — everyone may drop back
+   Object.assign(b.players[att],{x:b.m.boxD+2,y:Wd/2});assert.equal(F.Engine.cupBoxCheck(b,input),null);}
+  // play-off: a draw after regular time brings extra time to the first goal
+  {const p=F.Engine.createMatch({...cup,stage:'playoff'});p.turn=p.maxTurns-1;const reg=p.maxTurns;
+   F.Engine.cupRules(p,F.Model.makeWorld(p),null,-1,[],-1);assert.ok(p.cupS.extra&&p.maxTurns>reg);
+   p.score=[1,0];F.Engine.cupRules(p,F.Model.makeWorld(p),null,-1,[],0);assert.equal(p.over,true);
+   const q=F.Engine.createMatch(cup);q.turn=q.maxTurns-1;F.Engine.cupRules(q,F.Model.makeWorld(q),null,-1,[],-1);assert.equal(q.cupS.extra,false);}
  }
  console.log('PASS defence, combination grading, no stamina, scenarios, feint cooldowns, tournament regulation, API constraints/errors and deterministic matches');
 }
