@@ -453,15 +453,15 @@
   };
 
   // Приём мяча: успешный пас на r превращается в исходы выбранного приёма (recv).
-  Model.receptionExpand = function (W, S, c, outs, a, recv) {
+  Model.receptionExpand = function (W, S, c, outs, a, recv, recvOf) {
     const r = a.to;
     if (!recv || r == null || r < 0) return outs;
     const T0 = FC.PASS_TYPES[a.type];
     // Приём — отдельный этап: сначала решается сам пас, потом то, что адресат делает с мячом.
     // Рискованное продолжение (пас в одно касание, переброс) больше не «отменяет» точный первый пас.
-    return outs.map((o) => (o.k === 'ok' && o.by === r ? Object.assign({}, o, { then: Model.receptionKids(W, S, c, r, o, recv, T0) }) : o));
+    return outs.map((o) => (o.k === 'ok' && o.by === r ? Object.assign({}, o, { then: Model.receptionKids(W, S, c, r, o, recv, T0, recvOf, [c]) }) : o));
   };
-  Model.receptionKids = function (W, S, c, r, o, recv, T0) {
+  Model.receptionKids = function (W, S, c, r, o, recv, T0, recvOf, seen = [], route = []) {
     const m = W.m, tc = W.team[r], ot = 1 - tc;
     const sx0 = o.x, sy0 = o.y;
     const ex2 = Float64Array.from(S.ex), ey2 = Float64Array.from(S.ey);
@@ -544,7 +544,17 @@
       const oneTouchType = type === 'onetouchHigh' || (type === 'onetouch' && T0 && T0.loft) ? 'firstLoft' : type === 'onetouch' ? 'first' : 'dummy';
       via.loft2 = oneTouchType === 'firstLoft';
       try { outs2 = Model.passProbs(W, S2, r, ex2[k], ey2[k], oneTouchType, k, { offside: true }); } finally { if (saved) W.down[saved[0]] = saved[1]; }
-      return outs2.map((x) => Object.assign(x, { via, miss: undefined }));
+      // Only a completed pass can trigger another explicit one-touch instruction.
+      // Consume every player's order once, even when a return pass closes a loop.
+      const next = recvOf && !seen.includes(k) ? recvOf(k) : null;
+      const path = route.concat(via);
+      return outs2.map(x => {
+        const child = Object.assign({}, x, { via, route: path, miss: undefined });
+        if (x.k === 'ok' && x.by === k && (next?.type === 'onetouch' || next?.type === 'onetouchHigh')) {
+          child.then = Model.receptionKids(W, S2, r, k, child, next, FC.PASS_TYPES[oneTouchType], recvOf, seen.concat(r), path);
+        }
+        return child;
+      });
     }
     return plain();
   };

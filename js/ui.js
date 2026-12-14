@@ -12,6 +12,7 @@
   const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'career', 'duel', 'report', 'matches', 'friends', 'account'];
 
   // ============================================================ init & screens
+  let quick;
   UI.init = function () {
     FC.Profile.load();
     const st = FC.Profile.settings();
@@ -19,6 +20,8 @@
     if (!FC.FORMATIONS[UI.cfg.mode][UI.cfg.formation]) UI.cfg.formation = Object.keys(FC.FORMATIONS[UI.cfg.mode])[0];
     UI.R = new FC.Renderer($('pitch'));
     applyTheme();
+    quick=FC.quickControls(UI,{cu,team,mine,hasBall,select,hitPlayer,toast,forcedCarrier,passAvail,
+      oppMenuOk,oppOptions,closePassMenu,setAim,renderHint,choosePass,setPassPoint,assignOpponent,hasOrder});
     FC.Presentation.guide(); bindStatic(); bindCanvas(); bindMobile(); bindDraw();
     $('sitcard').addEventListener('toggle', e => { if(e.target.isConnected) UI.sitOpen=e.target.open; },true);
     window.addEventListener('resize', () => { UI.R.resize(); UI.dirty = true; closePassMenu(); syncMobile(); });
@@ -41,6 +44,7 @@
   darkOs.addEventListener('change', applyTheme);
 
   UI.show = function (name) {
+    quick.clear();
     if(name && UI.comboDraft) comboCancel();
     if (name === 'menu') duelLeave();
     if (name === 'pause') { $('btnRestart').classList.toggle('hidden', duelOn()); $('btnQuit').textContent = duelQuitText(); }
@@ -268,6 +272,7 @@
     return best >= 0 ? best : m.ctrl.indexOf(1);
   }
   function select(i) {
+    quick.clear();
     if (!team() || !mine(i)) return;
     if (UI.plan) UI.plan.mode = 'idle';
     UI.sel = i; UI.plan = ensureOrder(i);
@@ -309,12 +314,14 @@
   const passOnly = () => hasBall() && !!PASS_ONLY[restartType()];
 
   function resetPlan() {
+    quick.clear();
     if (team()) { UI.orders = {}; UI.sel = defaultSel(); UI.plan = ensureOrder(UI.sel); } else UI.plan = newPlan();
     closePassMenu();
     UI.dirty = true;
     if (UI.match) { renderActions(); renderHint(); }
   }
   function resetSelected() {
+    quick.clear();
     if (!team()) { resetPlan(); return; }
     UI.orders[UI.sel] = newPlan(); UI.plan = UI.orders[UI.sel];
     closePassMenu(); renderActions(); renderHint(); UI.dirty = true;
@@ -541,7 +548,7 @@
     if (team()) h += `<button data-selp="${j}" class="pm-sel"><span>Выбрать №${pj.num}</span><small>дать ему приказ</small></button>`;
     h += '<div class="desc" id="pmdesc">Наведите на тип паса: описание и характеристики (скорость, дальность, точность, перехват, приём).</div>';
     pm.innerHTML = h;
-    placePopup(pm, pj.x, pj.y);
+    quick.popupKeys(); placePopup(pm, pj.x, pj.y);
     const showInfo = (k) => {
       const inf = info(k);
       $('pmdesc').innerHTML = esc(FC.PASS_TYPES[k].desc) + (inf.length ? '<ul class="pinfo-list">' + inf.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '');
@@ -610,6 +617,17 @@
     }
     return opts;
   }
+  function assignOpponent(o) {
+    const pu=UI.match.players[cu()];
+    UI.plan.stay=false;
+    const still = Math.hypot(o.q[0] - pu.x, o.q[1] - pu.y) < 0.4;
+    UI.plan.move = still ? null : { tx: o.q[0], ty: o.q[1] };
+    UI.plan.slide = !!o.slide && !still;
+    UI.plan.slideOut = !!o.slideOut && !still;
+    UI.plan.dive = false;
+    UI.plan.touched = true; UI.plan.mode = 'idle';
+    closePassMenu(); renderActions(); renderHint(); UI.dirty = true;
+  }
   function openOppMenu(j) {
     const m = UI.match, pm = $('passmenu'), pj = m.players[j], u = cu();
     if (u < 0) return;
@@ -629,20 +647,12 @@
     }
     h += '<div class="desc" id="pmdesc">Наведите на вариант — на поле появится точка, куда побежит игрок.</div>';
     pm.innerHTML = h;
-    placePopup(pm, pj.x, pj.y);
+    quick.popupKeys(); placePopup(pm, pj.x, pj.y);
     pm.querySelectorAll('button[data-o]').forEach((b) => {
       const o = opts.find((x) => x.id === b.dataset.o);
       b.onmouseenter = () => { $('pmdesc').textContent = o.desc; UI.oppPreview = { x: o.q[0], y: o.q[1] }; UI.dirty = true; };
       b.onmouseleave = () => { UI.oppPreview = null; UI.dirty = true; };
-      b.onclick = () => {
-        const still = Math.hypot(o.q[0] - pu.x, o.q[1] - pu.y) < 0.4;
-        UI.plan.move = still ? null : { tx: o.q[0], ty: o.q[1] };
-        UI.plan.slide = !!o.slide && !still;
-        UI.plan.slideOut = !!o.slideOut && !still;
-        UI.plan.dive = false;
-        UI.plan.touched = true; UI.plan.mode = 'idle';
-        closePassMenu(); renderActions(); renderHint(); UI.dirty = true;
-      };
+      b.onclick = () => assignOpponent(o);
     });
     pm.querySelectorAll('button[data-near]').forEach((b) => {
       b.onmouseenter = () => { $('pmdesc').textContent = 'Выбрать ближайшего к сопернику игрока — действовать будет он.'; };
@@ -684,7 +694,7 @@
   function bindCanvas() {
     const cv = $('pitch');
     cv.addEventListener('pointerdown', (e) => {
-      if (drawDown(e)) return;
+      if (quick.startWheel(e) || drawDown(e)) return;
       if (e.button === 2) return;
       const X = e.offsetX, Y = e.offsetY, x = UI.R.wx(X), y = UI.R.wy(Y);
       if (UI.state === 'pick') {
@@ -698,6 +708,7 @@
       }
       if (UI.state !== 'play' || UI.viewPrev) return;
       cv.setPointerCapture(e.pointerId);
+      if (e.button===0 && quick.target(e,hitPlayer(X,Y),x,y)) { UI.quickClick=performance.now();return; }
       const pl = UI.plan;
       if (pl.mode === 'aimShot') {
         // тянуть от самого игрока — ведение перед ударом, иначе — прицел
@@ -742,7 +753,7 @@
       renderActions();
     });
     cv.addEventListener('pointermove', (e) => {
-      if (drawMove(e)) return;
+      if (quick.wheelMove(e) || drawMove(e)) return;
       const X = e.offsetX, Y = e.offsetY, x = UI.R.wx(X), y = UI.R.wy(Y);
       if (UI.pending) {
         if (Math.hypot(X - UI.pending.X, Y - UI.pending.Y) > 6) {
@@ -778,7 +789,7 @@
       cv.style.cursor = cur;
     });
     const end = (e) => {
-      if (drawUp(e)) return;
+      if (quick.wheelEnd(e) || drawUp(e)) return;
       if (UI.pending && UI.pending.opp) { const j = UI.pending.j; UI.pending = null; openOppMenu(j); return; }
       if (UI.pending) {
         const j = UI.pending.j; UI.pending = null;
@@ -787,6 +798,7 @@
       }
       if (UI.drag) {
         if (UI.drag.kind === 'recvpt' || UI.drag.kind === 'recvaim') { UI.plan.mode = 'idle'; UI.plan.recvPick = null; }
+        if (UI.drag.quick) UI.plan.mode='idle';
         if (UI.drag.kind === 'bend') tidyPath(UI.drag.o);
         UI.drag = null; renderActions(); renderHint(); UI.dirty = true;
       }
@@ -795,6 +807,7 @@
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('dblclick', (e) => {
       if (UI.drawOn || UI.state !== 'play' || !hasBall() || UI.viewPrev) return;
+      if (UI.quickClick && performance.now()-UI.quickClick < 500) return;
       if (UI.bendDelT && performance.now() - UI.bendDelT < 500) return;
       if (bendHit(e.offsetX, e.offsetY)) return;
       const hit = hitPlayer(e.offsetX, e.offsetY);
@@ -804,6 +817,15 @@
       e.preventDefault();
       if (UI.drewRight) { UI.drewRight = false; return; }
       if (UI.drawOn) return;
+      if (quick.active()) {quick.clear();return;}
+      if (quick.live()) {
+        const i=hitPlayer(e.offsetX,e.offsetY);
+        if(mine(i)) {
+          if(i===cu())resetSelected();
+          else {delete UI.orders[i];closePassMenu();renderActions();renderHint();UI.dirty=true;}
+          return;
+        }
+      }
       const bh = UI.state === 'play' ? bendHit(e.offsetX, e.offsetY) : null;
       if (bh && bh.type === 'bend') { removeBend(bh); return; }
       cancelMode();
@@ -839,12 +861,14 @@
       return;
     }
     if (UI.state !== 'play') return;
-    if ((e.code === 'KeyF') && !team() && !e.ctrlKey) { e.preventDefault(); fastForward(); return; }
+    if (UI.drawOn) return;
+    if (quick.keyboard(e)) { e.preventDefault(); return; }
+    if (e.repeat && (e.code==='Space'||e.code==='Enter')) return;
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); undoTurn(); return; }
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); confirmTurn(); }
     else if (e.key === 'Escape') { if (UI.viewPrev) toggleView(false); else cancelMode(); }
     else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') toggleView();
-    else if ((e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы') && hasBall() && !passOnly() && forcedCarrier() !== cu()) { UI.plan.shotOpen = !UI.plan.shotOpen; renderActions(); }
+    else if (!quick.enabled() && (e.key === 's' || e.key === 'S' || e.key === 'ы' || e.key === 'Ы') && hasBall() && !passOnly() && forcedCarrier() !== cu()) { UI.plan.shotOpen = !UI.plan.shotOpen; renderActions(); }
     else if (e.key === 'Tab' && team()) { e.preventDefault(); cycleSel(e.shiftKey ? -1 : 1); }
   }
   function toggleView(v) {
@@ -883,6 +907,7 @@
   async function confirmTurn() {
     if (UI.state === 'waiting') { closeMobileWindow(); duelEdit(); return; }
     if (UI.state !== 'play' || UI.anim || UI.viewPrev) return;
+    if(quick.active() || (UI.plan?.mode==='recv' && UI.plan.recvPick && !UI.plan.recv)){toast('Укажите цель или нажмите Esc');return;}
     closeMobileWindow();
     if(UI.comboDraft){comboSave();return;}
     if (team()) { confirmTeamTurn(); return; }
@@ -983,6 +1008,7 @@
   UI.undoTurn = undoTurn;
 
   function startAnim(out, speedK) {
+    quick.clear();
     $('coachbox').classList.add('hidden'); UI.gifs = [];
     UI.viewPrev = false; $('viewbanner').classList.add('hidden');
     const stS = FC.Profile.settings(), act = out.res.act;
@@ -1378,6 +1404,7 @@
       if (ballPos) obs.push({ x: R.X(ballPos.x), y: R.Y(ballPos.y), r: 7 });
       R.flushLabels(late, obs);
     }
+    quick.overlay(R,px,py);
   }
   function drawThreatLanes(px, py) {
     const m = UI.match, R = UI.R, w = W(), c = m.ball.owner, ot = m.players[c].team, mm = m.m;
@@ -1865,7 +1892,7 @@
     const m = UI.match, c = m.ball.owner, sel = UI.sel;
     const ps = sel >= 0 ? m.players[sel] : null;
     let pill, text;
-    if (c >= 0 && m.ctrl[c]) { pill = '<span class="pill ball">Мяч у нас</span>'; text = `Мяч у №${m.players[c].num}. Его приказ: пас — клик по партнёру, дриблинг — стрелка, удар — <kbd>S</kbd>.`; }
+    if (c >= 0 && m.ctrl[c]) { pill = '<span class="pill ball">Мяч у нас</span>'; text = `Мяч у №${m.players[c].num}. Его приказ: пас — клик по партнёру, дриблинг — стрелка, удар — <kbd>${quick.enabled()?quick.key('shoot'):'S'}</kbd>.`; }
     else if (c >= 0) { pill = '<span class="pill def">Оборона</span>'; text = `Мяч у соперника №${m.players[c].num}. <b>Кликните по сопернику</b> — выбранный игрок прессингует, опекает или перекрывает пас (можно поручить ближайшему). Красный пунктир — опасные варианты паса.`; }
     else { pill = '<span class="pill loose">Ничейный мяч</span>'; text = 'Кто первым добежит — тот и владеет мячом.'; }
     let extra = '';
@@ -1944,7 +1971,7 @@
       if (!po && LS && LS.title) h += `<div class="note">${esc(LS.title)}</div>`;
       h += '<div class="note">Двойное нажатие на партнёра — быстрый пас низом.</div>';
       if (!po) {
-        h += `<div class="act-row"><span class="lbl">Удар по воротам</span><button id="btnShot" class="${pl.shotOpen || (pl.ball && pl.ball.kind === 'shot') ? 'on' : ''}">⚽ Удар <kbd>S</kbd></button></div>`;
+        h += `<div class="act-row"><span class="lbl">Удар по воротам</span><button id="btnShot" class="${pl.shotOpen || (pl.ball && pl.ball.kind === 'shot') ? 'on' : ''}">⚽ Удар <kbd>${quick.enabled()?quick.key('shoot'):'S'}</kbd></button></div>`;
         if (pl.shotOpen || (pl.ball && pl.ball.kind === 'shot')) {
           h += '<div class="act-row">' + ars.shot.map((k) => {
             const T = FC.SHOT_TYPES[k];
@@ -1978,7 +2005,7 @@
       if (!tm && !m.puzzle) {
         h += '<div class="act-row">';
         if (sit === 'support') h += `<button id="btnCall" class="${pl.call ? 'on' : ''}" title="Партнёр отдаст мяч вам, если такой пас почти не хуже его лучшего варианта">🙋 Дай пас!</button>`;
-        h += '<button id="btnFF" title="Ваш игрок ходит сам (без оценки), пока мяч далеко от вас">⏩ Промотать <kbd>F</kbd></button></div>';
+        h += '<button id="btnFF" title="Ваш игрок ходит сам (без оценки), пока мяч далеко от вас">⏩ Промотать</button></div>';
       }
       const rl = ars.recv || [], cOwn = m.ball.owner;
       if (rl.length && cOwn >= 0 && cOwn !== cu() && m.players[cOwn].team === m.userTeam) {
@@ -2000,6 +2027,7 @@
     $('actions').innerHTML = h;
     bindCombo();bindTactics();
     FC.Presentation.actions(UI,cu(),passOnly(),select);
+    quick.labels();
     $('actions').querySelectorAll('[data-sel]').forEach((b) => (b.onclick = () => select(+b.dataset.sel)));
     const bra = $('btnResetAll'); if (bra) bra.onclick = resetPlan;
     const gkToggle = $('btnGkAI'); if (gkToggle) gkToggle.onclick = () => { m.gkAI = m.gkAI === false; resetPlan(); renderActions(); renderSit(); UI.dirty = true; };
@@ -2095,10 +2123,10 @@
     else if (pl.mode === 'pickPassPoint') h = '<span>Красный круг — партнёр успеет за этот ход. Белый пунктир — пас в свободную зону, мяч можно будет подобрать следующим ходом.</span><span>Клик по своему игроку — задать свой забег</span><span><kbd>Enter</kbd> — сделать ход</span>';
     else if (hasBall() && feintPass(pl.ball)) h = '<span>Финт + пас: потяните от игрока — куда шагнуть с мячом перед пасом</span><span>Без стрелки шаг выбирается сам — в сторону от «купившегося» соперника</span>';
     else if (passOnly()) h = '<span>' + RESTART_NAMES[restartType()] + ': только пас — кликните по партнёру</span><span>Затем можно задать свой забег (клик по своему игроку)</span><span><kbd>Enter</kbd> — сделать ход</span>';
-    else if (team() && hasBall()) h = '<span>Стрелка от владельца — дриблинг</span><span>Клик по партнёру — пас (или «Выбрать»)</span><span><kbd>S</kbd> — удар (можно после ведения)</span><span><kbd>Tab</kbd> — следующий игрок</span><span><kbd>Enter</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
+    else if (team() && hasBall()) h = '<span>Стрелка от владельца — дриблинг</span><span>Клик по партнёру — пас (или «Выбрать»)</span><span><kbd>'+ (quick.enabled()?quick.key('shoot'):'S') +'</kbd> — удар (можно после ведения)</span><span><kbd>Tab</kbd> — следующий игрок</span><span><kbd>Enter</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
     else if (team() && UI.match.ball.owner >= 0 && UI.match.players[UI.match.ball.owner].team !== UI.match.userTeam) h = '<span>Клик по сопернику — прессинг / опека / перекрыть пас</span><span>Стрелка от своего игрока — приказ</span><span><kbd>Tab</kbd> — следующий</span><span><kbd>Enter</kbd> — ход</span>';
     else if (team()) h = '<span>Тяните стрелку от любого своего игрока — приказ</span><span>Клик — выбрать (<kbd>Tab</kbd> — следующий)</span><span><kbd>Shift</kbd>/<kbd>Ctrl</kbd>+тянуть — линия/команда</span><span><kbd>Enter</kbd> — ход</span><span><kbd>H</kbd> — лучшие ходы</span><span><kbd>Z</kbd> — зоны</span>';
-    else if (hasBall()) h = '<span>Тяните стрелку от своего игрока — дриблинг</span><span>Клик по партнёру — пас</span><span><kbd>S</kbd> — удар (можно после ведения)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
+    else if (hasBall()) h = '<span>Тяните стрелку от своего игрока — дриблинг</span><span>Клик по партнёру — пас</span><span><kbd>'+ (quick.enabled()?quick.key('shoot'):'S') +'</kbd> — удар (можно после ведения)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
     else if (FC.AI.situation(UI.match) === 'defend') h = '<span>Клик по сопернику — прессинг / опека / подкат (в т. ч. в аут)</span><span>Или тяните стрелку сами</span><span><kbd>Enter</kbd> — ход</span><span><kbd>H</kbd> — лучший ход прошлого хода</span>';
     else h = '<span>Тяните стрелку от своего игрока (радиус ограничен кругом)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — сделать ход</span><span><kbd>Esc</kbd> — сбросить</span><span><kbd>H</kbd> — показать лучший ход прошлого хода</span><span><kbd>Z</kbd> — зоны</span>';
     $('hintbar').innerHTML = h;
@@ -2737,6 +2765,8 @@
       ${chk('trails', 'Следы движения за прошлый ход')}
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
       ${chk('quiet', 'Тихий режим: после хода — только оценка и одна строка (подробности по клику)')}
+      ${chk('quickKeys','Быстрое управление с клавиатуры и мышью')}
+      <details id="quickConfig"></details>
       <div id="mlRewards"></div>
       ${chk('online', 'Друзья видят, что я в игре, и могут позвать в матч')}
       ${chk('sound', 'Звук')}
@@ -2746,6 +2776,7 @@
       <div class="form-row"><label>Адрес сервера онлайн-рейтинга <small class="note">(необязательно, когда выложите сайт)</small><br><input type="text" id="inServer" placeholder="https://ваш-сайт.ru" value="${esc(s.serverUrl || '')}" style="width:100%"></label></div>
 ${remoteSettings()}
       <div class="panel-foot"><button class="danger" id="btnResetProfiles">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
+    quick.configure();
     FC.Presentation.stylePicker();
     bindRemoteSettings();
     $('selSpeed').value = s.speed;
@@ -2777,7 +2808,7 @@ ${remoteSettings()}
       <ul>
         <li><b>Движение:</b> тяните стрелку от своего игрока (жёлтое кольцо) или кликните внутри пунктирного круга — это предел, куда можно добежать за ход. Стрелку (и стрелку дриблинга) можно изогнуть: потяните за белую точку на её середине — до двух изгибов, путь в обход соперника. Изгиб тратит часть дистанции. Двойной клик или ПКМ по точке изгиба убирает её.</li>
         <li><b>С мячом:</b> стрелка от игрока — дриблинг (круг меньше). Клик по партнёру — меню пасов: низом, разрез, короткий и длинный навес, пас + финт и др. Для пасов «в зону» выберите точку: в красном круге партнёр примет мяч сразу, а между красным кругом и белым пунктиром мяч ляжет в свободной зоне. Партнёр побежит к нему и сможет подобрать следующим ходом, но соперник тоже может успеть. Двойной клик по партнёру — быстрый пас низом. Выносливости нет: после длинного финта игрок оглушён и следующий ход почти не двигается.</li>
-        <li><b>Удар:</b> кнопка «Удар» (<kbd>S</kbd>) → тип удара → тяните прицел к воротам. Оранжевый конус показывает точность модели. Исход удара разыгрывается по показанным шансам: гол, сейв или мимо. Вблизи ворот (меньше половины штрафной) мяч всегда летит в створ — решает только вратарь. Чем дальше, острее угол и сильнее давление защитника, тем шире конус. Тяните от игрока — сначала ведение, потом удар.</li>
+        <li><b>Удар:</b> кнопка «Удар» (<kbd>${quick.enabled()?quick.key('shoot'):'S'}</kbd>) → тип удара → тяните прицел к воротам. Оранжевый конус показывает точность модели. Исход удара разыгрывается по показанным шансам: гол, сейв или мимо. Вблизи ворот (меньше половины штрафной) мяч всегда летит в створ — решает только вратарь. Чем дальше, острее угол и сильнее давление защитника, тем шире конус. Тяните от игрока — сначала ведение, потом удар.</li>
         <li><b>Приём мяча:</b> если мяч у партнёра, в панели действий выберите, что сделать, когда пас придёт к вам: <b>приём на ход</b> (первым касанием уйти в выбранную точку), <b>в одно касание</b> (сразу отдать партнёру), <b>пропустить мяч</b> (к партнёру за спиной или в зону, куда вы убегаете — опекун «покупается»), <b>перебросить</b> (через плотного защитника), <b>удар с лёта / головой</b> (сразу пробить по воротам: кликните точку в створе; если пас верхом — головой). Фиолетовая стрелка показывает приём. Чем выше уровень, тем больше приёмов.</li>
         <li><b>Пас:</b> красное пятно у адресата — куда может прийти мяч, белый пунктир — где партнёр с ним справится. Если пятно больше круга, модель оценивает пас как менее точный: мяч пройдёт мимо игрока.</li>
         <li><b>После хода</b> справа сверху на поле появляется панель «Как можно было лучше»: ваш ход, лучший вариант, цена ошибки и главная причина оценки. Её можно свернуть.</li>
@@ -2795,7 +2826,7 @@ ${remoteSettings()}
         <li><b>🏆 Карьера</b> — четыре лиги от «Дворовой» до «Лиги Оракула», сезоны по 5 туров. Двое лучших повышаются, последний вылетает. Приёмы в карьере открываются за достижения (список — в профиле).</li>
 <li><b>Разбор после матча</b> — точность, голы и что к ним привело, переломные моменты, самые дорогие ошибки, игроки и ситуации. Клик по моменту открывает этот ход на поле.</li>
         <li><b>Повтор партии</b> — смотрите матч целиком или по ходам: <kbd>Пробел</kbd> — пуск и пауза, <kbd>←</kbd>/<kbd>→</kbd> — ходы. После матча с другом видны и его приказы. Старые партии лежат в «Мои матчи».</li>
-        <li><b>🙋 Дай пас!</b> (один игрок) — партнёр отдаст мяч вам, если такой пас почти не хуже его лучшего варианта. <b>⏩ Промотать</b> (<kbd>F</kbd>) — ваш игрок ходит сам, без оценки, пока мяч далеко.</li>
+        <li><b>🙋 Дай пас!</b> (один игрок) — партнёр отдаст мяч вам, если такой пас почти не хуже его лучшего варианта. <b>⏩ Промотать</b> — ваш игрок ходит сам, без оценки, пока мяч далеко.</li>
         <li><b>Тихий режим</b> (по умолчанию) — после хода только оценка и одна строка, подробности по клику. Звук, шум трибун и эффекты настраиваются в настройках.</li>
       </ul>
       <h3>✏️ Рисунки на поле</h3>
@@ -3007,6 +3038,7 @@ ${remoteSettings()}
   const drawReach = () => Math.max(0.5, 16 / UI.R.s);
   function drawReset() { FC.Marks.reset(); UI.mark = null; UI.drawOn = false; UI.drewRight = false; UI.dirty = true; }
   function drawToggle(on) {
+    quick.clear();
     UI.drawOn = canDraw() && (on == null ? !UI.drawOn : on);
     FC.Marks.cur = null; UI.mark = null; UI.drag = null; UI.pending = null;
     closePassMenu(); closeMobileWindow(); renderDrawBar(); UI.dirty = true;

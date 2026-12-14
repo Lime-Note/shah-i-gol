@@ -384,7 +384,7 @@
       }
       if (act.kind === 'dribble' || act.kind === 'hold') { S.ex[c] = act.tx; S.ey[c] = act.ty; }
       if (act.kind === 'shot' && act.mx != null) { S.ex[c] = act.mx; S.ey[c] = act.my; }
-      outs = FC.AI.actionOutcomes(W, S, c, act, restart);
+      outs = FC.AI.actionOutcomes(W, S, c, act, restart, j => orders[j]?.recv);
     } else {
       outs = Model.looseProbs(W, S, ball.x, ball.y);
       for (const o of outs) if (o.k === 'none') { o.x = ball.x; o.y = ball.y; }
@@ -469,9 +469,15 @@
       } else if (o.via) {
         // пас + приём мяча адресатом
         const RT = FC.RECV_TYPES[o.via.kind] || { name: 'Приём', done: 'приём' };
-        st.passesOk[tc]++;
-        bp.push({ t: 0.55, x: o.via.x, y: o.via.y, loft: !!T.loft, high: !!(T.loft && T.high) });
-        const head = T.name + ': ' + name(c) + ' → ' + name(o.via.r);
+        const route = o.route || [o.via];
+        st.passes[tc] += route.length - 1;
+        st.passesOk[tc] += route.length;
+        route.forEach((v,i) => {
+          const incoming = i ? route[i-1].loft2 : T.loft;
+          const time = route.length === 1 ? .55 : t0 + (.9-t0)*(i+1)/(route.length+.5);
+          bp.push({t:time,x:v.x,y:v.y,loft:!!incoming,high:!!(i ? incoming : T.loft && T.high)});
+        });
+        const head = T.name + ': ' + [name(c), ...route.map(v=>name(v.r))].join(' → ');
         if (o.k === 'ok') {
           const chain = o.by !== o.via.r;
           if (chain) { st.passes[tc]++; st.passesOk[tc]++; }
@@ -482,9 +488,11 @@
           bp.push({ t: 0.9, x: r.px[o.by], y: r.py[o.by], loft: !o.recvFail && !!o.via.loft2, high: !o.recvFail && !!o.via.loft2 });
           events.push({ type: 'int', text: head + (o.recvFail ? ' · «' + RT.name + '» не удался — мяч у ' : ' · передача ' + RT.done + ' перехвачена — мяч у ') + name(o.by), team: W.team[o.by] });
         } else if (o.k === 'off') {
+          if (route.length>1) st.passes[tc]++;
           events.push({ type: 'off', text: head + ' · офсайд при передаче — штрафной' });
         } else {
-          const f = fin(); bp.push({ t: 1, x: f.x, y: f.y });
+          if (route.length>1) st.passes[tc]++;
+          const f = fin(); bp.push({ t: 1, x: f.x, y: f.y, loft: !!o.via.loft2, high: !!o.via.loft2 });
           events.push({ type: 'loose', text: head + (o.recvFail ? ' · «' + RT.name + '» не удался — мяч отскочил' : ' · передача ' + RT.done + ' неточная') });
         }
       } else if (o.k === 'ok') { st.passesOk[tc]++; bp.push({ t: 1, x: o.x, y: o.y, loft: !!T.loft, high: !!(T.loft && T.high) }); events.push({ type: 'pass', text: T.name + ': ' + name(c) + ' → ' + name(o.by) }); }
@@ -508,7 +516,9 @@
         events.push({ type: 'loose', text: txt });
       }
       // пас после шага финта: кадры полёта мяча — после шага
-      if (movePass) remap(from0);
+      if (movePass && o.route?.length>1) {
+        for(let i=from0;i<bp.length;i++) bp[i].t=shotTs+(1-shotTs)*bp[i].t;
+      } else if (movePass) remap(from0);
     } else if (act && act.kind === 'shot') {
       st.shots[tc]++;
       const T = FC.SHOT_TYPES[act.type];

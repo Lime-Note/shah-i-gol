@@ -377,6 +377,10 @@
         via==='dummy'?'dummy':null;
       if(!type) return;
       i++;
+      while(i+1<frames.length && t>frames[i].t) {
+        i++;
+        type=frames[i].loft?'firstLoft':'first';
+      }
     }
     const start=frames[i-1],end=frames[i];
     if(t<=start.t||t>=end.t) return;
