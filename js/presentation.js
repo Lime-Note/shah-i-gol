@@ -116,11 +116,11 @@
   const smooth = t => { t=Math.min(1,Math.max(0,t)); return t*t*(3-2*t); };
   function plume(g, style, time, length, width, phase) {
     const [,edge,mid,hot] = themes[style];
-    const count=24, wave=time*13+phase;
+    const count=48, wave=time*13+phase;
     // Tapered ribbons move away from the turn. No frame-dependent random particles.
     const curve = u => style==='arc' ? .46*Math.sin(Math.floor(u*8)*11+wave)*u
       : style==='brush' ? .38*u*u*Math.cos(phase) :
-      Math.min(1,length/2)*u*(.39*Math.sin(10*u-wave)+.18*Math.sin(19*u-wave*1.25));
+      Math.min(1,length/2)*u*(.25*Math.sin(8*u-wave)+.08*Math.sin(16*u-wave*1.25));
     function layer(color, size) {
       g.beginPath();
       for(const sign of [1,-1]) for(let j=0;j<=count;j++) {
@@ -128,30 +128,27 @@
         const w=width*size*(1-u)*(.87+.22*Math.cos(15*u-wave));
         g.lineTo(-length*u,curve(u)+sign*w);
       }
-      g.closePath(); g.fillStyle=color; g.fill();
+      g.closePath();
+      const fade=g.createLinearGradient(0,0,-length,0);
+      fade.addColorStop(0,color);
+      fade.addColorStop(.38,color);
+      fade.addColorStop(1,color+'00');
+      g.fillStyle=fade;g.fill();
     }
     layer(edge,1.22); layer(mid,1); layer(hot,.32);
   }
-  function echo(g,style,t,side,num,tempo,angle) {
+  function echo(g,style,t,num,tempo,angle) {
     const [,edge,mid,hot]=themes[style];
     const fade=(.7+.3*smooth(t/.12))*(.8+.2*smooth((1-t)/.1));
     g.save(); g.globalAlpha=fade*.88;
     g.save(); g.rotate(angle);
     for(let i=-1;i<=1;i++) {
-      g.save(); g.translate(0,i*.55);
-      g.rotate(i*.17);
+      g.save(); g.translate(0,i*.43);
+      g.rotate(-i*.04);
       plume(g,style,t*tempo,(i===0?4.45:3.5)*smooth(t/.48),style==='arc' ? .25 : .48,i*2.7);
       g.restore();
     }
-    for(let j=0;j<12;j++) {
-      const u=(t*1.35+j*.618)%1;
-      g.save();g.translate(-.38-u*4.6,Math.sin(j*13.4)*(1+u*.55));
-      g.rotate(.35*Math.cos(j+t*8)); g.globalAlpha*=Math.sin(Math.PI*u);
-      plume(g,style,t,.42+.76*u,.13+.06*(1-u),j);
-      g.restore();
-    }
     g.restore();
-    // Hollow, fading copy of the marker, kept behind all actual players.
 
     g.shadowColor=edge; g.shadowBlur=10;
     g.beginPath(); g.arc(0,0,.98,0,tau);
@@ -398,13 +395,13 @@
       const x=Math.max(0,Math.min(field.L,end.x-sign*dy/len*spread));
       const y=Math.max(0,Math.min(field.W,end.y+sign*dx/len*spread));
       const score=Math.hypot(x-end.x,y-end.y);
-      if(score>best) { best=score;target={x,y,sign}; }
+      if(score>best) { best=score;target={x,y}; }
     }
     const a=Math.atan2(target.y-start.y,target.x-start.x);
     const x=start.x+(target.x-start.x)*t,y=start.y+(target.y-start.y)*t;
     const g=R.ctx;
     g.save();g.translate(R.X(x),R.Y(y));g.scale(R.pr,R.pr);
-    echo(g,style,t,target.sign,p.num,1+(p.num%5)*.09,a);
+    echo(g,style,t,p.num,1+(p.num%5)*.09,a);
     g.restore();
     const lead=unit*1.35*smooth(t/.12);
     pos.x=Math.max(0,Math.min(field.L,x+lead*Math.cos(a)));
