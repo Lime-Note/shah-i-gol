@@ -1179,6 +1179,8 @@
         return { x, y, lift };
       }
     }
+    const caught = a.fx?.find(f => f.kind === 'catch' && f.i === a.owner && f.i >= 0);
+    if (caught) return FC.Presentation.keeperPose(UI, UI.R, caught, FC.Presentation.classicOn() ? t : 1, px, py).ball;
     if (a.owner >= 0) return { x: px[a.owner], y: py[a.owner], lift: 0 };
     const k = kf[kf.length - 1];
     return { x: k.x, y: k.y, lift: 0 };
@@ -1324,7 +1326,7 @@
   function ballOffset(m, i, px, py) {
     const p = m.players[i];
     const dir = p.team === 0 ? 1 : -1;
-    if (p.gk && Model.keeperHands(W(), i, px[i], py[i]) && !m.restart)
+    if (p.gk && Model.keeperHands(W(), i, px[i], py[i]))
       return { x: px[i] + dir * UI.R.pr * 0.82 / UI.R.s, y: py[i] - UI.R.pr * 0.35 / UI.R.s };
     const o = (UI.R.pr * 0.75) / UI.R.s;
     return { x: px[i] + dir * o, y: py[i] + o * 0.55 };
@@ -1352,6 +1354,10 @@
       fxs = animFx(a, t, now);
       ballPos = ballAt(a, e, px, py);
       hidden = FC.Presentation.motion(UI,R,a,e,px,py,ballPos,fxs.pl,ballAt) ?? -1;
+      const save = a.fx?.find(f => f.kind === 'catch' || f.kind === 'parry');
+      if (save && m.players[save.i]?.gk && FC.Presentation.classicOn()) {
+        fxs.pl[save.i] = FC.Presentation.keeperPose(UI,R,save,e,px,py).body;
+      }
       // ваш ход — полупрозрачной стрелкой (в повторе и «Матче целиком» — без стрелок)
       if (!UI.rpCinema && !UI.anim.replay && hidden < 0) drawTurnActs(UI.lastTurn, 0.35, false);
     } else if (UI.state === 'goal' || UI.rpHold) {

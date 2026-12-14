@@ -9,6 +9,33 @@ function fixture(){
 }
 function stationary(m){return {px:Float64Array.from(m.players.map(p=>p.x)),py:Float64Array.from(m.players.map(p=>p.y)),acts:m.players.map(p=>({tx:p.x,ty:p.y,ball:null})),oppDist:null,forced:-1};}
 async function main(){
+ for(const side of [0,1]) {
+   const seen=new Set();
+   for(let seed=1;seed<=200 && seen.size<2;seed++) {
+     const game=fixture(), shooter=side?9:4, keeper=side?0:5;
+     game.seed=Math.imul(seed,2654435761)>>>0;
+     game.players.forEach(p=>Object.assign(p,{x:20,y:2}));
+     const x=side?7:game.m.L-7;
+     Object.assign(game.players[shooter],{x,y:9});
+     Object.assign(game.players[keeper],{x:side ? .6:game.m.L-.6,y:10});
+     game.ball={owner:shooter,x,y:9};
+     const orders={[shooter]:{tx:x,ty:9,ball:{kind:'shot',type:'power',aimY:10.7}}};
+     const {anim,events}=F.Engine.resolve(game,F.Model.makeWorld(game),stationary(game),orders);
+     if(!events.some(e=>e.type==='save')) continue;
+     const hit=anim.fx.find(f=>['catch','parry'].includes(f.kind));
+     assert.equal(hit.i,keeper);
+     assert.equal(anim.arrive[keeper],hit.t);
+     const k=anim.ball.findIndex(b=>b.t===hit.t && b.x===hit.x && b.y===hit.y);
+     assert(k>0 && hit.t<=.81);
+     if(hit.kind==='catch') {
+       assert.equal(anim.owner,keeper);
+       assert.equal(k,anim.ball.length-1);
+       assert(game.ball.hands);
+     } else assert(anim.ball[k+1].t>hit.t);
+     seen.add(hit.kind);
+   }
+   assert.equal(seen.size,2);
+ }
  for(const high of [false,true]) {
    const game=fixture();
    [[1,10],[6,6],[9,8],[12,7],[15,9]].forEach(([x,y],i)=>Object.assign(game.players[i],{x,y}));

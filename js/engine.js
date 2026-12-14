@@ -496,6 +496,17 @@
 
     // --------- анимация мяча
     const bp = [];
+    // Only the replay track changes. The outcome and player positions are already resolved.
+    let contact;
+    function saveContact(gi, aim, t, loft) {
+      const start = bp[bp.length - 1], goal = tc === 0 ? m.L : 0;
+      if (gi < 0) { bp.push({ t, x: goal, y: aim }); return; }
+      const front = S.ex[gi] + (tc === 0 ? -1 : 1) * FC.gkScale(m);
+      const u = M.clamp((front - start.x) / (goal - start.x || 1), .25, 1);
+      const dy = start.y + (aim - start.y) * u - S.ey[gi];
+      contact = { t, x: start.x + (goal - start.x) * u, y: S.ey[gi] + M.clamp(dy, -m.gkDive, m.gkDive), loft };
+      bp.push(contact);
+    }
     // эффекты анимации для интерфейса: подкат, прыжок, финты, удар головой, штанга, сетка…
     const fx = [];
     const dirOf = (i) => { const dx = S.ex[i] - px[i], dy = S.ey[i] - py[i], l = Math.hypot(dx, dy) || 1; return { dx: dx / l, dy: dy / l }; };
@@ -527,7 +538,7 @@
         else if (o.k === 'held' || o.k === 'parry') {
           st.onTarget[tc]++;
           const gi = W.gkIdx[1 - tc];
-          bp.push({ t: 0.8, x: gi >= 0 ? S.ex[gi] : gxv, y: gi >= 0 ? (S.ey[gi] + sy0) / 2 : sy0 });
+          saveContact(gi, sy0, .8, volley.shot === 'header');
           if (o.k === 'parry') bp.push({ t: 0.95, x: r.ball.owner >= 0 ? r.px[r.ball.owner] : r.ball.x, y: r.ball.owner >= 0 ? r.py[r.ball.owner] : r.ball.y });
           events.push({ type: 'save', text: ST.name + ': ' + who + ' — ' + (o.k === 'held' ? 'вратарь забирает' : 'вратарь отбивает') });
         } else if (o.k === 'block') {
@@ -605,8 +616,7 @@
         const gi = W.gkIdx[1 - tc];
         // мяч летит в точку створа, вратарь ловит/отбивает его по пути
         const sy0 = shotPt ? shotPt.y : act.aimY;
-        const gxk = gi >= 0 ? S.ex[gi] : gx, gyk = gi >= 0 ? S.ey[gi] : sy0;
-        bp.push({ t: 0.45, x: gxk, y: (gyk + sy0) / 2 });
+        saveContact(gi, sy0, .45, !!T.chip);
         if (o.k === 'parry') bp.push({ t: 0.7, x: r.ball.owner >= 0 ? r.px[r.ball.owner] : r.ball.x, y: r.ball.owner >= 0 ? r.py[r.ball.owner] : r.ball.y });
         events.push({ type: 'save', text: o.k === 'held' ? 'Сейв! Вратарь забирает мяч' : 'Вратарь отбивает удар' });
       }
@@ -722,11 +732,32 @@
       const gxL = goalFor === 0 ? m.L : 0, kf = bp.filter((k) => k.att == null && Math.abs(k.x - gxL) < 1.7).pop();
       if (kf) fx.push({ t: kf.t, kind: 'net', x: gxL, y: kf.y });
     }
+    const arrive = step && (moveShot || movePass) ? { [c]: shotTs } : {};
+    // Crosses, through balls and loose balls can also end in the keeper's hands.
+    if (!contact && match.ball.hands && keeper !== c && goalFor < 0 && !match.restart && bp.length >= 2) {
+      contact = bp[bp.length - 1];
+      contact.x = finalPos.x[keeper] + (W.team[keeper] === 0 ? 1 : -1) * FC.gkScale(m);
+      contact.y = finalPos.y[keeper];
+      delete contact.att;
+    }
+    if (contact) {
+      const parry = o.k === 'parry', i = parry ? W.gkIdx[1 - tc] : keeper;
+      // Leave room for the catch even when a run-up pushed contact to the last frame.
+      if (contact.t > .8) {
+        const scale = .8 / contact.t;
+        for (const k of bp) k.t *= scale;
+        if (parry) bp[bp.length - 1].t = .98;
+        if (arrive[c]) arrive[c] *= scale;
+        for (const f of fx) if (f.kind === 'header' || f.kind === 'volley') f.t *= scale;
+      }
+      arrive[i] = contact.t;
+      fx.push({ kind: parry ? 'parry' : 'catch', i, t: contact.t, x: contact.x, y: contact.y });
+    }
     const anim = {
       from: { x: Float64Array.from(px), y: Float64Array.from(py) },
       to: finalPos, ball: bp, owner: goalFor >= 0 ? -1 : match.ball.owner,
       // бьющий после ведения добегает до точки удара к моменту удара
-      arrive: step && (moveShot || movePass) ? { [c]: shotTs } : null,
+      arrive: Object.keys(arrive).length ? arrive : null,
       fx: fx.length ? fx : null,
       paths: Object.keys(S.path).length ? Object.fromEntries(Object.entries(S.path).map(([k, v]) => [k, v.map((q) => [q[0], q[1]])])) : null
     };

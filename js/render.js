@@ -381,6 +381,29 @@
       g.restore();
       g.fillStyle = p.team === 0 ? '#fdfdfd' : C.dark; g.fill();
       g.lineWidth = 2; g.strokeStyle = p.team === 0 ? '#1d1d1d' : '#0d0d0d'; g.stroke();
+      if (f && f.hands && f.hands.alpha > 0) {
+        const h = f.hands;
+        g.save(); g.translate(X, Y); g.rotate(f.ang); g.globalAlpha *= h.alpha;
+        g.scale(r, r); g.lineCap = 'round'; g.lineJoin = 'round';
+        for (const side of [-1, 1]) {
+          g.save(); g.scale(1, side); g.translate(h.d/r, h.gap);
+          g.rotate(-.16); g.scale(1.14, 1.15);
+          g.strokeStyle = '#142431'; g.lineWidth = .12;
+          g.fillStyle = '#13a994';
+          g.beginPath(); g.rect(-.49,-.13,.34,.3); g.stroke(); g.fill();
+          g.fillStyle = '#ffdb52';
+          g.beginPath(); g.moveTo(-.29,-.15); g.lineTo(-.12,-.26);
+          g.quadraticCurveTo(.03,-.31,.04,-.16); g.lineTo(.22,-.16);
+          g.bezierCurveTo(.46,-.15,.42,.18,.21,.23);
+          g.lineTo(-.24,.21); g.closePath(); g.stroke(); g.fill();
+          g.strokeStyle = '#fff9cb'; g.lineWidth = .075;
+          g.beginPath(); g.moveTo(-.07,.08); g.lineTo(.23,.08); g.stroke();
+          g.restore();
+        }
+        g.globalAlpha *= h.impact; g.strokeStyle = '#fffbd5'; g.lineWidth = .09;
+        g.beginPath(); g.arc(h.d/r,0,1.15-.48*h.impact,-.72,.72); g.stroke();
+        g.restore();
+      }
       if (f && f.gloves) {
         // перчатки вратаря в прыжке — на переднем крае
         const ca = Math.cos(f.ang || 0), sa = Math.sin(f.ang || 0), d = r * (f.sx || 1) * 0.95;

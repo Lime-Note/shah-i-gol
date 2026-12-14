@@ -508,6 +508,25 @@
   };
   // Обычные движения используют только экранные координаты текущего кадра.
   const classicOn = () => !reduced.matches && FC.Profile.settings().classicMotion !== false;
+  view.classicOn = classicOn;
+  // Both mitts and the ball use the same contact point and recovery curve.
+  view.keeperPose = function(ui,R,f,t,x,y) {
+    const i=f.i, dir=ui.match.players[i].team===0?1:-1, r=R.pr;
+    const reach=smooth(1+(t-f.t)/Math.max(.01,Math.min(.29,f.t)));
+    const u=Math.max(0,Math.min(1,(t-f.t)/Math.max(.01,Math.min(.46,1-f.t))));
+    const stretch=reach*(1-smooth(u)), recoil=Math.sin(Math.PI*u)*(1-u);
+    const dx=(f.x-x[i])*R.s, dy=(f.y-y[i])*R.s;
+    const len=Math.max(.01,Math.hypot(dx,dy)), arm=Math.min(1.38,r*1.32/len);
+    const ox=(dx-dx*arm)*stretch-dir*r*.25*recoil;
+    const oy=(dy-dy*arm)*stretch+dy/len*r*.26*recoil;
+    const hx=dir*r*.82*(1-stretch)+dx*stretch-dir*r*.52*recoil;
+    const hy=-r*.35*(1-stretch)+dy*stretch+dy/len*r*.26*recoil;
+    const ang=Math.atan2(hy-oy,hx-ox), parry=f.kind==='parry';
+    const hands={d:Math.hypot(hx-ox,hy-oy), alpha:reach*(1-smooth((u-.68)/.32)),
+      gap:.86-.32*reach+Math.max(0,5/r-.42)+(parry ? .4:-.13)*recoil, impact:1-smooth(Math.abs(t-f.t)/.115)};
+    return {ball:{x:x[i]+hx/R.s,y:y[i]+hy/R.s,lift:0},
+      body:{ox,oy,ang,hands,sx:1+.16*stretch-.2*recoil,sy:1-.1*stretch+.12*recoil,rot:dir*dy/len*.36*stretch}};
+  };
   function classic(ui, R, a, t, x, y, pos, pl, c, act, premium, sample) {
     const g=R.ctx, r=R.pr, frames=a.ball || [];
     const pose=i=>pl[i] || (pl[i]={});
