@@ -565,7 +565,7 @@
       if (W.slide[i] && i !== c && i !== winner) {
         match.players[i].down = 1;
         events.push({ type: 'down', text: i === u ? 'Подкат мимо — в следующий ход вы почти не двигаетесь' : 'Подкат мимо: ' + name(i) + ' в следующий ход почти не двигается' });
-      } else if (W.dive[i] && r.ball.owner !== i) {
+      } else if (W.dive[i] && (!r.ball || r.ball.owner !== i)) {
         match.players[i].down = 1;
         events.push({ type: 'down', text: 'Вратарь ' + name(i) + ' в прыжке — следующий ход почти не двигается' });
       }
