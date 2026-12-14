@@ -87,6 +87,21 @@
       else go('menu');
     };
     $('btnHelpTop').onclick = () => go('help');
+    // Логотип — в главное меню. Идущий матч молча не бросаем: спрашиваем, как при выходе через паузу.
+    const brand = document.querySelector('#topbar .brand');
+    if (brand) {
+      Object.assign(brand, { tabIndex: 0, title: 'В главное меню' });
+      brand.setAttribute('role', 'button'); brand.setAttribute('aria-label', 'MatchLab — в главное меню');
+      const home = () => {
+        if (UI.state === 'replay') closeReplay();
+        const m = UI.match, live = !!(m && !m.over && UI.state !== 'menu');
+        if (live && !confirm(duelOn() ? duelQuitText() + '?' : 'Выйти из матча в главное меню? Этот матч не сохранится.')) return;
+        if (live || UI.state === 'pick') { $('btnQuit').onclick(); return; }
+        UI.backStack = []; go('menu');
+      };
+      brand.onclick = home;
+      brand.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); home(); } };
+    }
     $('btnToPick').onclick = () => (UI.cfg.control === 'team' ? startMatch() : startPick());
     $('btnRestart').onclick = () => { UI.backStack = []; if (UI.match && UI.match.puzzle) startPuzzleMatch(UI.match.puzzle, true); else startMatch(UI.curCfg); };
     $('btnMenuPuzzles').onclick = () => nextPuzzle();

@@ -35,6 +35,8 @@ kbd { color: var(--text); background: var(--btn); border: 1px solid var(--line-h
 #app { display: flex; flex-direction: column; height: 100vh; }
 #topbar { height: 52px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: .06em; font-size: 15px; white-space: nowrap; }
+#topbar .brand { cursor: pointer; border-radius: 8px; user-select: none; }
+#topbar .brand:hover { opacity: .85; }
 .logo { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 20px; }
 .logo.big { width: 64px; height: 64px; font-size: 44px; border-radius: 16px; }
 #scoreboard { display: flex; align-items: center; gap: 12px; font-weight: 600; }
