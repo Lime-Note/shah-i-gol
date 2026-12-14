@@ -41,7 +41,7 @@
     document.querySelectorAll('[data-theme-toggle]').forEach((b) => {
       // плитка меню рисует иконку сама (css/look.css), остальным кнопкам — значок текстом
       if (b.classList.contains('tile')) { b.dataset.ico = dark ? 'sun' : 'moon'; b.textContent = text; }
-      else b.textContent = (dark ? '☀️' : '🌙') + (b.hasAttribute('data-long') ? ' ' + text : '');
+      else b.textContent = b.hasAttribute('data-long') ? text : dark ? '☀️' : '🌙';
       b.title = text; b.setAttribute('aria-label', text);
     });
   }
@@ -129,7 +129,10 @@
   // ============================================================ menu
   function renderMenu() {
     const p = FC.Profile.cur();
-    $('menuProfile').innerHTML = `<span>${FC.Social.ava(FC.Social.card(p).avatar, 26)} ${esc(p.name)}</span><span class="badge" title="Один рейтинг на все режимы: один игрок, тренер и матчи с друзьями">Рейтинг ${p.elo || 1200}</span><span class="badge" title="Рейтинг задач">🧩 ${p.puzElo || 1200}</span>`;
+    // шапка меню: игрок и два рейтинга — одной строкой, как табло
+    $('menuProfile').innerHTML = `<button class="mp-who" data-go="profile" title="Профиль и рейтинг">${FC.Social.ava(FC.Social.card(p).avatar, 36)}<b>${esc(p.name)}</b></button>` +
+      `<span class="mp-stat" title="Один рейтинг на все режимы: один игрок, тренер и матчи с друзьями"><small>Рейтинг</small><b>${p.elo || 1200}</b></span>` +
+      `<span class="mp-stat" title="Рейтинг задач"><small>Задачи</small><b>${p.puzElo || 1200}</b></span>`;
     const acc = FC.Account.me(); $('btnMenuAccount').classList.toggle('hidden', !FC.Account.on());
     $('btnMenuAccount').innerHTML = acc ? '<span>Аккаунт<small>' + esc(acc.login) + '</small></span>' : '<span>Вход и регистрация</span>';
     const asks = FC.Friends.requests().length, on = FC.Friends.list().filter((x) => FC.Friends.status(x.uid) === 'on').length;

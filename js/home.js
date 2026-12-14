@@ -78,7 +78,7 @@
     }
     const pz = H.dailyPuzzle(), st = H.daily();
     if (pz && st) {
-      const fire = st.streak ? `<span class="tc-streak" title="Серия: дней подряд с задачей дня. Рекорд: ${st.best}">🔥 ${st.streak}</span>` : '';
+      const fire = st.streak ? `<span class="tc-streak" title="Серия: дней подряд с задачей дня. Рекорд: ${st.best}">серия ${st.streak}</span>` : '';
       const sub = st.done ? (st.ok ? 'Решена ✓ · новая завтра' : 'Не вышло · новая завтра') : 'Сложность ' + pz.rating + (st.streak ? '' : ' · начните серию');
       h += `<button id="homeDaily" class="tile today daily${st.done ? ' is-done' : ''}" data-ico="calendar" title="${esc(pz.theme)}"><span><b>Задача дня ${fire}</b>
         <small>${sub}</small></span><em class="tc-go" aria-hidden="true">→</em></button>`;
@@ -103,10 +103,6 @@
     }
     if (news) news.innerHTML = newsHtml();
     if (foot) { const b = $('homeBuild'), nl = $('homeNewsLink'); if (b) b.textContent = H.BUILD; if (nl) nl.classList.toggle('has-new', H.unseen() > 0); }
-    // порядок появления: каждый блок — со своей задержкой
-    let i = 0;
-    document.querySelectorAll('#screen-menu .menu-card > .title, #screen-menu .menu-card > .menu-profile, #screen-menu .menu-buttons > *, #screen-menu .home-today > *, #screen-menu .home-grid > *, #screen-menu .home-side > *, #screen-menu .home-foot')
-      .forEach((el) => el.style.setProperty('--i', String(i++)));
   };
 
   // ------------------------------------------------------------ экран «Что нового»

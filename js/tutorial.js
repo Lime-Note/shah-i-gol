@@ -153,7 +153,7 @@
   T.card = function (lesson) {
     const s = T.STEPS[lesson.k], n = T.STEPS.length;
     const dots = T.STEPS.map((x, i) => `<i class="${i < lesson.k ? 'done' : i === lesson.k ? 'on' : ''}"></i>`).join('');
-    return `<div class="tut-card"><div class="tut-top"><b>🎓 Урок ${lesson.k + 1} из ${n} · ${esc(s.title)}</b><span class="tut-dots">${dots}</span></div>
+    return `<div class="tut-card"><div class="tut-top"><b>Урок ${lesson.k + 1} из ${n} · ${esc(s.title)}</b><span class="tut-dots">${dots}</span></div>
       <p class="tut-text">${esc(s.text)}</p><p class="tut-tip">${esc(s.tip)}</p></div>`;
   };
 
@@ -165,7 +165,7 @@
       case 'move': return 'Игрок на месте.';
       case 'pass': return ours ? 'Пас дошёл до партнёра.' : 'Пас перехватили — так бывает, когда соперник успевает к линии паса.';
       case 'dribble': return ours ? 'Мяч остался у вас.' : 'Мяч отобрали — защитник успел на ваш путь.';
-      case 'shot': return has(/^ГОЛ/) ? '⚽ Гол!' : has(/Сейв|вратарь/i) ? 'Вратарь взял. Шанс был виден по конусу — попробуйте в другой угол.' : 'Мимо — разброс удара. Попробуйте ещё раз.';
+      case 'shot': return has(/^ГОЛ/) ? 'Гол!' : has(/Сейв|вратарь/i) ? 'Вратарь взял. Шанс был виден по конусу — попробуйте в другой угол.' : 'Мимо — разброс удара. Попробуйте ещё раз.';
       case 'carryPass': return ours ? 'После ведения линия открылась, и пас прошёл.' : 'Пас не прошёл: защитник успел сместиться. Попробуйте отвести мяч дальше в сторону.';
       case 'poke': return ours || has(/Отбор/) ? 'Мяч выбит!' : 'Соперник обошёл линию. Линия срабатывает, только если он пересечёт её после того, как вы добежали.';
       default: return '';
@@ -182,7 +182,7 @@
     $('sitcard').innerHTML = `<div class="tut-card tut-ok"><div class="tut-top"><b>✓ ${esc(s.title)}</b><span>урок ${k + 1} из ${T.STEPS.length}</span></div>
       <p class="tut-text"><b>${esc(outcome(UI, s))}</b></p><p class="tut-tip">${esc(s.done)}</p></div>`;
     $('actions').innerHTML = last
-      ? `<div class="tut-final"><b>🎉 Основы пройдены!</b><p>Дальше — матч с ИИ уровня «Пешка»: у вас будут только базовые пасы и удары. Новые приёмы открываются с уровнем соперника: «Ладья», «Ферзь», «Оракул».</p></div>
+      ? `<div class="tut-final"><b>Основы пройдены</b><p>Дальше — матч с ИИ уровня «Пешка»: у вас будут только базовые пасы и удары. Новые приёмы открываются с уровнем соперника: «Ладья», «Ферзь», «Оракул».</p></div>
          <button id="tutPlay" class="primary" style="width:100%">Сыграть матч с «Пешкой»</button>
          <div class="act-row" style="margin-top:8px"><button id="tutAgain">Ещё раз этот урок</button><button id="tutMenu">В меню</button></div>`
       : `<button id="tutNext" class="primary" style="width:100%">Дальше: ${esc(T.STEPS[k + 1].title)} → <kbd>Enter</kbd></button>
@@ -206,14 +206,14 @@
     if (!s) { el.classList.add('hidden'); el.innerHTML = ''; return; }
     const done = UI.state === 'puzzleDone' && T.result && T.result.k === m.lesson.k;
     el.classList.remove('hidden'); el.classList.toggle('ok', done);
-    el.innerHTML = done ? T.result.html : `<b>🎓 Урок ${m.lesson.k + 1} из ${T.STEPS.length} · ${esc(s.title)}</b><p>${esc(s.text)}</p>`;
+    el.innerHTML = done ? T.result.html : `<b>Урок ${m.lesson.k + 1} из ${T.STEPS.length} · ${esc(s.title)}</b><p>${esc(s.text)}</p>`;
     el.onclick = () => el.classList.toggle('min');
   };
 
   T.start = function (k) {
     k = Math.max(0, Math.min(T.STEPS.length - 1, k | 0));
     T.enter = null; T.result = null;
-    FC.UI.startLesson(T.load(k), `<span class="badge">🎓 Обучение</span><span class="badge">Урок ${k + 1} из ${T.STEPS.length}</span>`);
+    FC.UI.startLesson(T.load(k), `<span class="badge">Обучение</span><span class="badge">Урок ${k + 1} из ${T.STEPS.length}</span>`);
   };
   // сколько уроков пройдено — чтобы карточка в меню продолжала с нужного места
   T.progress = (n) => { try { const p = FC.Profile.cur(); if ((p.tutStep || 0) < n) { p.tutStep = n; FC.Profile.save(); } } catch (e) { /* без профиля */ } };
