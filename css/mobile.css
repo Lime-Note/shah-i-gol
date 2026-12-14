@@ -165,3 +165,39 @@ button:focus-visible,select:focus-visible,input:focus-visible { outline:3px soli
  .friend-offer { flex-wrap:wrap; } .friend-offer span { flex:1 1 100%; }
  .an-pl { display:block;overflow-x:auto; }
 }
+
+/* Телефон горизонтально (низкий экран): кнопки — колонкой справа, поле — на всю высоту. */
+@media (orientation:landscape) and (max-height:520px) {
+ body.match-visible #app { display:grid;grid-template-columns:minmax(0,1fr) clamp(96px,15vw,132px);grid-template-rows:auto minmax(0,1fr) auto; }
+ body.match-visible #topbar { grid-column:1 / -1;grid-row:1;height:34px;min-height:34px;padding:0 max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left)); }
+ body.match-visible #topbar button { min-height:30px;padding:4px 10px; }
+ body.match-visible #main { grid-column:1;grid-row:2 / 4;padding:2px 2px 2px max(4px,env(safe-area-inset-left)); }
+ body.match-visible #mobileControls { grid-column:2;grid-row:2 / 4;display:flex;flex-direction:column;gap:4px;min-height:0;padding:2px max(6px,env(safe-area-inset-right)) max(4px,env(safe-area-inset-bottom)) 2px; }
+ body.match-visible #mobileControls button { flex:1 1 0;min-height:0;padding:2px 4px;font-size:13px;line-height:1.15; }
+ body.match-visible #mobileGo { flex:1.7 1 0;font-size:15px; }
+ body.match-visible #replaybar { grid-column:1 / -1;grid-row:3; }
+ body.match-visible.replaying #main { grid-column:1 / -1;grid-row:2; }
+ body.match-visible #hintbar { display:none; }
+ #scoreboard .who b { max-width:90px; }
+ #drawbar { bottom:4px;left:4px; }
+ /* окна команд: плотнее, чтобы нужные кнопки помещались без прокрутки */
+ #side[data-mobile-window] { inset:4px auto 4px 50%;max-height:calc(100dvh - 8px);padding:0 10px 8px;gap:4px; }
+ #side[data-mobile-window] #mobileWindowHead { padding:3px 0; }
+ #mobileWindowHead h2 { font-size:16px; }
+ #mobileWindowClose { min-height:36px;min-width:104px; }
+ #side .card { padding:6px 8px; }
+ #side .act-row { gap:6px; }
+ #side .act-row button { min-height:40px;min-width:118px;padding:6px 10px;font-size:14px; }
+ #side .note,#side .sit-sub { font-size:13.5px;line-height:1.35; }
+ #side[data-mobile-window="actions"] #actions button { min-height:40px; }
+ #side[data-mobile-window="actions"] #actions { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;align-items:start; }
+ #side[data-mobile-window="actions"] #actions > * { margin:0;min-width:0; }
+ #side[data-mobile-window="actions"] #actions > .mobile-action-shortcuts:has(button:disabled) { display:none; }
+ #side[data-mobile-window="actions"] .ml-tip { padding:6px 10px; }
+ #pitchwrap .popup { inset:4px auto auto 50% !important;max-height:calc(100dvh - 8px);gap:6px;padding:8px; }
+ #pitchwrap .popup button { min-height:42px;padding:6px 10px;font-size:14px; }
+ .ml-modal { padding:4px; }
+ .ml-watch-pitch { height:calc(100dvh - 150px); }
+}
+#btnFull { display:none; }
+@media (max-width:1000px), (pointer:coarse) and (max-width:1400px) { body.can-full #btnFull { display:inline-flex;align-items:center;justify-content:center; } }

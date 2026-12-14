@@ -86,6 +86,17 @@
     $('btnToPick').onclick = () => (UI.cfg.control === 'team' ? startMatch() : startPick());
     $('btnRestart').onclick = () => { UI.backStack = []; if (UI.match && UI.match.puzzle) startPuzzleMatch(UI.match.puzzle, true); else startMatch(UI.curCfg); };
     $('btnMenuPuzzles').onclick = () => nextPuzzle();
+    $('btnMenuTrain').onclick = () => { UI.cfg.train = 'train'; go('setup'); };
+    // Во весь экран на телефоне: без панелей браузера и сразу горизонтально. На iPhone вместо этого — «На экран Домой».
+    const de = document.documentElement, ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+    if (!standalone && (document.fullscreenEnabled || de.webkitRequestFullscreen || ios)) document.body.classList.add('can-full');
+    $('btnFull').onclick = async () => {
+      if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+      const go = de.requestFullscreen ? de.requestFullscreen({ navigationUI: 'hide' }) : de.webkitRequestFullscreen ? de.webkitRequestFullscreen() : null;
+      if (!go) { toast(ios ? 'На iPhone: «Поделиться» → «На экран Домой». Оттуда игра откроется во весь экран, без панелей Safari' : 'Браузер не умеет открывать сайт во весь экран'); return; }
+      try { await go; if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) { /* поворот не обязателен */ }
+    };
+    document.addEventListener('fullscreenchange', () => { const f = !!document.fullscreenElement; $('btnFull').textContent = f ? '🗗' : '⛶'; $('btnFull').title = f ? 'Выйти из полноэкранного режима' : 'Во весь экран'; $('btnFull').setAttribute('aria-label', $('btnFull').title); setTimeout(() => { if (UI.R) { UI.R.resize(); UI.dirty = true; } }, 200); });
     $('btnMenuCareer').onclick = () => go('career');
     $('btnQuit').onclick = () => { duelLeave(); UI.comboDraft=null; UI.comboQueue=null; FC.Sound.crowd(false); UI.match = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); UI.backStack = []; UI.show('menu'); };
   }

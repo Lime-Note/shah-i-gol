@@ -2,7 +2,8 @@
   "name": "MatchLab",
   "short_name": "MatchLab",
   "start_url": "./",
-  "display": "standalone",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
   "background_color": "#55913d",
   "theme_color": "#237a34",
   "icons": [
