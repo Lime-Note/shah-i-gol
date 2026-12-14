@@ -19,7 +19,8 @@
     if (!FC.FORMATIONS[UI.cfg.mode][UI.cfg.formation]) UI.cfg.formation = Object.keys(FC.FORMATIONS[UI.cfg.mode])[0];
     UI.R = new FC.Renderer($('pitch'));
     applyTheme();
-    bindStatic(); bindCanvas(); bindMobile(); bindDraw();
+    FC.Presentation.guide(); bindStatic(); bindCanvas(); bindMobile(); bindDraw();
+    $('sitcard').addEventListener('toggle', e => { if(e.target.isConnected) UI.sitOpen=e.target.open; },true);
     window.addEventListener('resize', () => { UI.R.resize(); UI.dirty = true; closePassMenu(); syncMobile(); });
     window.addEventListener('keydown', onKey);
     UI.show('menu');
@@ -135,6 +136,7 @@
     h += '<div class="setup-sec"><h3>Схема вашей команды</h3><div class="opts">' + Object.keys(FC.FORMATIONS[c.mode]).map((f) =>
       card('formation', f, c.formation === f, `<span class="t">${f}</span><span class="s">${FC.FORMATIONS[c.mode][f].map((s) => FC.ROLES[s.r].short).join(' · ')}</span>`)).join('') + '</div></div>';
     $('setupBody').innerHTML = h;
+    FC.Presentation.setup($('setupBody'));
     updateSetupFoot();
     $('setupBody').querySelectorAll('.opt').forEach((b) => {
       b.onclick = () => {
@@ -143,6 +145,8 @@
         if (g === 'mode') { c.formation = Object.keys(FC.FORMATIONS[k])[0]; c.userSlot = defaultSlot(k, c.formation); }
         if (g === 'formation') c.userSlot = defaultSlot(c.mode, k);
         renderSetup();
+        const active = [...$('setupBody').querySelectorAll('.opt.sel')].find(x=>x.dataset.g===g);
+        active?.focus({preventScroll:true});
         updateSetupFoot();
       };
     });
@@ -984,9 +988,8 @@
     const stS = FC.Profile.settings(), act = out.res.act;
     let dur = (SPEED[stS.speed] || 950) * (speedK || 1);
     const isShot = !!(act && act.kind === 'shot');
-    if (isShot && stS.fx !== false) dur *= 1.7; // удар — в замедлении
-    UI.anim = { t0: performance.now(), dur, a: out.res.anim, shot: isShot };
-    UI.trail = [];
+    if (act && UI.lastTurn) UI.lastTurn.motion = { kind: act.kind, type: act.type, dtype: act.dtype, via: out.res.o?.recvFail ? undefined : out.res.o?.via?.kind };
+    UI.anim = { t0: performance.now(), dur, a: out.res.anim, shot: isShot, act };
     if (act && (act.kind === 'pass' || act.kind === 'shot')) {
       const T = act.kind === 'pass' ? FC.PASS_TYPES[act.type] : FC.SHOT_TYPES[act.type];
       FC.Sound.kick(isShot ? 1 : (T && T.loft ? 0.75 : 0.5), (T && T.t0 ? T.t0 : 0) * dur / 1000);
@@ -1004,10 +1007,6 @@
     if (lt.goalFor >= 0) {
       const ours = lt.goalFor === UI.match.userTeam;
       FC.Sound.goal(ours);
-      if (FC.Profile.settings().fx !== false) {
-        const pw = $('pitchwrap'); pw.classList.remove('shake'); void pw.offsetWidth; pw.classList.add('shake');
-        burst(lt.goalFor === 0 ? UI.match.m.L : 0, UI.match.m.W / 2, ours ? ['#ffd21a', '#ffffff', '#2f9e44', '#1d3fd9'] : ['#2b2b2b', '#777', '#bbb'], 110, 1.0);
-      }
     } else {
       if (evT.has('save') || evT.has('miss')) FC.Sound.ooh();
       if (evT.has('tkl') || evT.has('int')) FC.Sound.tackle();
@@ -1033,46 +1032,11 @@
     renderAnalysis();
     renderCoachBox();
     if (UI.advHist) UI.advHist.push({ E: UI.lastE || 0, goal: lt.goalFor });
-    gradeFx(lt);
+    FC.Sound.grade(lt.eval?.cls);
     if (UI.match.duel) duelPaint();
     UI.dirty = true;
     if (UI.match.puzzle) puzzleResult();
     else if (UI.match.over) { const m = UI.match; setTimeout(() => { if (UI.match === m) showReview(); }, 1100); }
-  }
-
-  // ---- эффекты: частицы (конфетти на гол, искры на сильный ход) и «всплытие» значка оценки
-  function burst(x, y, colors, n, power) {
-    const parts = [];
-    for (let k = 0; k < n; k++) {
-      const a = Math.random() * Math.PI * 2, v = (0.35 + Math.random()) * 9 * power;
-      parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 6 * power, c: colors[k % colors.length], r: 2 + Math.random() * 3, rot: Math.random() * 6 });
-    }
-    UI.fx = { t0: performance.now(), dur: 1500 + 400 * power, parts };
-  }
-  function gradeFx(lt) {
-    const cls = lt.eval && lt.eval.cls;
-    FC.Sound.grade(cls);
-    if (FC.Profile.settings().fx === false) return;
-    UI.popT = performance.now();
-    if (cls === 'brilliant' || cls === 'great') {
-      const m = UI.match, i = lt.team ? (lt.eval.items.find((it) => it.ev.cls === cls) || {}).i : m.userIdx;
-      if (i != null && i >= 0) burst(m.players[i].x, m.players[i].y, cls === 'brilliant' ? ['#1baca6', '#7fe3dd', '#ffffff'] : ['#5b8baf', '#a9c8e0', '#ffffff'], 36, 0.45);
-    }
-  }
-  function drawFx(now) {
-    const fx = UI.fx; if (!fx) return;
-    const t = (now - fx.t0) / 1000;
-    if (t * 1000 > fx.dur) { UI.fx = null; return; }
-    const R = UI.R, g = R.ctx, s = R.s;
-    g.save();
-    for (const p of fx.parts) {
-      const x = p.x + p.vx * t, y = p.y + p.vy * t + 9 * t * t; // «гравитация» в метрах
-      g.globalAlpha = Math.max(0, 1 - t * 1000 / fx.dur);
-      g.fillStyle = p.c;
-      g.save(); g.translate(R.X(x), R.Y(y)); g.rotate(p.rot + t * 6);
-      g.fillRect(-p.r, -p.r * 0.5, p.r * 2, p.r); g.restore();
-    }
-    g.restore();
   }
 
   // ============================================================ loop & draw
@@ -1171,17 +1135,17 @@
   const FX_DUR = { slide: 0.35, dive: 0.35, feint: 0.5, roulette: 0.35, elastico: 0.32, rainbow: 0.3, header: 0.22, volley: 0.22, post: 0.28 };
   function fxStart(f) {
     if (f.kind === 'post') { if (FC.Sound.post) FC.Sound.post(); else FC.Sound.tackle(); }
-    if (f.kind === 'net' && FC.Profile.settings().fx !== false) UI.netFx = { t0: performance.now(), x: f.x, y: f.y };
+    if (f.kind === 'net' && FC.Presentation.actionFx(UI,f)) UI.netFx = { t0: performance.now(), x: f.x, y: f.y };
   }
   function animFx(a, t, now) {
     const out = { pl: {}, world: [] };
     if (!a.fx || !UI.anim) return out;
-    const on = FC.Profile.settings().fx !== false, r = UI.R.pr;
+    const r = UI.R.pr;
     const fired = UI.anim.fired || (UI.anim.fired = {});
     const pf = (i) => out.pl[i] || (out.pl[i] = {});
     a.fx.forEach((f, idx) => {
       if (t >= f.t && !fired[idx]) { fired[idx] = 1; fxStart(f); }
-      if (!on || f.kind === 'net') return;
+      if (f.kind === 'net' || !FC.Presentation.actionFx(UI,f)) return;
       if (f.kind === 'stun') { if (t >= f.t && f.i != null) pf(f.i).stars = (now / 900) % 1; return; }
       const t0 = f.kind === 'header' ? f.t - 0.06 : f.t, dur = FX_DUR[f.kind] || 0.3;
       if (t < t0 || t > t0 + dur) return;
@@ -1272,7 +1236,7 @@
     const m = UI.match; if (!m) return;
     R.defer = []; // подсказки (тип удара, «в створ», «точный пас»…) рисуем поверх игроков
     const n = m.players.length;
-    let px, py, ballPos = null, fxs = null;
+    let px, py, ballPos = null, fxs = null, hidden = -1;
     if (UI.anim) {
       const a = UI.anim.a;
       const t = M.clamp((now - UI.anim.t0) / UI.anim.dur, 0, 1), e = ease(t);
@@ -1280,21 +1244,9 @@
       animPos(a, t, e, px, py);
       fxs = animFx(a, t, now);
       ballPos = ballAt(a, e, px, py);
-      if (ballPos && FC.Profile.settings().fx !== false) {
-        const tr = UI.trail || (UI.trail = []);
-        tr.push({ x: ballPos.x, y: ballPos.y, l: ballPos.lift || 0 });
-        if (tr.length > 16) tr.shift();
-        const g = R.ctx;
-        g.save();
-        tr.forEach((p, k) => {
-          const a = (k + 1) / tr.length;
-          g.globalAlpha = 0.35 * a; g.fillStyle = UI.anim.shot ? '#ffb38a' : '#ffffff';
-          g.beginPath(); g.arc(R.X(p.x), R.Y(p.y) - p.l * R.s, Math.max(2, R.pr * 0.3 * a), 0, Math.PI * 2); g.fill();
-        });
-        g.restore();
-      }
-      // ваш ход — полупрозрачной стрелкой (в «Матче целиком» — без стрелок)
-      if (!UI.rpCinema) drawTurnActs(UI.lastTurn, 0.35, false);
+      hidden = FC.Presentation.motion(UI,R,a,e,px,py,ballPos) ?? -1;
+      // ваш ход — полупрозрачной стрелкой (в повторе и «Матче целиком» — без стрелок)
+      if (!UI.rpCinema && !UI.anim.replay && hidden < 0) drawTurnActs(UI.lastTurn, 0.35, false);
     } else if (UI.state === 'goal' || UI.rpHold) {
       const a = UI.lastTurn.anim; px = a.to.x; py = a.to.y;
       ballPos = ballAt(a, 1, px, py);
@@ -1380,7 +1332,7 @@
       const bh = bendHandles();
       if (bh) R.pathHandles(bh.mids.map((q) => [q.x, q.y]), bh.pts.slice(1, 1 + bh.nv), C().run);
     }
-    if (UI.viewPrev && UI.lastTurn) {
+    if (UI.viewPrev && UI.lastTurn && !UI.anim?.replay) {
       if (UI.lastTurn.other) drawTurnActs({ team: true, before: UI.lastTurn.before, orders: UI.lastTurn.other }, 0.35, false);
       drawTurnActs(UI.lastTurn, 1, false);
       if (UI.lastTurn.team) {
@@ -1397,21 +1349,24 @@
       else R.netRipple(UI.netFx.x, UI.netFx.y, (1 - k) * (0.6 + 0.4 * Math.cos(k * 16)));
     }
     // игроки; оглушённый после длинного финта — со звёздочками (в анимации — с момента финта)
-    const fxOn = st.fx !== false;
     for (let i = 0; i < n; i++) {
       const p = m.players[i];
       const hl = live && UI.hover === i && i !== cu() && (team() ? mine(i) : hasBall() && p.team === m.userTeam);
       const pp = UI.viewPrev ? Object.assign({}, p, { down: UI.lastTurn.before.down[i], stunned: 0 }) : p;
-      R.player(pp, px[i], py[i], { labels: st.labels, highlight: hl, sel: live && team() && i === UI.sel, stun: !!pp.stunned, stars: !(UI.anim && fxOn), fx: fxs ? fxs.pl[i] : null });
+      if (i === hidden) continue;
+      R.player(pp, px[i], py[i], { labels: st.labels, highlight: hl, sel: live && team() && i === UI.sel, stun: !!pp.stunned, stars: !fxs?.pl[i]?.stars, fx: fxs ? fxs.pl[i] : null });
     }
-    if (fxs) drawWorldFx(fxs.world, px, py);
-    if (ballPos) R.ball(ballPos.x, ballPos.y, ballPos.lift || 0);
-    if (UI.lastTurn && (live || UI.viewPrev)) {
+    if (fxs) drawWorldFx(fxs.world.filter(f => f.i !== hidden), px, py);
+    if (ballPos) {
+      R.ctx.save();
+      R.ball(ballPos.x, ballPos.y, ballPos.lift || 0);
+      R.ctx.restore();
+    }
+    if (UI.lastTurn && !UI.anim?.replay && (live || UI.viewPrev)) {
       const pk = UI.popT && live ? M.clamp((now - UI.popT) / 450, 0, 1) : 1;
       const sc = pk < 1 ? (pk < 0.4 ? 0.2 + pk / 0.4 * 1.4 : 1.6 - 0.6 * (pk - 0.4) / 0.6) : 1;
       if (UI.lastTurn.team) { for (const it of UI.lastTurn.eval.items) R.badge(px[it.i], py[it.i], it.ev.cls, sc); } else R.badge(px[m.userIdx], py[m.userIdx], UI.lastTurn.eval.cls, sc);
     }
-    drawFx(now);
     FC.Marks.draw(R);
     if (late.length) {
       // препятствия: фишки игроков, их подписи ролей и мяч
@@ -1924,8 +1879,8 @@
     if (stun.length) extra += `<div class="warn">Оглушён после длинного финта: ${stun.join(', ')} — этот ход почти не двигается и не отбирает мяч.</div>`;
     if (m.duel) extra += UI.duel ? '<div class="note">' + esc(duelStatus()[1]) + '</div>' : '';
     else extra += '<div class="note">Соперник: '+esc(FC.Tactics.styles[FC.Tactics.activeStyle(m,1-m.userTeam)]||'Баланс')+' · '+esc(FC.RemoteAI.status)+'</div>';
-    const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + (m.gkAI !== false ? ' ИИ-вратарь возвращается на позицию.' : ' ИИ-вратарь отключён, вратарь управляется вручную.');
-    $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Тренер${ps ? ' · выбран №' + ps.num + ' ' + posOf(ps) : ''}</span></div><div class="sit-sub">${text} ${idle}</div>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
+    const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + (!m.m.gk ? '' : m.gkAI !== false ? ' Вратарь возвращается сам.' : ' Управляйте вратарём вручную.');
+    $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Тренер${ps ? ' · выбран №' + ps.num + ' ' + posOf(ps) : ''}</span></div><details ${UI.sitOpen?"open":""}><summary>Управление и подсказки</summary><div class="sit-sub">${text} ${idle}</div></details>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
   }
   function renderSit() {
     if (team()) { renderSitTeam(); return; }
@@ -1987,7 +1942,7 @@
         if (pl.dtype && FC.DRIBBLE_TYPES[pl.dtype]) h += `<div class="note">${esc(FC.DRIBBLE_TYPES[pl.dtype].desc)}</div>`;
       }
       if (!po && LS && LS.title) h += `<div class="note">${esc(LS.title)}</div>`;
-      h += '<div class="note">Пас: клик по партнёру — меню пасов (двойной клик — сразу пас низом).</div>';
+      h += '<div class="note">Двойное нажатие на партнёра — быстрый пас низом.</div>';
       if (!po) {
         h += `<div class="act-row"><span class="lbl">Удар по воротам</span><button id="btnShot" class="${pl.shotOpen || (pl.ball && pl.ball.kind === 'shot') ? 'on' : ''}">⚽ Удар <kbd>S</kbd></button></div>`;
         if (pl.shotOpen || (pl.ball && pl.ball.kind === 'shot')) {
@@ -2044,6 +1999,7 @@
     h += `<button id="btnGo" class="primary">${UI.state === 'waiting' ? 'Изменить приказы' : (UI.comboDraft ? 'Сохранить комбинацию' : 'Сделать ход') + ' <kbd>Enter</kbd>'}</button>`;
     $('actions').innerHTML = h;
     bindCombo();bindTactics();
+    FC.Presentation.actions(UI,cu(),passOnly(),select);
     $('actions').querySelectorAll('[data-sel]').forEach((b) => (b.onclick = () => select(+b.dataset.sel)));
     const bra = $('btnResetAll'); if (bra) bra.onclick = resetPlan;
     const gkToggle = $('btnGkAI'); if (gkToggle) gkToggle.onclick = () => { m.gkAI = m.gkAI === false; resetPlan(); renderActions(); renderSit(); UI.dirty = true; };
@@ -2553,7 +2509,7 @@
     const lt = UI.turnLog[k];
     if (UI.rpSide !== 'foe' || !lt.foe) return Object.assign({}, lt, { other: lt.foe && lt.foe.orders });
     const ev = lt.foe.eval || noEval(lt);
-    return Object.assign({}, lt, { orders: lt.foe.orders, eval: ev, targets: ev.targets, other: lt.orders, desc: '' });
+    return Object.assign({}, lt, { orders: lt.foe.orders, localGrades: lt.eval.items, eval: ev, targets: ev.targets, other: lt.orders, desc: '' });
   }
   function renderReplayBar() {
     const N = UI.turnLog.length, duel = !!UI.match.duel, kms = keyMoments().map((x) => x.k);
@@ -2600,7 +2556,7 @@
   }
   function showReplayTurn() {
     const k = UI.replayK, lt = UI.lastTurn = replayTurn(k), foe = UI.rpSide === 'foe', duel = !!UI.match.duel, quick = UI.rpPlay;
-    UI.viewPrev = true; UI.anim = null; UI.rpHold = false; UI.popT = 0; UI.anOpen = true; UI.cbOpen = false; FC.Marks.reset();
+    UI.viewPrev = true; UI.anim = null; UI.rpHold = false; UI.anOpen = true; UI.cbOpen = false; FC.Marks.reset();
     $('goalflash').classList.add('hidden');
     const vb = $('viewbanner'); vb.classList.toggle('hidden', quick);
     vb.innerHTML = `<b class="c-run">Синим</b> — ${foe ? 'приказы соперника' : 'ваш ход'}, <b class="c-ghost">бирюзовым</b> — лучше${duel ? ', бледным — ' + (foe ? 'ваши приказы' : 'приказы соперника') : ''}`;
@@ -2660,7 +2616,7 @@
   function playReplay() {
     if (UI.state !== 'replay' || UI.anim) return;
     clearTimeout(UI.rpTimer);
-    UI.viewPrev = false; UI.rpHold = false; UI.trail = []; $('viewbanner').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
+    UI.viewPrev = false; UI.rpHold = false; $('viewbanner').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
     UI.anim = { t0: performance.now(), dur: 1200 / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
   }
   function replayAnimEnd() {
@@ -2781,7 +2737,7 @@
       ${chk('trails', 'Следы движения за прошлый ход')}
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
       ${chk('quiet', 'Тихий режим: после хода — только оценка и одна строка (подробности по клику)')}
-      ${chk('fx', 'Эффекты: замедление удара, след мяча, конфетти и встряска на гол')}
+      <div id="mlRewards"></div>
       ${chk('online', 'Друзья видят, что я в игре, и могут позвать в матч')}
       ${chk('sound', 'Звук')}
       ${chk('crowd', 'Шум трибун во время матча')}
@@ -2790,6 +2746,7 @@
       <div class="form-row"><label>Адрес сервера онлайн-рейтинга <small class="note">(необязательно, когда выложите сайт)</small><br><input type="text" id="inServer" placeholder="https://ваш-сайт.ru" value="${esc(s.serverUrl || '')}" style="width:100%"></label></div>
 ${remoteSettings()}
       <div class="panel-foot"><button class="danger" id="btnResetProfiles">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
+    FC.Presentation.stylePicker();
     bindRemoteSettings();
     $('selSpeed').value = s.speed;
     $('selTheme').value = s.theme; $('selTheme').onchange = (e) => setTheme(e.target.value);
@@ -2831,7 +2788,7 @@ ${remoteSettings()}
       <h3>Режим «Тренер»</h3>
       <p>Вы командуете <b>всеми</b> своими игроками, ИИ играет только за соперника. Тяните стрелку от любого своего игрока — это приказ ему. Клик по игроку — выбрать его (<kbd>Tab</kbd> — следующий), выбранный обведён жёлтым. Когда выбран владелец мяча, клик по партнёру открывает меню пасов (там же кнопка «Выбрать», чтобы дать партнёру забег). Пас «в ноги» идёт туда, куда бежит партнёр по вашему приказу, — так строятся комбинации. <kbd>Shift</kbd>+стрелка двигает всю линию игрока (защиту, полузащиту, атаку), <kbd>Ctrl</kbd>+стрелка — всех полевых.</p>
       <p>Перед матчем выберите, что делают игроки без приказа: <b>стоят на месте</b> (полный контроль, оценивается каждый) или <b>держат позицию сами</b> (играют как ИИ и не оцениваются). Каждый приказ оценивается так же, как в обычном режиме, — относительно лучшего хода этого игрока при ваших приказах остальным. Ход команды — средняя точность (владелец мяча считается дважды). Все рейтинговые режимы используют единый рейтинг.</p>
-<h3>Новая тактика и защита</h3><p>Панель «Тактика» задаёт общую оборону. Выносливости и темпа в игре нет — это шахматы в стиле футбола. «Сдерживать и страховать» распределяет опеку, «Прессинг и опека» посылает ближних к мячу. Любую стрелку можно поправить. Переключатель групп заменяет Shift/Ctrl на телефоне. Зоны с вашей схемы зеркально показаны у чужих ворот.</p><h3>Комбинации тренера</h3><p>Кнопка «Спланировать комбинацию» позволяет задать до четырёх фаз на поле. В каждой фазе задайте пас, приём и забеги игроков, затем нажмите «Следующая фаза». Это схема успешного исполнения, а не прогноз действий соперника. Сохраните комбинацию и выполняйте фазы клавишей Enter. Между ходами приказы можно менять; при потере мяча, другом получателе или стандарте цепочка прекращается. «Назад» возвращает к предыдущей фазе для исправлений.</p>
+<h3>Новая тактика и защита</h3><p>Панель «Тактика» задаёт общую оборону. Выносливости и темпа в игре нет — это шахматы в стиле футбола. «Сдерживать и страховать» распределяет опеку, «Прессинг и опека» посылает ближних к мячу. Любую стрелку можно поправить. Переключатель групп заменяет Shift/Ctrl на телефоне.</p><h3>Комбинации тренера</h3><p>Кнопка «Спланировать комбинацию» позволяет задать до четырёх фаз на поле. В каждой фазе задайте пас, приём и забеги игроков, затем нажмите «Следующая фаза». Это схема успешного исполнения, а не прогноз действий соперника. Сохраните комбинацию и выполняйте фазы клавишей Enter. Между ходами приказы можно менять; при потере мяча, другом получателе или стандарте цепочка прекращается. «Назад» возвращает к предыдущей фазе для исправлений.</p>
       <h3>Задачи, карьера, разбор</h3>
       <ul>
         <li><b>🧩 Задачи</b> — позиции из матчей, где есть один явно сильный ход. Один ход — решено, если он оценён как «Лучший» или выше. У задач свой рейтинг и серии; подбираются под ваш уровень.</li>
@@ -2988,7 +2945,7 @@ ${remoteSettings()}
     const m=UI.match,name=UI.mobileWindow;
     if(!m||!['roster','pass','defend'].includes(name))return;
     const list=m.players.map((p,i)=>({p,i})).filter(({p,i})=>name==='defend'?p.team!==m.userTeam:p.team===m.userTeam&&(name!=='pass'||i!==cu()));
-    $('mobileRoster').innerHTML='<p class="note">'+(name==='pass'?'Выберите получателя, затем тип передачи.':name==='defend'?'Выберите соперника. Приказ получит выбранный вами игрок.':'Выберите игрока крупной кнопкой, затем задайте движение на поле или откройте «Действия».')+'</p><div class="mobile-roster-grid">'+list.map(({p,i})=>`<button data-mobile-player="${i}" class="${i===cu()?'on':''}"><b>№${p.num}${m.ball.owner===i?' ⚽':''}</b><span>${esc(FC.ROLES[p.role].name)}</span><small>Силы ${Math.round(p.stamina??100)}%${hasOrder(i)?' · приказ задан':''}</small></button>`).join('')+'</div>';
+    $('mobileRoster').innerHTML='<p class="note">'+(name==='pass'?'Выберите получателя, затем тип передачи.':name==='defend'?'Выберите соперника. Приказ получит выбранный вами игрок.':'Выберите игрока крупной кнопкой, затем задайте движение на поле или откройте «Действия».')+'</p><div class="mobile-roster-grid">'+list.map(({p,i})=>`<button data-mobile-player="${i}" class="${i===cu()?'on':''}"><b>№${p.num}${m.ball.owner===i?' ⚽':''}</b><span>${esc(FC.ROLES[p.role].name)}</span><small>${hasOrder(i)?'Приказ задан':'Без приказа'}</small></button>`).join('')+'</div>';
   }
   function syncMobile(){
     const active=!UI.screen&&!!(UI.match||UI.state==='pick');
@@ -3353,7 +3310,7 @@ ${remoteSettings()}
     else if (m.t === 'again') { duelCard(d, m); d.foeAgain = true; duelAgainNote(d); duelAgainTry(d); }
     else if (d.flag >= 0) return;
     else if (m.t === 'go' && m.seq === d.seq) { d.goSeq = d.seq; duelClockSync(d); }
-    else if (m.t === 'turn' && m.seq === d.seq) { d.foeTurn = { input: m.input, tactics: m.tactics }; d.foeReady = true; duelClockSync(d); duelPaint(); duelTry(d); }
+    else if (m.t === 'turn' && m.seq === d.seq) { d.foeTurn = { input: m.input, tactics: m.tactics, shared: FC.Presentation.readShare(m.shared) }; d.foeReady = true; duelClockSync(d); duelPaint(); duelTry(d); }
     else if (m.t === 'unready' && m.seq === d.seq && !d.busy) { d.foeTurn = null; d.foeReady = false; duelClockSync(d); duelPaint(); }
   }
   function duelFromHost(d, m) {
@@ -3407,7 +3364,7 @@ ${remoteSettings()}
   const duelSend = (d) => d.net.send(Object.assign({ t: 'turn', game: d.game }, d.mine));
   function duelSubmit(input) {
     const d = UI.duel; if (!d || d.phase !== 'match') return;
-    d.mine = FC.Combos.copy({ seq: d.seq, input, tactics: UI.match.tactics });
+    d.mine = FC.Combos.copy({ seq: d.seq, input, tactics: UI.match.tactics, shared: FC.Presentation.share() });
     UI.state = 'waiting'; closePassMenu(); UI.drag = null; UI.pending = null; UI.dirty = true;
     if (d.role === 'host') d.net.send({ t: 'foe', game: d.game, seq: d.seq, ready: true }); else duelSend(d);
     duelClockSync(d); renderActions(); renderHint(); duelPaint();
@@ -3433,6 +3390,8 @@ ${remoteSettings()}
         d.net.send(duelStartMsg(d)); duelClockSync(d, true);
         refreshAll(); duelPaint(); return;
       }
+      pk[1].shared = d.mine.shared;
+      pk[0].shared = d.foeTurn.shared;
       d.last = pk[1]; d.state = pk[0].state;
       d.net.send({ t: 'result', game: d.game, seq: d.seq, packet: pk[1] });
       Object.assign(d, { seq: d.seq + 1, mine: null, foeTurn: null, foeReady: false, busy: false, turnAt: Date.now() });
@@ -3453,6 +3412,12 @@ ${remoteSettings()}
     let orders = {}, ev = { team: true, items: [], acc: null, cls: null, targets: { x: pos.x, y: pos.y } };
     try { const r = await FC.Duel.evaluate(m, pk, (a, b) => hint(`: ${a}/${b}…`)); orders = r.orders; ev = r.eval; } catch (e) { console.error(e); }
     if (UI.match !== m) return;
+    const shared = FC.Presentation.readShare(pk.shared);
+    let foeResult;
+    if (shared) {
+      try { foeResult = await FC.Duel.evaluateFoe(m, raw.pre, raw.pk); } catch (e) { console.error(e); }
+      if (UI.match !== m) return;
+    }
     FC.Duel.apply(m, pk.state); UI._W = null;
     if (m.resign >= 0 || (UI.duel && UI.duel.flag >= 0)) m.over = true; // время вышло, пока этот ход ещё показывали
     m.history.push({ turn: m.turn - 1, minute: before.minute, orders, eval: ev, events: pk.events, score: m.score.slice() });
@@ -3460,10 +3425,14 @@ ${remoteSettings()}
     UI.lastTurn = { before, orders, eval: ev, desc, events: pk.events, anim: pk.anim, goalFor: pk.goalFor, team: true, targets: ev.targets };
     // приказы соперника храним для разбора: до конца матча они нигде не показываются
     const foe = {}; Object.keys(pk.orders).forEach((k) => { if (m.players[k].team !== m.userTeam) foe[k] = pk.orders[k]; });
-    UI.turnLog.push(Object.assign(UI.lastTurn, { foe: { orders: foe, eval: null }, raw }));
+    if (foeResult) {
+      UI.lastTurn.shared = shared;
+      UI.lastTurn.sharedPlayers = foeResult.eval.items.filter(it => ['great','brilliant'].includes(it.ev.cls)).map(it => it.i);
+    }
+    UI.turnLog.push(Object.assign(UI.lastTurn, { foe: { orders: foe, eval: foeResult?.eval || null }, raw: foeResult ? null : raw }));
     UI.history.unshift({ minute: before.minute, cls: ev.cls, acc: ev.acc, items: ev.items.map((it) => ({ num: it.num, cls: it.ev.cls })), desc, events: pk.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
     UI.undo = null;
-    startAnim({ res: { act: pk.act, anim: pk.anim, o: { via: pk.via } } });
+    startAnim({ res: { act: pk.act, anim: pk.anim, o: { via: pk.via ? { kind: pk.viaKind } : null } } });
     duelPaint();
   }
 

@@ -147,7 +147,7 @@
       },
       goalFor: pk.goalFor === 0 || pk.goalFor === 1 ? pk.goalFor : -1,
       act: a && ((a.kind === 'pass' && has(FC.PASS_TYPES, a.type)) || (a.kind === 'shot' && has(FC.SHOT_TYPES, a.type))) ? { kind: a.kind, type: a.type } : null,
-      via: !!pk.via, state: cleanState(match, pk.state)
+      shared: pk.shared, viaKind: ['onetouch','onetouchHigh','dummy'].includes(pk.viaKind) ? pk.viaKind : null, via: !!pk.via, state: cleanState(match, pk.state)
     };
   };
 
@@ -188,7 +188,7 @@
       orders, graded, acts: plan.acts.map((a) => [a.tx, a.ty]), tactics: tc, goalFor: res.goalFor,
       anim: { from: { x: arr(res.anim.from.x), y: arr(res.anim.from.y) }, to: { x: arr(res.anim.to.x), y: arr(res.anim.to.y) }, ball: res.anim.ball, owner: res.anim.owner, arrive: res.anim.arrive, fx: res.anim.fx, paths: res.anim.paths },
       act: res.act && (res.act.kind === 'pass' || res.act.kind === 'shot') ? { kind: res.act.kind, type: res.act.type } : null,
-      via: !!(res.o && res.o.via), state: D.snapshot(white)
+      viaKind: res.o?.recvFail ? null : res.o?.via?.kind, via: !!(res.o && res.o.via), state: D.snapshot(white)
     });
     return [Object.assign({ events: res.events }, common), Object.assign({ events: resB.events }, common)];
   };
