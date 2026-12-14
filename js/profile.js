@@ -122,6 +122,7 @@
     if (p.history.length > 200) p.history.shift();
     P.save();
     P.pushOnline(p);
+    if (FC.Social && FC.Social.reportRate) FC.Social.reportRate(delta, summary.result); // общий рейтинг на сервере
     P.upgrade(p);
     return { before, after: p.elo, delta, S, E };
   };

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="css/style.css?v=20261214-merge3">
   <link rel="stylesheet" href="css/mobile.css?v=20261214-merge3">
   <link rel="stylesheet" href="css/presentation.css?v=20261214-merge3">
+  <link rel="stylesheet" href="css/social.css?v=20261214-merge3">
   <meta name="theme-color" content="#237a34">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -101,6 +102,7 @@
         <button id="mlLearn">Как играть · 4 примера ↓</button><h2>Играть</h2><button class="primary big" data-go="setup">Матч с ИИ <small>Выбрать формат, сложность и команду →</small></button>
         <button data-go="duel">Матч с другом <small>Создать комнату или войти по ссылке →</small></button>
         <div class="menu-row"><button id="btnMenuCareer">Карьера</button><button id="btnMenuPuzzles">Задачи</button></div>
+        <button data-go="debuts">📚 Дебюты игроков</button>
         <h2>Мой раздел</h2><div class="menu-row"><button data-go="friends" id="btnMenuFriends">👥 Друзья</button><button data-go="matches">Мои матчи</button></div>
         <button data-go="account" id="btnMenuAccount" class="hidden">🔑 Вход и регистрация</button>
         <button data-go="profile">Профиль и рейтинг</button>
@@ -144,6 +146,13 @@
     <div class="panel wide">
       <div class="panel-head"><h2>Мои матчи</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
       <div id="matchesBody"></div>
+    </div>
+  </div>
+
+  <div id="screen-debuts" class="screen hidden">
+    <div class="panel wide">
+      <div class="panel-head"><h2>📚 Дебюты игроков</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
+      <div id="debutsBody"></div>
     </div>
   </div>
 
@@ -227,6 +236,7 @@
   <script src="js/marks.js?v=20261214-merge3"></script>
   <script src="js/combos.js?v=20261214-merge3"></script>
   <script src="js/debuts.js?v=20261214-merge3"></script>
+  <script src="js/social.js?v=20261214-merge3"></script>
   <script src="js/analysis.js?v=20261214-merge3"></script>
   <script src="js/archive.js?v=20261214-merge3"></script>
   <script src="js/views.js?v=20261214-merge3"></script>

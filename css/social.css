@@ -1,0 +1,37 @@
+/* MatchLab — профиль, топ, дебюты игроков, трансляции */
+.ml-ava { display: inline-grid; place-items: center; width: var(--s); height: var(--s); border-radius: 50%; font-size: calc(var(--s) * 0.56); line-height: 1; flex: none; vertical-align: middle; box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+.ml-cc { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: rgba(127,127,127,.18); vertical-align: middle; }
+.ml-card-edit { display: grid; gap: 8px; margin-bottom: 8px; }
+.ml-card-edit label { display: block; font-size: 13px; }
+.ml-card-edit input, .ml-card-edit select, .ml-card-edit textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.ml-card-top { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
+.ml-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ml-pick { display: flex; flex-wrap: wrap; gap: 4px; }
+.ml-pick button { width: 40px; height: 40px; min-width: 40px; padding: 0; font-size: 20px; border-radius: 10px; }
+.ml-pick button.on { outline: 3px solid #2f9e44; outline-offset: 1px; }
+.ml-colors button { border-radius: 50%; width: 32px; height: 32px; min-width: 32px; border: 0; }
+.ml-top tr[data-player] { cursor: pointer; }
+.ml-top tr[data-player]:hover td { background: rgba(47,158,68,.10); }
+.ml-who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+.ml-who small { opacity: .75; }
+.ml-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 10px; }
+.ml-bar .tabs { margin: 0; }
+.ml-debut { display: flex; width: 100%; gap: 10px; align-items: flex-start; text-align: left; margin: 0 0 6px; padding: 10px; }
+.ml-debut > span:nth-child(2) { flex: 1; display: grid; gap: 2px; }
+.ml-debut small, .ml-about { opacity: .8; font-size: 13px; font-weight: 400; }
+.ml-counts { font-size: 13px; text-align: right; white-space: nowrap; }
+#dbLike.on { background: #e03131; color: #fff; }
+.ml-comments { display: grid; gap: 8px; margin: 6px 0 10px; }
+.ml-comment { display: flex; gap: 8px; align-items: flex-start; }
+.ml-comment > div { flex: 1; }
+.ml-comment p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ml-modal { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(0,0,0,.55); padding: 12px; }
+.ml-modal-card { position: relative; width: min(520px, 100%); max-height: calc(100dvh - 24px); overflow: auto; background: var(--panel, #fff); color: inherit; border-radius: 14px; padding: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.35); }
+[data-theme="dark"] .ml-modal-card { background: #1f2630; }
+.ml-close { position: absolute; top: 8px; right: 8px; }
+.ml-watch .ml-modal-card { width: min(980px, 100%); }
+.ml-watch-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.ml-watch-head b { font-size: 22px; }
+.ml-watch-pitch { position: relative; width: 100%; height: min(62dvh, 520px); margin-top: 6px; }
+.ml-watch-pitch canvas { display: block; }
+@media (max-width: 600px) { .ml-row { grid-template-columns: 1fr; } .ml-who { max-width: 150px; } }

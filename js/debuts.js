@@ -69,6 +69,29 @@
     const all = store(), k = all.findIndex((d) => d.id === id);
     if (k >= 0) { all.splice(k, 1); FC.Profile.save(); }
   };
+  // Все свои дебюты (для публикации в разделе «Дебюты»).
+  D.all = () => store().slice();
+  // Дебют из общего раздела: d — { name, mode, formation, login, data: { phases, own } } с сервера.
+  // Берём только числа, строки и флаги — приказы потом всё равно проверяет движок.
+  const plain = (v, depth) => {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+    if (typeof v === 'string') return v.slice(0, 40);
+    if (typeof v === 'boolean' || v == null) return v;
+    if (depth > 5 || typeof v !== 'object') return null;
+    if (Array.isArray(v)) return v.slice(0, 40).map((x) => plain(x, depth + 1));
+    const o = {};
+    for (const k of Object.keys(v).slice(0, 40)) if (/^[A-Za-z0-9_]{1,24}$/.test(k)) o[k] = plain(v[k], depth + 1);
+    return o;
+  };
+  D.addShared = function (d) {
+    if (!d || !FC.MODES[d.mode] || !FC.FORMATIONS[d.mode][d.formation] || !d.data || !Array.isArray(d.data.phases) || !d.data.phases.length) return null;
+    const all = store();
+    const x = { id: 'd' + Date.now().toString(36), name: String(d.name || 'Дебют').slice(0, 32), key: d.mode + '|' + d.formation, own: !!d.data.own, phases: plain(d.data.phases.slice(0, 4), 0), t: Date.now(), from: String(d.login || '').slice(0, 20) };
+    all.push(x);
+    while (all.length > D.max) all.shift();
+    FC.Profile.save();
+    return x;
+  };
   // Фазы дебюта в координатах текущего матча (или null, если не подходит к позиции).
   D.phases = function (match, id) {
     const d = store().find((x) => x.id === id);

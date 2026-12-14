@@ -9,7 +9,7 @@
   const SPEED = { slow: 1500, normal: 950, fast: 550 };
   const PASS_ONLY = { throw: 1, goalkick: 1, gk: 1, corner: 1, kick: 1 };
   const RESTART_NAMES = { throw: 'Аут', goalkick: 'Удар от ворот', gk: 'Мяч у вратаря', corner: 'Угловой', kick: 'Начальный удар', free: 'Штрафной' };
-  const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'career', 'duel', 'report', 'matches', 'friends', 'account'];
+  const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'career', 'duel', 'report', 'matches', 'friends', 'account', 'debuts'];
 
   // ============================================================ init & screens
   UI.init = function () {
@@ -60,6 +60,8 @@
     if (name === 'matches') renderMatches();
     if (name === 'friends') renderFriends();
     if (name === 'account') renderAccount();
+    if (name === 'debuts') FC.Social.renderDebuts($('debutsBody'));
+    if (name === 'menu') FC.Social.castStop();
     if (name === 'review') duelAgainPaint();
     if (!name) { UI.R.resize(); UI.dirty = true; }
   };
@@ -91,7 +93,7 @@
   // ============================================================ menu
   function renderMenu() {
     const p = FC.Profile.cur();
-    $('menuProfile').innerHTML = `<span>👤 ${esc(p.name)}</span><span class="badge" title="Один рейтинг на все режимы: один игрок, тренер и матчи с друзьями">Рейтинг ${p.elo || 1200}</span><span class="badge" title="Рейтинг задач">🧩 ${p.puzElo || 1200}</span>`;
+    $('menuProfile').innerHTML = `<span>${FC.Social.ava(FC.Social.card(p).avatar, 26)} ${esc(p.name)}</span><span class="badge" title="Один рейтинг на все режимы: один игрок, тренер и матчи с друзьями">Рейтинг ${p.elo || 1200}</span><span class="badge" title="Рейтинг задач">🧩 ${p.puzElo || 1200}</span>`;
     const acc = FC.Account.me(); $('btnMenuAccount').classList.toggle('hidden', !FC.Account.on());
     $('btnMenuAccount').textContent = acc ? '🔑 Аккаунт: ' + acc.login : '🔑 Вход и регистрация';
     const asks = FC.Friends.requests().length, on = FC.Friends.list().filter((x) => FC.Friends.status(x.uid) === 'on').length;
@@ -198,6 +200,7 @@
     UI.preview = null;
     UI.history = []; UI.lastTurn = null; UI.viewPrev = false; UI.anim = null; UI.gifs = []; UI.undo = null;
     UI.turnLog = []; UI.advHist = [{ E: 0, goal: -1 }]; UI.ff = false; drawReset();
+    FC.Social.castStart();
     $('coachbox').classList.add('hidden');
     UI.state = 'play';
     UI.show(null);
@@ -901,7 +904,7 @@
     const tgX = Float64Array.from(out.plan.acts.map((a) => a.tx)), tgY = Float64Array.from(out.plan.acts.map((a) => a.ty));
     tgX[u] = ua.tx; tgY[u] = ua.ty;
     UI.lastTurn = { before, ua, eval: out.eval, desc, events: out.res.events, anim: out.res.anim, goalFor: out.res.goalFor, targets: { x: tgX, y: tgY } };
-    UI.turnLog.push(UI.lastTurn);
+    UI.turnLog.push(UI.lastTurn); FC.Social.castTurn();
     UI.history.unshift({ minute: before.minute, cls: out.eval.cls, desc, events: out.res.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
     UI.undo = m.puzzle ? null : snap;
     startAnim(out);
@@ -934,7 +937,7 @@
         const ev = out.eval;
         const desc = ev.items.length ? 'Оценено игроков: ' + ev.items.length : 'Без оценки: игроки играли сами';
         UI.lastTurn = { before, orders: out.orders, eval: ev, desc, events: out.res.events, anim: out.res.anim, goalFor: out.res.goalFor, team: true, targets: ev.targets };
-        UI.turnLog.push(UI.lastTurn);
+        UI.turnLog.push(UI.lastTurn); FC.Social.castTurn();
         UI.history.unshift({ minute: before.minute, cls: ev.cls, acc: ev.acc, items: ev.items.map((it) => ({ num: it.num, cls: it.ev.cls })), desc, events: out.res.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
         UI.undo = snap;
         startAnim(out);
@@ -2367,7 +2370,7 @@
       try { out = FC.Engine.playTurn(m, 'auto'); } catch (err) { console.error(err); break; }
       const tg = { x: Float64Array.from(out.plan.acts.map((a) => a.tx)), y: Float64Array.from(out.plan.acts.map((a) => a.ty)) };
       UI.lastTurn = { before, ua: out.ua, eval: out.eval, desc: '⏩ авто-ход', events: out.res.events, anim: out.res.anim, goalFor: out.res.goalFor, targets: tg };
-      UI.turnLog.push(UI.lastTurn);
+      UI.turnLog.push(UI.lastTurn); FC.Social.castTurn();
       UI.history.unshift({ minute: before.minute, cls: null, desc: '⏩ авто-ход', events: out.res.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
       UI.undo = null;
       startAnim(out, 0.55);
@@ -2686,7 +2689,7 @@
     const others = Object.values(P.data.profiles).filter((x) => x.id !== p.id);
     let h = `<div class="review-grid">
       <div>
-        <div class="form-row"><label>Имя игрока<br><input type="text" id="inName" maxlength="24" value="${esc(p.name)}" style="width:100%"></label><button id="btnSaveName" style="align-self:flex-end">Сохранить</button></div>
+        ${FC.Social.editorHtml(p)}
         <h3 style="margin:10px 0 4px">🏆 Рейтинг — один на все режимы</h3>
         <div class="stat-big"><div><b>${p.elo || 1200}</b><span>рейтинг</span></div><div><b>${p.games || 0}</b><span>матчей</span></div><div><b>${p.wins || 0}/${p.draws || 0}/${p.losses || 0}</b><span>В/Н/П</span></div><div><b>${p.bestAcc || 0}%</b><span>лучшая точность</span></div></div>
         ${sparkline(p.history || [])}
@@ -2699,36 +2702,13 @@
         <div class="form-row" style="margin-top:10px"><select id="selProfile" style="flex:1"><option value="">— сменить профиль —</option>${others.map((o) => `<option value="${o.id}">${esc(o.name)} (${o.elo} / ${o.eloT || 1200})</option>`).join('')}</select><button id="btnNewProfile">Новый профиль</button></div>
       </div>
       <div>
-        <div class="tabs"><button class="${tab === 'local' ? 'on' : ''}" id="tabLocal">Игроки</button><button class="${tab === 'coach' ? 'on' : ''}" id="tabCoach">Тренеры</button><button class="${tab === 'online' ? 'on' : ''}" id="tabOnline">Онлайн</button></div>
         <div id="lbBody"></div>
       </div></div>`;
     $('profileBody').innerHTML = h;
-    $('btnSaveName').onclick = () => { p.name = ($('inName').value || 'Игрок').trim().slice(0, 24) || 'Игрок'; P.save(); P.pushOnline(p); renderProfile(); };
+    FC.Social.bindEditor($('profileBody'), p);
     $('btnNewProfile').onclick = () => { const nm = prompt('Имя нового игрока:', 'Игрок ' + (Object.keys(P.data.profiles).length + 1)); if (nm) { P.create(nm.trim()); friendsSync(); renderProfile(); } };
     $('selProfile').onchange = (e) => { if (e.target.value) { P.data.current = e.target.value; P.save(); friendsSync(); renderProfile(); } };
-    $('tabLocal').onclick = () => renderProfile('local');
-    $('tabOnline').onclick = () => renderProfile('online');
-    $('tabCoach').onclick = () => renderProfile('coach');
-    const lbRow = (r, i) => `<tr class="${r.me ? 'me' : ''}${r.bot ? ' bot' : ''}"><td>${i + 1}</td><td>${r.bot ? r.icon + ' ' : ''}${esc(r.name)}</td><td><b>${r.elo}</b></td><td>${r.bot ? '—' : (r.games || 0)}</td><td>${r.bot ? '—' : (r.bestAcc || 0) + '%'}</td></tr>`;
-    const table = (rows) => `<table class="lb"><tr><th>#</th><th>Игрок</th><th>Эло</th><th>Матчи</th><th>Лучшая точность</th></tr>${rows.map(lbRow).join('')}</table>`;
-    if (tab === 'local') {
-      $('lbBody').innerHTML = table(P.leaderboard()) + '<p class="note">Для ориентира в таблице — рейтинги ИИ на каждом уровне сложности.</p>';
-    } else if (tab === 'coach') {
-      $('lbBody').innerHTML = table(P.leaderboard('team')) + '<p class="note">Рейтинг режима «Тренер», где вы управляете всей командой.</p>';
-    } else if (FC.Account.on()) {
-      $('lbBody').innerHTML = '<p class="note">Загрузка…</p>';
-      const mine = (FC.Account.me() || {}).login;
-      FC.Account.top().then((rows) => { $('lbBody').innerHTML = `<table class="lb"><tr><th>#</th><th>Игрок</th><th>Эло</th><th>Матчи</th></tr>${rows.map((r, i) => `<tr class="${r.login === mine ? 'me' : ''}"><td>${i + 1}</td><td>${esc(r.login)}</td><td><b>${+r.elo}</b></td><td>${+r.games}</td></tr>`).join('')}</table><p class="note">Эло матчей с друзьями у всех, кто зарегистрировался.</p>`; }).catch((e) => { $('lbBody').innerHTML = `<p class="note">${esc(e.message)}</p>`; });
-    } else if (!P.serverUrl()) {
-      $('lbBody').innerHTML = '<p class="note">Онлайн-рейтинг заработает, когда вы выложите игру вместе с сервером рейтинга (<code>server/leaderboard-server.js</code>) и укажете его адрес в настройках.</p>';
-    } else {
-      $('lbBody').innerHTML = '<p class="note">Загрузка…</p>';
-      P.fetchOnline().then((rows) => {
-        rows.forEach((r) => (r.me = r.id === p.id));
-        const coach = rows.filter((r) => r.elo != null).map((r) => Object.assign({}, r, { elo: r.elo, games: r.games, bestAcc: r.bestAcc })).sort((a, b) => b.elo - a.elo);
-        $('lbBody').innerHTML = '<h3 style="margin:4px 0">Игроки</h3>' + table(rows) + (coach.length ? '<h3 style="margin:12px 0 4px">Тренеры</h3>' + table(coach) : '');
-      }).catch((e) => { $('lbBody').innerHTML = `<p class="note">Не удалось загрузить: ${esc(e.message)}</p>`; });
-    }
+    FC.Social.renderTop($('lbBody'));
   }
 
   // ============================================================ settings
@@ -2738,6 +2718,7 @@
     $('settingsBody').innerHTML = `
       <div class="form-row"><label for="selTheme">Тема</label><select id="selTheme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="auto">Как в системе</option></select></div>
       ${chk('labels', 'Позиции игроков (GK, CB, ST…) над головой')}
+      ${chk('cast', 'Друзья могут смотреть мои матчи (с задержкой 2 хода и без моих приказов)')}
       ${chk('offside', 'Показывать линию офсайда (правила FIFA)')}
       ${chk('trails', 'Следы движения за прошлый ход')}
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
@@ -3425,7 +3406,7 @@ ${remoteSettings()}
       UI.lastTurn.shared = shared;
       UI.lastTurn.sharedPlayers = foeResult.eval.items.filter(it => ['great','brilliant'].includes(it.ev.cls)).map(it => it.i);
     }
-    UI.turnLog.push(Object.assign(UI.lastTurn, { foe: { orders: foe, eval: foeResult?.eval || null }, raw: foeResult ? null : raw }));
+    UI.turnLog.push(Object.assign(UI.lastTurn, { foe: { orders: foe, eval: foeResult?.eval || null }, raw: foeResult ? null : raw })); FC.Social.castTurn();
     UI.history.unshift({ minute: before.minute, cls: ev.cls, acc: ev.acc, items: ev.items.map((it) => ({ num: it.num, cls: it.ev.cls })), desc, events: pk.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
     UI.undo = null;
     startAnim({ res: { act: pk.act, anim: pk.anim, o: { via: pk.via ? { kind: pk.viaKind } : null } } });
@@ -3691,6 +3672,7 @@ ${remoteSettings()}
     on('fno', (u) => { F.remove(u); paintFriends(); });
     on('fdel', (u) => { if (confirm('Удалить из друзей: ' + F.get(u).name + '?')) { F.remove(u); paintFriends(); } });
     on('fcall', (u) => { UI.inviteTo = u; go('duel'); });
+    on('fwatch', (u) => FC.Social.watch(u, (F.get(u) || {}).name));
   }
 
   // ---- входящее приглашение поверх любого экрана
