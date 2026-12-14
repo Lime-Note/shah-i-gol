@@ -148,7 +148,7 @@
       const t = W.team[c], gx = t === 0 ? W.L : 0;
       if (Math.hypot(gx - qx, W.Wd / 2 - qy) <= (W.m.sureD || 3) * 1.8) rv = { type: 'volley', aimY: W.Wd / 2 + (qy < W.Wd / 2 ? 1 : -1) * W.m.goalW * 0.36 };
     }
-    return rv ? Model.receptionExpand(W, S, c, outs, a, rv) : outs;
+    return rv ? Model.receptionExpand(W, S, c, outs, a, rv, recvOf) : outs;
   };
 
   AI.afterValue = function (W, S, c, o, team, noStruct) {

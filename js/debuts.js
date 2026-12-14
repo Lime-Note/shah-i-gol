@@ -65,6 +65,15 @@
     FC.Profile.save();
     return d;
   };
+  D.update = function(match,id,name,phases) {
+    const d=D.list(match).find(item=>item.id===id);
+    if(!d||!name.trim()||!phases.length)return false;
+    const updated=convertPhases(phases,match,true);
+    d.name=name.trim().slice(0,32);
+    d.phases=updated;
+    FC.Profile.save();
+    return true;
+  };
   D.remove = function (id) {
     const all = store(), k = all.findIndex((d) => d.id === id);
     if (k >= 0) { all.splice(k, 1); FC.Profile.save(); }

@@ -9,6 +9,20 @@ function fixture(){
 }
 function stationary(m){return {px:Float64Array.from(m.players.map(p=>p.x)),py:Float64Array.from(m.players.map(p=>p.y)),acts:m.players.map(p=>({tx:p.x,ty:p.y,ball:null})),oppDist:null,forced:-1};}
 async function main(){
+ for(const high of [false,true]) {
+   const game=fixture();
+   [[1,10],[6,6],[9,8],[12,7],[15,9]].forEach(([x,y],i)=>Object.assign(game.players[i],{x,y}));
+   game.ball={owner:1,x:6,y:6};
+   for(const p of game.players.slice(5)) p.x=game.m.L-2;
+   const orders={1:{tx:6,ty:6,ball:{kind:'pass',type:'ground',to:2}},
+     2:{tx:9,ty:8,recv:{type:'onetouch',to:3}},
+     3:{tx:12,ty:7,recv:{type:high?'onetouchHigh':'onetouch',to:4}}};
+   const result=F.Engine.resolve(game,F.Model.makeWorld(game),stationary(game),orders);
+   assert.equal(game.ball.owner,4,JSON.stringify(result.events));
+   assert.deepEqual(result.anim.ball.map(k=>k.x),[6,9,12,15]);
+   assert.equal(result.anim.ball.at(-1).loft,high);
+   assert.equal(game.stats.passesOk[0],3);
+ }
  // Regression: fragmented defensive outcomes must not hand the attack a goal.
  assert.notEqual(F.Model.decide([{k:'goal',p:.4},{k:'held',p:.2},{k:'block',p:.2},{k:'miss',p:.2}]).k,'goal');
  assert.equal(F.Model.decide([{k:'goal',p:.6},{k:'held',p:.2},{k:'miss',p:.2}]).k,'goal');
