@@ -101,6 +101,26 @@ async function main(){
   const g=F.Engine.createMatch(cup);assert.equal(g.cup,true);assert.equal(g.rules,'cup');assert.equal(g.maxTurns,F.LENGTHS.normal.turns);
   g.turn=g.maxTurns;assert.equal(F.Engine.minute(g),10);g.turn=0;
   const gk=g.players.findIndex(p=>p.team===0&&p.gk),c=g.players.findIndex(p=>p.team===0&&!p.gk);
+  // Без приказа вратарь держит створ. За навесом в глубину штрафной нужен ручной выход.
+  {
+    const h=F.Engine.createMatch({...config,rules:'street',idle:'stay'});
+    h.restart=null; h.ball={owner:3,x:25,y:10};
+    h.players.forEach((p,i)=>Object.assign(p,{x:i===5?39.5:i===4?33:i===3?25:10,y:[3,4,5].includes(i)?10:2}));
+    const {W,plan}=F.Engine.prepare(h);
+    assert.ok(plan.acts[5].tx>39 && Math.abs(plan.acts[5].ty-10)<0.01);
+    const S={sx:plan.px,sy:plan.py,ex:plan.px.slice(),ey:plan.py.slice()};
+    S.ex[4]=36;
+    const claim=()=>F.Model.passProbs(W,S,3,36,10,'lofted',4).some(o=>o.k==='int'&&o.by===5);
+    assert.equal(claim(),false);
+    S.ex[5]=36; assert.equal(claim(),true);
+    S.ex[5]=39.5; S.ex[4]=33;
+    for(const [type,kind] of [['ground','volley'],['lofted','header']]){
+      const outcomes=F.AI.actionOutcomes(W,S,3,{kind:'pass',type,to:4,recv:{type:'volley',aimY:11.14}},null);
+      const goal=F.Model.leaves(outcomes).find(l=>l.o.k==='goal');
+      assert.equal(goal.o.via.shot,kind);
+      assert.ok(goal.p>0.3 && goal.p<0.7);
+    }
+  }
   // Keeper possession is protected inside the box, including against a slide.
   for (const team of [0,1]) {
     const w=F.Model.makeWorld(g), keeper=w.gkIdx[team], foe=g.players.findIndex(p=>p.team!==team&&!p.gk);

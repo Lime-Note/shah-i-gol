@@ -41,6 +41,7 @@
       const i=move.player;
       if(!Number.isInteger(i)||i<0||i>=W.n||W.team[i]!==team||seen.has(i)||!Number.isFinite(move.x)||!Number.isFinite(move.y))throw Error('Недопустимый приказ API');
       seen.add(i);
+      if (W.gk[i] && i !== c) continue;
       const radius=F.AI.radius(W,i,i===c&&a&&(a.kind==='dribble'||a.kind==='hold'),i===c&&a&&(a.kind==='pass'||a.kind==='shot'),a?.dtype);
       const p=F.AI.clampTo(W,i,plan.px,plan.py,move.x,move.y,radius);
       acts[i].tx=p[0];acts[i].ty=p[1];

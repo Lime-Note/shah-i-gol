@@ -400,6 +400,14 @@
     return out;
   };
 
+  // Ориентир — текущее положение мяча, без знания адресата будущего паса.
+  AI.guardGoal = function (W, i, px, py, bx, by) {
+    const t = W.team[i], mid = W.Wd / 2, depth = 0.75 * FC.gkScale(W.m);
+    const x = t ? W.L - depth : depth;
+    const shift = (by - mid) * depth / Math.max(depth, Model.fx(W, t, bx));
+    const limit = W.m.goalW * 0.31;
+    return AI.clampTo(W, i, px, py, x, mid + M.clamp(shift, -limit, limit), AI.radius(W, i));
+  };
   AI.planMovement = function (match, W, px, py, acts, rng) {
     const n = W.n, ball = match.ball, c = ball.owner;
     const restart = match.restart ? match.restart.type : null;
@@ -412,6 +420,11 @@
     const order = [];
     for (let i = 0; i < n; i++) {
       if (AI.skipPlan(match, i) || acts[i].fixed || i === c) continue;
+      if (W.gk[i]) {
+        const [tx, ty] = AI.guardGoal(W, i, px, py, bx, by);
+        acts[i].tx = qx[i] = tx; acts[i].ty = qy[i] = ty;
+        continue;
+      }
       order.push(i);
     }
     const dB = (i) => Math.hypot(px[i] - bx, py[i] - by);
@@ -479,7 +492,7 @@
     }
     if (c >= 0 && ca && (ca.kind === 'pass' || ca.kind === 'shot')) {
       Model.strategic(W, qx, qy, W.team[c], qx[c], qy[c], true, sX, sY);
-      const p = AI.clampTo(W, c, px, py, sX[c], sY[c], AI.radius(W, c, false, true) * 0.5);
+      const p = W.gk[c] ? AI.guardGoal(W, c, px, py, bx, by) : AI.clampTo(W, c, px, py, sX[c], sY[c], AI.radius(W, c, false, true) * 0.5);
       acts[c].tx = p[0]; acts[c].ty = p[1];
     }
   };
@@ -1080,8 +1093,8 @@
   AI.defendOptions = function (match, W, px, py, acts, c, options, restart, team, depth, hypothetical) {
     const attackers = 1 - team;
     const ids = [];
-    for (let i=0;i<W.n;i++) if (W.team[i] === team && (hypothetical || !AI.skipPlan(match,i))) ids.push(i);
-    ids.sort((a,b) => (W.gk[b]-W.gk[a]) || (Math.hypot(px[a]-px[c],py[a]-py[c])-Math.hypot(px[b]-px[c],py[b]-py[c])));
+    for (let i=0;i<W.n;i++) if (!W.gk[i] && W.team[i] === team && (hypothetical || !AI.skipPlan(match,i))) ids.push(i);
+    ids.sort((a,b) => (Math.hypot(px[a]-px[c],py[a]-py[c])-Math.hypot(px[b]-px[c],py[b]-py[c])));
     const active = ids.slice(0,depth >= 2 ? 5 : 3);
     const objective = () => {
       let worst=-Infinity, sum=0;
@@ -1100,10 +1113,6 @@
           const x=a.qx!=null?a.qx:acts[a.to].tx, y=a.qy!=null?a.qy:acts[a.to].ty;
           extra.push([x,y],[(px[c]+x)/2,(py[c]+y)/2]);
         } else if(a.kind==='dribble') extra.push([a.tx,a.ty]);
-      }
-      if(W.gk[i]) {
-        const g=Model.idealGK(W.m,W.L,W.Wd,Model.fx(W,attackers,px[c]),Model.fy(W,attackers,py[c]));
-        extra.push([attackers===0?g.x:W.L-g.x,attackers===0?g.y:W.Wd-g.y]);
       }
       AI._ball={x:px[c],y:py[c]};
       const candidates=AI.moveCandidates(W,i,px,py,AI.radius(W,i),extra,1,null);
