@@ -20,7 +20,7 @@
     const control = cfg.control === 'team' ? 'team' : 'single';
     const match = {
       cfg, m, rules: cfg.rules, lvl, userTeam: cfg.duel && cfg.side === 1 ? 1 : 0, duel: !!cfg.duel, userIdx: control === 'team' ? -1 : cfg.userSlot, players,
-      control, idle: cfg.idle === 'auto' ? 'auto' : 'stay', gkAI: cfg.gkAI !== false,
+      control, idle: cfg.idle === 'auto' ? 'auto' : 'stay', gkAI: cfg.gkAI !== false, cup: (cfg.cup === true || cfg.cup === 'on') && cfg.mode === '5v5',
       ball: { owner: -1, x: m.L / 2, y: m.W / 2 }, score: [0, 0], turn: 0,
       maxTurns: cfg.duel && cfg.clock && cfg.clock !== 'none' ? Engine.ENDLESS : cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
       restart: null, pendingReturn: null, history: [], over: false,
@@ -252,6 +252,43 @@
     return Engine.finishTeamTurn(match, prep, orders, Engine.evaluateTeam(match, W, plan, orders, graded));
   };
 
+  // Турнирный регламент 5×5 (FC.CUP): пощада, пас на вратаря, четверо в своей штрафной.
+  Engine.cupRules = function (match, W, act, c, events, goalFor) {
+    if (!match.cup) return;
+    const C = FC.CUP, m = match.m, own = match.ball.owner, mine = (t) => (t === match.userTeam ? 'вашей команды' : 'соперника');
+    if (goalFor >= 0) {
+      match.gkPasses = [0, 0];
+      if (Math.abs(match.score[0] - match.score[1]) >= C.mercy) {
+        match.over = true; match.mercy = true;
+        events.push({ type: 'rule', text: 'Правило пощады: разница ' + C.mercy + ' голов — матч окончен' });
+      }
+      return;
+    }
+    const gp = match.gkPasses || (match.gkPasses = [0, 0]);
+    if (own >= 0) gp[1 - W.team[own]] = 0; // мяча коснулась обороняющаяся команда — атака соперника закончилась
+    if (act && act.kind === 'pass' && c >= 0 && own >= 0 && own !== c && W.gk[own] && W.team[own] === W.team[c]) {
+      const t = W.team[c];
+      if (++gp[t] > C.gkPasses) {
+        gp[t] = 0;
+        const px = Float64Array.from(match.players.map((p) => p.x)), py = Float64Array.from(match.players.map((p) => p.y));
+        const x = M.clamp(px[own], 0.5, m.L - 0.5), y = M.clamp(py[own], 0.5, m.W - 0.5);
+        match.ball = FC.Rules.placeRestart(W, px, py, 'free', 1 - t, x, y, -1);
+        match.players.forEach((p, i) => { p.x = px[i]; p.y = py[i]; });
+        match.restart = { type: 'free', team: 1 - t };
+        events.push({ type: 'rule', text: 'Регламент: второй пас на вратаря за одну атаку (затягивание времени) — мяч переходит сопернику', team: 1 - t });
+      }
+    }
+    // четверо полевых одновременно в своей штрафной или рядом с ней (подсказка — для своей команды)
+    for (const t of [match.userTeam]) {
+      let k = 0;
+      for (let i = 0; i < W.n; i++) {
+        if (W.team[i] !== t || W.gk[i]) continue;
+        const p = match.players[i], xf = Model.fx(W, t, p.x);
+        if (xf <= m.boxD + C.near && Math.abs(p.y - m.W / 2) <= m.boxW / 2 + C.near) k++;
+      }
+      if (k > C.boxMax) events.push({ type: 'rule', text: 'Регламент: ' + k + ' полевых ' + mine(t) + ' в своей штрафной или рядом — в турнире так нельзя (кроме последней защиты)', team: t });
+    }
+  };
   // Матч на время идёт без счёта ходов: вместо игровой минуты показываем номер хода.
   Engine.ENDLESS = 99999;
   Engine.minute = (match) => match.maxTurns >= Engine.ENDLESS ? match.turn : Math.min(match.m.minutes, Math.round((match.turn / match.maxTurns) * match.m.minutes));
@@ -591,6 +628,7 @@
       match.restart = r.restart ? { type: r.restart, team: W.team[r.ball.owner] } : null;
       if (o.k === 'ok' && o.ret >= 0) match.pendingReturn = { from: o.by, to: o.ret };
     }
+    Engine.cupRules(match, W, act, c, events, goalFor);
     if (match.ball.owner >= 0) st.poss[W.team[match.ball.owner]]++;
     // мяч в сетке
     if (goalFor >= 0 && r.penFor < 0) {

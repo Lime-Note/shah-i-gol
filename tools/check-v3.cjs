@@ -81,6 +81,17 @@ async function main(){
   g.players.forEach(p=>{p.down=0;p.stunned=0;});assert.equal(run('longFeint'),'longFeint');assert.equal(g.players[att].down,1);assert.equal(g.players[att].stunned,1);
   run('carry');assert.equal(g.players[att].stunned,0);
  }
- console.log('PASS defence, combination grading, no stamina, scenarios, feint cooldowns, API constraints/errors and deterministic matches');
+ // Tournament regulation 5v5: second pass to own keeper in one attack hands the ball over; mercy at 6 goals.
+ {
+  const g=F.Engine.createMatch({...config,cup:'on'});assert.equal(g.cup,true);
+  const gk=g.players.findIndex(p=>p.team===0&&p.gk),c=g.players.findIndex(p=>p.team===0&&!p.gk);
+  const pass=()=>{Object.assign(g.players[c],{x:8,y:10});Object.assign(g.players[gk],{x:2,y:10});g.ball={owner:c,x:8,y:10};g.restart=null;
+   for(const p of g.players)if(p.team===1)p.x=Math.max(p.x,25);
+   const w=F.Model.makeWorld(g),pl=F.Engine.prepare(g).plan;F.Engine.resolve(g,w,pl,{[c]:{tx:8,ty:10,ball:{kind:'pass',type:'ground',to:gk}}});return g.players[g.ball.owner].team;};
+  assert.equal(pass(),0);assert.equal(pass(),1);assert.equal(g.restart.type,'free');
+  g.score=[6,0];const ev=[];F.Engine.cupRules(g,F.Model.makeWorld(g),null,-1,ev,0);assert.equal(g.over,true);
+  assert.equal(F.Engine.createMatch({...config,mode:'11v11',formation:Object.keys(F.FORMATIONS['11v11'])[0],cup:'on'}).cup,false);
+ }
+ console.log('PASS defence, combination grading, no stamina, scenarios, feint cooldowns, tournament regulation, API constraints/errors and deterministic matches');
 }
 main().catch(e=>{console.error(e);process.exit(1)});

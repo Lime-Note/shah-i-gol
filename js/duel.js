@@ -20,7 +20,8 @@
     return {
       mode: c.mode, rules: c.rules, length: c.length, idle: c.idle === 'stay' ? 'stay' : 'auto',
       formation: has(forms, c.formation) ? c.formation : first, oppFormation: has(forms, c.oppFormation) ? c.oppFormation : first,
-      first: c.first === 1 ? 1 : 0, clock: has(FC.CLOCKS, c.clock) ? c.clock : 'none', rated: c.rated !== false
+      first: c.first === 1 ? 1 : 0, clock: has(FC.CLOCKS, c.clock) ? c.clock : 'none', rated: c.rated !== false,
+      cup: c.mode === '5v5' && (c.cup === 'on' || c.cup === true) ? 'on' : 'off'
     };
   };
   // Рейтинги сторон на начало матча [белые, чёрные]; null — матч без рейтинга.

@@ -125,6 +125,9 @@
       card('mode', m.id, c.mode === m.id, `<span class="t">${m.title}</span><span class="s">${m.sub}. Поле ${m.L}×${m.W} м.</span>`)).join('') + '</div></div>';
     h += '<div class="setup-sec"><h3>Правила</h3><div class="opts">' + Object.values(FC.RULES).map((r) =>
       card('rules', r.id, c.rules === r.id, `<span class="t">${r.title}</span><span class="s">${r.desc}</span>`)).join('') + '</div></div>';
+    if (c.mode === '5v5') h += '<div class="setup-sec"><h3>Турнирный регламент</h3><div class="opts">' +
+      card('cup', 'off', c.cup !== 'on', '<span class="t">Обычный матч</span><span class="s">Без ограничений регламента.</span>') +
+      card('cup', 'on', c.cup === 'on', '<span class="t">Регламент 5×5</span><span class="s">Как в турнирах на rematchcis.ru: пощада при разнице 6 голов; второй пас на своего вратаря за одну атаку — мяч сразу сопернику; подсказка, если 4 полевых в своей штрафной.</span>') + '</div></div>';
     h += '<div class="setup-sec"><h3>Сложность</h3><div class="opts">' + Object.values(FC.LEVELS).map((l) =>
       card('level', l.id, c.level === l.id, `<span class="t"><span class="icon">${l.icon}</span>${l.name}<span class="elo">Эло ${l.elo}</span></span><span class="s"><b>${l.tag}.</b> ${l.desc}</span><span class="s">Пасы: ${l.arsenal.pass.length} вида · удары: ${l.arsenal.shot.length} · дриблинг: ${l.arsenal.dribble.length}${l.arsenal.slide ? ' · подкат' : ''} · приёмы: ${(l.arsenal.recv || []).length}</span>`)).join('') + '</div></div>';
     h += '<div class="setup-sec"><h3>Длительность</h3><div class="opts">' + Object.values(FC.LENGTHS).map((L) =>
@@ -3196,6 +3199,7 @@ ${remoteSettings()}
       <div class="setup-sec"><h3>Ваше имя</h3><div class="form-row duel-row"><input type="text" id="duelNameIn" maxlength="24" value="${esc(duelName())}" aria-label="Ваше имя"></div></div>
       <div class="setup-sec"><h3>Формат</h3>${optCards('mode', ['5v5', '11v11', '4v4'].map((k) => [k, FC.MODES[k].title, FC.MODES[k].sub]), c.mode)}</div>
       <div class="setup-sec"><h3>Правила</h3>${optCards('rules', Object.values(FC.RULES).map((r) => [r.id, r.title, r.desc]), c.rules)}</div>
+      ${c.mode === '5v5' ? `<div class="setup-sec"><h3>Турнирный регламент</h3>${optCards('cup', [['off', 'Обычный матч', 'Без ограничений регламента.'], ['on', 'Регламент 5×5', 'Пощада при разнице 6 голов; второй пас на своего вратаря за атаку — мяч сопернику; подсказка про 4 полевых в штрафной.']], c.cup === 'on' ? 'on' : 'off')}</div>` : ''}
       ${(c.clock || 'none') === 'none' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>` : ''}
       <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">С часами лимита ходов нет: играете, пока у кого-то не выйдет время. Как в шахматах: часы идут, пока вы думаете, и стоят, когда приказы отданы. У кого вышло время, тот проиграл при любом счёте.</p></div>
       <div class="setup-sec"><h3>Рейтинг</h3>${optCards('rated', [['yes', 'На Эло', 'Победа прибавляет, поражение отнимает. Выход посреди матча — поражение.'], ['no', 'Товарищеский', 'Рейтинг не меняется.']], c.rated === false ? 'no' : 'yes')}${FC.Account.on() && !FC.Account.me() ? '<p class="note">Вы играете без аккаунта: Эло хранится только в этом браузере. <button data-go="account">Войти</button></p>' : ''}</div>
