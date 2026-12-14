@@ -37,6 +37,19 @@ async function main() {
   Fr.invite.answer(true); assert.equal(out.pop(), 'yes'); assert.equal(Fr.invite, null);
   Fr.remove(u2); say(u2, { t: 'hi', f: true }); assert.equal(Fr.requests().length, 0, 'удалённый друг не засыпает заявками');
   assert.equal(Fr.get('constructor'), null);
+  const notices = [], calls = [];
+  Fr.onrequest = x => notices.push(x.uid);
+  say(u3,{t:'hi',f:true}); say(u3,{t:'hi',f:true});
+  assert.deepEqual(notices,[u3]);
+  Fr.state = 'on'; Fr.hub = {ask(uid, msg, cb) { calls.push({uid,msg,cb}); return {close(){}}; }};
+  Fr.add(u3); Fr.get(u3).mutual = false;
+  calls[0].cb.fail();
+  Fr.retryRequests(); assert.equal(calls.length,1);
+  Fr.live[u3].t -= 31000;
+  Fr.retryRequests(); Fr.retryRequests(); assert.equal(calls.length,2);
+  calls[1].cb.reply({t:'here',f:true,card:{name:'Друг'}},{close(){}});
+  assert.equal(Fr.get(u3).mutual,true);
+  Fr.hub = null; Fr.state = 'off';
 
   // 4. Выход из матча — поражение при любом счёте.
   const cfg = Object.assign(D.cleanCfg({ mode: '5v5', rules: 'fifa', length: 'short' }), { control: 'team', duel: true, seed: 1 });

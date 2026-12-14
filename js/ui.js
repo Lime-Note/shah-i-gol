@@ -2306,10 +2306,58 @@
     const t = document.createElement('div');
     t.className = 'toast' + (cls ? ' ' + cls : '');
     t.textContent = text;
-    $('toasts').appendChild(t);
-    setTimeout(() => t.remove(), 2600);
+    const stack = $('toasts');
+    if (stack.lastElementChild?.textContent === text) stack.lastElementChild.remove();
+    stack.appendChild(t);
+    while (stack.childElementCount > 3) stack.firstElementChild.remove();
+    setTimeout(() => t.remove(), text.length > 60 ? 6500 : 3600);
   }
   UI.toast = toast;
+  const notices = new Map(), pageTitle = document.title;
+  function clearNotice(key) {
+    notices.get(key)?.close();
+    notices.delete(key);
+    if (!notices.size) document.title = pageTitle;
+    else document.title = '● Новые уведомления · ' + pageTitle;
+  }
+  UI.notice = function(key, text) {
+    if (!document.hidden && document.hasFocus()) return;
+    clearNotice(key);
+    document.title = '● ' + text;
+    notices.set(key, null);
+    if (!FC.Profile.settings().desktopAlerts || window.Notification?.permission !== 'granted') return;
+    try {
+      const n = new Notification(pageTitle, { body: text, tag: 'matchlab-' + key });
+      notices.set(key, n);
+      n.onclick = () => { window.focus(); clearNotice(key); };
+    } catch { /* The in-game banner and tab title remain available. */ }
+  };
+  function requestNotice(x) {
+    const text = 'Заявка в друзья от ' + x.name;
+    toast('👥 ' + text); UI.notice('friend', text);
+  }
+  function bindDesktopAlerts() {
+    const check = $('desktopAlerts'), status = $('desktopHint');
+    const sync = () => {
+      const permission = window.Notification?.permission;
+      check.checked = !!FC.Profile.settings().desktopAlerts && permission === 'granted';
+      check.disabled = !permission || permission === 'denied';
+      status.textContent = !permission ? 'В этом браузере доступны только сообщения в игре.' :
+        permission === 'denied' ? 'Уведомления заблокированы в настройках сайта в браузере.' :
+        'Оставьте вкладку открытой. Когда игра свёрнута, браузер может показать приглашение, заявку в друзья или сообщение о найденном сопернике.';
+    };
+    sync();
+    check.onchange = async () => {
+      const enabled = check.checked;
+      check.disabled = true;
+      try {
+        if (enabled && Notification.permission === 'default') await Notification.requestPermission();
+        FC.Profile.settings().desktopAlerts = enabled && Notification.permission === 'granted';
+        FC.Profile.save();
+      } catch { toast('Браузер не разрешил уведомления'); }
+      sync();
+    };
+  }
 
   // ============================================================ review
   function passTotals(stats, side) {
@@ -2910,6 +2958,8 @@
       <details id="quickConfig"></details>
       <div id="mlRewards"></div>
       ${chk('online', 'Друзья видят, что я в игре, и могут позвать в матч')}
+      <div class="form-row"><label><input id="desktopAlerts" type="checkbox" aria-describedby="desktopHint"> Уведомления браузера</label></div>
+      <p class="note" id="desktopHint"></p>
       ${chk('sound', 'Звук')}
       ${chk('crowd', 'Шум трибун во время матча')}
       <div class="form-row setting-range"><label>Громкость</label><input type="range" id="inVol" min="0" max="1" step="0.05" value="${s.volume != null ? s.volume : 0.7}"></div>
@@ -2917,6 +2967,7 @@
       <div class="form-row"><label>Адрес сервера онлайн-рейтинга <small class="note">(необязательно, когда выложите сайт)</small><br><input type="text" id="inServer" placeholder="https://ваш-сайт.ru" value="${esc(s.serverUrl || '')}" style="width:100%"></label></div>
 ${remoteSettings()}
       <div class="panel-foot"><button class="danger" id="btnResetProfiles">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
+    bindDesktopAlerts();
     quick.configure();
     FC.Presentation.stylePicker();
     bindRemoteSettings();
@@ -3853,12 +3904,12 @@ ${remoteSettings()}
   function paintFriendOffer() { const el = $('reviewFriend'); if (el && duelOn() && UI.match.over) { el.innerHTML = friendOffer(); bindFriendOffer(); } }
   function duelFriend(d) {
     const x = d.card && FC.Friends.touch(d.card); if (!x) return;
-    x.mutual = true; if (!x.friend) { x.asks = true; toast('👥 ' + x.name + ': заявка в друзья'); }
+    x.mutual = true; if (!x.friend && !x.asks && !x.off) { x.asks = true; requestNotice(x); }
     FC.Profile.save(); paintFriendOffer();
   }
 
   // ---- позвать друга в созданную комнату
-  const CALL = { ask: 'зовём…', got: 'приглашение на экране, ждём ответа', yes: 'принято, подключается…', no: 'сейчас не хочет играть', busy: 'занят другим матчем', version: 'другая версия игры', absent: 'не в игре: отправьте ссылку' };
+  const CALL = { ask: 'доставляем приглашение…', got: 'приглашение на экране, ждём ответа', yes: 'принято, подключается…', no: 'сейчас не хочет играть', busy: 'занят другим матчем', version: 'другая версия игры', absent: 'нет связи с другом, отправьте ссылку' };
   function duelInvite(d, uid) {
     const old = d.calls[uid]; if (old && old.close) old.close();
     const c = d.calls[uid] = { st: 'ask' };
@@ -3942,7 +3993,7 @@ ${remoteSettings()}
       <p class="note">Друзья и история матчей хранятся в этом браузере: у сайта и у копии на компьютере они свои. Эло с аккаунтом одно везде. Статус виден, когда игра открыта у обоих.</p>`;
     $('frName').onchange = (e) => { FC.Profile.settings().duelName = FC.Duel.cleanName(e.target.value); FC.Profile.save(); F.refresh(); };
     $('frCopy').onclick = () => copyFrom($('frLink'), $('frCopy'));
-    const add = (u) => { F.add(u); toast('Добавлено в друзья'); renderFriends(); };
+    const add = (u) => { F.add(u); toast(F.hub ? 'Друг добавлен. Отправляем заявку.' : 'Друг добавлен. Включите видимость для друзей в настройках.'); renderFriends(); };
     const paste = () => { const u = F.uidFrom($('frPaste').value); if (!u) toast('Это не похоже на ссылку друга'); else if (u === me.uid) toast('Это ваша собственная ссылка'); else add(u); };
     $('frAdd').onclick = paste; $('frPaste').onkeydown = (e) => { if (e.key === 'Enter') paste(); };
     if (UI.friendAsk) { $('frYes').onclick = () => { const u = UI.friendAsk; UI.friendAsk = null; add(u); }; $('frNo').onclick = () => { UI.friendAsk = null; renderFriends(); }; }
@@ -3961,10 +4012,13 @@ ${remoteSettings()}
 
   // ---- входящее приглашение поверх любого экрана
   function paintInvite(inv) {
+    if (inv) UI.notice('invite', inv.name + ' зовёт на матч');
+    else clearNotice('invite');
     const el = $('invite'); el.classList.toggle('hidden', !inv); if (!inv) { el.innerHTML = ''; return; }
     el.innerHTML = `<div><b>🤝 ${esc(inv.name)} (Эло ${inv.elo}) зовёт на матч</b><small>${esc(inv.text)}</small></div><button class="primary" id="invYes">Играть</button><button id="invNo">Не сейчас</button>`;
     $('invYes').onclick = () => {
       if (UI.match && !UI.match.over && !UI.match.puzzle && !UI.match.duel && UI.screen !== 'menu' && !confirm('Текущий матч с ИИ не засчитается. Перейти к матчу с другом?')) return;
+      $('mlModal')?.querySelector('.ml-close')?.click();
       inv.answer(true); paintInvite(null); UI.backStack = []; duelJoin(inv.room);
     };
     $('invNo').onclick = () => { inv.answer(false); paintInvite(null); };
@@ -3979,7 +4033,15 @@ ${remoteSettings()}
     const F = FC.Friends;
     F.isBusy = () => { const d = UI.duel; return !!d && !d.left && (d.phase === 'match' ? !!UI.match && !UI.match.over : d.phase === 'lobby' && (d.role === 'guest' || !!d.foe)); };
     F.onchange = friendsPaint; F.oninvite = paintInvite;
-    F.onrequest = (x) => toast('👥 ' + x.name + ': заявка в друзья');
+    F.onrequest = requestNotice;
+    const resume = () => {
+      if (document.hidden) return;
+      for (const key of notices.keys()) clearNotice(key);
+      F.retryRequests();
+    };
+    window.addEventListener('focus', resume);
+    document.addEventListener('visibilitychange', resume);
+    setInterval(() => { if (!document.hidden && UI.screen !== 'friends') F.retryRequests(); }, 45000);
     setInterval(() => { if (!document.hidden && (UI.screen === 'friends' || (UI.screen === 'duel' && UI.duel && !UI.duel.foe))) F.refresh(); }, 20000);
     // Вторая вкладка с игрой пишет в тот же профиль: берём свежие данные, чтобы не затереть их старыми.
     window.addEventListener('storage', (e) => { if ((e.key === 'matchlab.v2' || e.key === 'shahigol.v1') && e.newValue) { FC.Profile.load(); applyTheme(); friendsSync(); if (UI.screen === 'matches') renderMatches(); } });

@@ -613,6 +613,7 @@
       if (x.t === 'match' && !done && typeof x.room === 'string') {
         done = true; clearInterval(tick);
         const foe = { name: String((x.foe && x.foe.name) || 'Соперник').slice(0, 24), elo: Math.round(num(x.foe && x.foe.elo)) };
+        FC.UI.notice?.('match', 'Соперник найден — ' + foe.name);
         $('mmState').textContent = 'Соперник найден: ' + foe.name + ' (рейтинг ' + foe.elo + ')';
         setTimeout(() => { w.close(); found({ room: x.room, role: x.role === 'host' ? 'host' : 'guest', foe }); }, 900);
       }

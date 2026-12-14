@@ -166,8 +166,9 @@ table.league tr.down td:first-child { box-shadow: inset 3px 0 0 #ca3431; }
 .mini-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 2px; vertical-align: middle; }
 .popup button.pm-sel { border-top: 1px solid var(--soft); border-radius: 0 0 8px 8px; margin-top: 4px; color: var(--blue); font-weight: 600; }
 
-#toasts { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 5; }
-.toast { background: rgba(20,24,28,.82); color: #fff; padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 13.5px; animation: toastIn .25s ease-out; }
+#toasts { position: fixed; top: max(12px, env(safe-area-inset-top)); width: min(460px, calc(100vw - 24px)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 1100; }
+body:has(#invite:not(.hidden)) #toasts { top: auto; bottom: max(18px, env(safe-area-inset-bottom)); }
+.toast { max-width: 100%; text-align: center; overflow-wrap: anywhere; box-shadow: 0 4px 16px #0003; background: rgba(20,24,28,.96); color: #fff; padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: 13.5px; animation: toastIn .25s ease-out; }
 .toast.goal { background: #ffd21a; color: #1b1b1b; font-size: 15px; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 #goalflash { position: absolute; inset: 0; display: grid; place-items: center; font-size: 96px; font-weight: 900; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.45); letter-spacing: .08em; background: rgba(0,0,0,.18); z-index: 6; animation: goalIn .35s ease-out; pointer-events: none; }
@@ -321,6 +322,6 @@ button.link { border: 0; background: none; padding: 0; color: var(--info-text); 
 .acc-form label { display: block; margin-bottom: 12px; font-weight: 600; } .acc-form input { display: block; width: 100%; margin-top: 4px; }
 .acc-err { color: var(--bad-text); margin: 8px 0; } .acc-err:empty { display: none; }
 .friend-offer { display: flex; align-items: center; gap: 12px; margin: 10px 0; } .friend-offer span { flex: 1; }
-#invite { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 200; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 12px 16px; border-radius: 14px; background: var(--surface); border: 2px solid var(--accent); box-shadow: 0 10px 34px rgba(0,0,0,.35); }
+#invite { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1101; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 12px 16px; border-radius: 14px; background: var(--surface); border: 2px solid var(--accent); box-shadow: 0 10px 34px rgba(0,0,0,.35); }
 #invite small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 #invite button { flex: none; }

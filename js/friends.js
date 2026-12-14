@@ -52,16 +52,15 @@
   F.status = (uid) => (F.live[uid] ? F.live[uid].st : 'unknown');
   F.start = function () {
     const uid = FC.Profile.cur().uid;
-    if (F.hub && F.uid === uid) return;
+    if (FC.Profile.settings().online === false || (F.hub && F.uid === uid)) return;
     F.stop(); if (!FC.DuelNet.supported()) { F.state = 'no'; return; }
     F.uid = uid; F.state = 'connect';
-    const first = { done: false };
     const hub = F.hub = FC.DuelNet.hub(uid, {
       status(s) {
         if (F.hub !== hub) return;
         F.state = s; changed();
         // кто ещё не знает, что мы добавили его в друзья, узнает при первой встрече
-        if (s === 'on' && !first.done) { first.done = true; F.list().filter((x) => !x.mutual).slice(0, 12).forEach((x) => F.ping(x.uid)); }
+        if (s === 'on') F.retryRequests();
       },
       message(from, d, reply, link) { if (F.hub === hub) F.receive(from, d, reply, link); }
     });
@@ -94,21 +93,45 @@
   };
   F.ping = function (uid) {
     if (!F.hub) return;
-    if (F.status(uid) === 'unknown') mark(uid, 'ask');
+    if (['unknown','off'].includes(F.status(uid))) mark(uid, 'ask');
     F.hub.ask(uid, Object.assign({ t: 'hi', v: FC.DuelNet.version }, hi(uid)), {
       reply(d, a) { a.close(); if (d.t === 'here') { learn(uid, d); mark(uid, d.busy ? 'busy' : 'on'); } else if (d.t === 'version') mark(uid, 'version'); },
       fail: () => mark(uid, 'off')
     });
   };
+  // Friends can open the site after the initial request. Retry only unanswered contacts.
+  F.retryRequests = () => {
+    if (!F.hub || F.state !== 'on') return;
+    F.list().filter(x => !x.mutual && (!F.live[x.uid] ||
+      (F.live[x.uid].st === 'off' && Date.now()-F.live[x.uid].t >= 30000)))
+      .sort((a,b) => (F.live[a.uid]?.t || 0) - (F.live[b.uid]?.t || 0))
+      .slice(0, 6).forEach(x => F.ping(x.uid));
+  };
   F.refresh = () => F.list().slice(0, 30).forEach((x) => F.ping(x.uid));
   // Зовёт друга в комнату. on(состояние): got, yes, no, busy, version, absent.
   F.call = function (uid, room, text, on) {
     if (!F.hub) { on('absent'); return { close() {} }; }
-    let last = '';
+    let last = '', tries = 0, timer, active, stopped = false;
     const set = (s) => { if (last !== s) { last = s; on(s); } };
-    return F.hub.ask(uid, Object.assign({ t: 'invite', v: FC.DuelNet.version, room, text }, hi(uid)), {
-      reply(d, a) { if (['got', 'yes', 'no', 'busy', 'version'].includes(d.t)) set(d.t); if (d.t !== 'got') a.close(); },
-      fail: () => { if (last === '' || last === 'got') set('absent'); }
-    });
+    const hub = F.hub;
+    function send() {
+      if (stopped) return;
+      if (F.hub !== hub) { set('absent'); return; }
+      tries++;
+      active = hub.ask(uid, Object.assign({ t: 'invite', v: FC.DuelNet.version, room, text }, hi(uid)), {
+        reply(d, a) {
+          if (stopped) return;
+          if (['got', 'yes', 'no', 'busy', 'version'].includes(d.t)) set(d.t);
+          if (d.t !== 'got') a.close();
+        },
+        fail() {
+          if (stopped) return;
+          if (!last && tries < 3) timer = setTimeout(send, 2500 * tries);
+          else if (!last || last === 'got') set('absent');
+        }
+      });
+    }
+    send();
+    return { close() { stopped = true; clearTimeout(timer); active?.close(); } };
   };
 })(typeof window !== 'undefined' ? window : globalThis);
