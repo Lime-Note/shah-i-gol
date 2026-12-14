@@ -101,6 +101,7 @@
     const xf = fx(W, t, x); // frame of t: own goal at x=0
     return xf <= m.boxD && Math.abs(y - W.Wd / 2) <= m.boxW / 2;
   };
+  Model.keeperHands = (W, i, x, y) => !!W.gk[i] && Model.inOwnBox(W, W.team[i], x, y);
   Model.inPitch = (W, x, y) => x >= 0 && x <= W.L && y >= 0 && y <= W.Wd;
 
   Model.pressure = function (W, px, py, x, y, oppTeam) {
@@ -593,6 +594,8 @@
     const mvx = ex[c] - sx[c], mvy = ey[c] - sy[c], ml = Math.hypot(mvx, mvy);
     const moving = ml > 0.3, dirx = moving ? mvx / ml : 0, diry = moving ? mvy / ml : 0;
     const list = [];
+    // Вратарь выпускает мяч при выходе из штрафной или финте.
+    const hands = (!typeKey || typeKey === 'carry') && Model.keeperHands(W, c, sx[c], sy[c]);
     for (let d = 0; d < W.n; d++) {
       if (W.team[d] !== ot || W.down[d]) continue;
       // защитник по ходу действия подстраивается под дриблёра (react)
@@ -601,6 +604,7 @@
       for (let k = 0; k <= 12; k++) {
         const s = k / 12;
         const [cx, cy] = Model.posAt(S, c, s), [dx, dy] = Model.posAt(S, d, s);
+        if (hands && Model.inOwnBox(W, tc, cx, cy)) continue;
         // Подстроиться под дриблёра можно, но не быстрее своего бега: догоняющий сзади
         // не «телепортируется» к мячу, если физически не успевает за ход.
         const dd = Math.max(Math.hypot(cx - dx, cy - dy) - react * s, Math.hypot(cx - sx[d], cy - sy[d]) - m.moveR * s);

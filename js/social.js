@@ -8,19 +8,68 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
   // ------------------------------------------------------------ карточка профиля
-  // Аватар — номер картинки и номер цвета из этих наборов: так сервер не хранит чужих картинок.
-  S.AVATARS = ['⚽', '🦁', '🐺', '🦅', '🐯', '🦊', '🐻', '🐲', '🦈', '🐝', '🔥', '⚡', '👑', '🎯', '🛡️', '🚀', '🌟', '💎', '🎩', '🤖', '👻', '🐙', '🦉', '🍀'];
-  S.COLORS = ['#2f9e44', '#1971c2', '#e03131', '#f08c00', '#7048e8', '#0c8599', '#c2255c', '#495057', '#5c940d', '#d6336c', '#364fc7', '#862e9c'];
   S.COUNTRIES = [['', 'Не указана'], ['RU', 'Россия'], ['KZ', 'Казахстан'], ['UA', 'Украина'], ['BY', 'Беларусь'], ['UZ', 'Узбекистан'], ['KG', 'Кыргызстан'],
     ['TJ', 'Таджикистан'], ['TM', 'Туркменистан'], ['AZ', 'Азербайджан'], ['AM', 'Армения'], ['GE', 'Грузия'], ['MD', 'Молдова'], ['LT', 'Литва'], ['LV', 'Латвия'],
     ['EE', 'Эстония'], ['PL', 'Польша'], ['DE', 'Германия'], ['TR', 'Турция'], ['RS', 'Сербия'], ['IL', 'Израиль'], ['US', 'США']];
   S.ROLES = [['', 'Любая'], ['GK', 'Вратарь'], ['DEF', 'Защитник'], ['MID', 'Полузащитник'], ['ATT', 'Нападающий']];
   const country = (cc) => (S.COUNTRIES.find((c) => c[0] === cc) || ['', ''])[1];
-  S.card = (p) => Object.assign({ avatar: '0:0', country: '', club: '', role: '', about: '' }, (p || FC.Profile.cur()).card);
-  S.ava = function (avatar, size) {
-    const [a, c] = String(avatar || '0:0').split(':').map(Number);
-    return `<span class="ml-ava" style="--s:${size || 32}px;background:${S.COLORS[c] || S.COLORS[0]}" aria-hidden="true">${S.AVATARS[a] || S.AVATARS[0]}</span>`;
+  S.card = (p) => Object.assign({ avatar: '', country: '', club: '', role: '', about: '' }, (p || FC.Profile.cur()).card);
+  const frames = [
+    ['plain', 'Без рамки', '', () => true],
+    ['tide', 'Прилив', '1300 Эло', p => Math.max(p.bestFxElo || 0, p.elo) >= 1300],
+    ['nova', 'Сверхновая', '1600 Эло', p => Math.max(p.bestFxElo || 0, p.elo) >= 1600],
+    ['frost', 'Полярная ночь', '1900 Эло', p => Math.max(p.bestFxElo || 0, p.elo) >= 1900],
+    ['ember', 'Искра', '5 побед', p => p.wins >= 5],
+    ['pulse', 'Ритм', '50 матчей', p => p.games >= 50],
+    ['prism', 'Призма', 'Топ-10', p => p.bestPlace > 0 && p.bestPlace <= 10],
+    ['gold', 'Чемпион', '1-е место', p => p.bestPlace === 1]
+  ];
+  // Титулы зарезервированы для выдачи организаторами.
+  S.titles = Object.freeze({ winner: 'Победитель турнира', finalist: 'Финалист турнира', mvp: 'Лучший игрок турнира' });
+  // Позднее организатор добавляет в список логин и ключи из S.titles.
+  const titleAwards = new Map();
+  S.titlesFor = login => (titleAwards.get(String(login).toLowerCase()) || []).map(k => S.titles[k]).filter(Boolean);
+  const pack = (id, jpeg) => id === 'plain' && !jpeg ? '' : 'v1|' + id + '|' + jpeg;
+  S.cleanAvatar = value => typeof value === 'string' && value.length <= 11000 &&
+    /^v1\|(plain|tide|nova|frost|ember|pulse|prism|gold)\|(?:\/9j\/[a-zA-Z0-9+/]+={0,2})?$/.test(value) ? value : '';
+  const unpack = value => {
+    const [, id = 'plain', jpeg = ''] = S.cleanAvatar(value).split('|');
+    return { id, jpeg };
   };
+  function recordRank(p, login, rows) {
+    if (!login || p !== FC.Profile.cur() || FC.Account.me()?.login !== login) return;
+    const i = rows.findIndex(r => r.login === login && r.games > 0);
+    if (i >= 0 && (!p.bestPlace || p.bestPlace > i + 1)) {
+      p.bestPlace = i + 1; FC.Profile.save();
+    }
+  }
+  async function checkRank(p) {
+    const login = FC.Account.me()?.login;
+    if (!login) return;
+    try { recordRank(p, login, await api('GET', '/api/top')); } catch { /* повтор при открытии топа */ }
+  }
+  S.ava = function (avatar, size) {
+    const { id, jpeg } = unpack(avatar);
+    const photo = jpeg ? `<img src="data:image/jpeg;base64,${jpeg}" alt="">` : '<span class="ml-empty" aria-hidden="true"></span>';
+    return `<span class="ml-ava frame-${id}" style="--s:${size || 32}px">${photo}</span>`;
+  };
+  async function squarePhoto(file) {
+    if (!/^image\/(jpeg|png|webp|avif|gif)$/i.test(file.type) || file.size > 16 * 1024 * 1024)
+      throw new Error('Выберите JPG, PNG, GIF, AVIF или WebP до 16 МБ.');
+    const img = await createImageBitmap(file);
+    try {
+      const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+      const side = Math.min(img.width, img.height);
+      for (const [size, quality] of [[160, .86], [144, .74], [120, .65], [96, .55], [80, .44]]) {
+        canvas.width = canvas.height = size;
+        ctx.fillStyle = '#172535'; ctx.fillRect(0, 0, size, size);
+        ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+        const jpeg = canvas.toDataURL('image/jpeg', quality).split(',')[1];
+        if (jpeg && jpeg.length <= 10960) return jpeg;
+      }
+      throw new Error('Выберите изображение меньшего размера.');
+    } finally { img.close(); }
+  }
   const tag = (r) => [r.country && `<span class="ml-cc" title="${esc(country(r.country))}">${esc(r.country)}</span>`, r.club && `<small>${esc(r.club)}</small>`].filter(Boolean).join(' ');
 
   // Запросы к серверу аккаунтов. Если игрок вошёл, запрос идёт от его имени.
@@ -44,30 +93,45 @@
   // Карточка хранится в профиле; у вошедшего игрока она ещё и на сервере (её видят в топе и в дебютах).
   S.saveCard = async function (c) {
     const P = FC.Profile, p = P.cur();
-    p.card = Object.assign(S.card(p), c); P.save();
+    p.card = Object.assign(S.card(p), c); p.cardDirty = FC.Account.me()?.login || true; P.save();
     if (!FC.Account.me()) return 'local';
-    const r = await api('POST', '/api/card', p.card, true);
-    p.card = Object.assign(S.card(p), r.card); P.save();
+    let r;
+    try { r = await api('POST', '/api/card', p.card, true); }
+    catch (e) {
+      // Старый сервер принимает только текстовые поля и небольшие запросы.
+      if (e.code !== 413 || !p.card.avatar) throw e;
+      await api('POST', '/api/card', { ...p.card, avatar: '' }, true);
+      return 'local';
+    }
+    if (p.card.avatar && r.card.avatar !== p.card.avatar) return 'local';
+    p.card = Object.assign(S.card(p), r.card); delete p.cardDirty; P.save();
     return 'server';
   };
   // После входа: карточка с сервера главнее; если там пусто — отправляем ту, что заполнена здесь.
   S.pull = async function () {
     if (!FC.Account.me()) return;
+    const p = FC.Profile.cur();
+    checkRank(p);
     try {
-      const r = await api('GET', '/api/me', null, true), p = FC.Profile.cur();
-      if (r.card) { p.card = Object.assign(S.card(p), r.card); FC.Profile.save(); } else if (p.card) await S.saveCard({});
+      const r = await api('GET', '/api/me', null, true);
+      if (p !== FC.Profile.cur()) return;
+      if (p.cardDirty && p.cardDirty === p.acc?.login) await S.saveCard({});
+      else if (r.card) { delete p.cardDirty; p.card = Object.assign(S.card(p), r.card); FC.Profile.save(); } else if (p.card) await S.saveCard({});
       S.flushRate();
     } catch (e) { /* без сети — в следующий раз */ }
   };
 
   S.editorHtml = function (p) {
-    const c = S.card(p), [a, k] = c.avatar.split(':').map(Number), me = FC.Account.me();
+    const c = S.card(p), me = FC.Account.me();
     const opts = (list, v) => list.map(([id, name]) => `<option value="${id}"${id === v ? ' selected' : ''}>${esc(name)}</option>`).join('');
     return `<div class="ml-card-edit">
       <div class="ml-card-top"><span id="pcAva">${S.ava(c.avatar, 64)}</span><div style="flex:1"><label>Имя<br><input type="text" id="pcName" maxlength="24" value="${esc(p.name)}"></label>
         <small class="note">${me ? 'Аккаунт: ' + esc(me.login) + ' — карточку видят в топе и в дебютах' : 'Без аккаунта карточка видна только на этом устройстве'}</small></div></div>
-      <div class="ml-pick" aria-label="Аватар">${S.AVATARS.map((e, i) => `<button type="button" data-pa="${i}" class="${i === a ? 'on' : ''}" aria-label="Аватар ${i + 1}" aria-pressed="${i === a}">${e}</button>`).join('')}</div>
-      <div class="ml-pick ml-colors" aria-label="Цвет фона">${S.COLORS.map((col, i) => `<button type="button" data-pc="${i}" class="${i === k ? 'on' : ''}" style="background:${col}" aria-label="Цвет ${i + 1}" aria-pressed="${i === k}"></button>`).join('')}</div>
+      <div class="act-row"><input hidden type="file" id="pcFile" accept="image/jpeg,image/png,image/webp,image/gif,image/avif"><button type="button" id="pcUpload">Загрузить из галереи</button><button type="button" id="pcRemove">Убрать фото</button></div>
+      <small class="note">Фото обрезается по центру до квадрата. Аватар видят соперники.</small>
+      <div class="ml-frame-head"><b>Рамки аватара</b><small id="pcCount"></small></div>
+      <div id="pcFrames" class="ml-frames"></div>
+      <small id="pcFrameNote" class="note" role="status">Рамка видна рядом со счётом. Нажмите на закрытую рамку, чтобы примерить.</small>
       <div class="ml-row"><label>Страна<br><select id="pcCountry">${opts(S.COUNTRIES, c.country)}</select></label><label>Любимая позиция<br><select id="pcRole">${opts(S.ROLES, c.role)}</select></label></div>
       <label>Клуб или команда<br><input type="text" id="pcClub" maxlength="24" value="${esc(c.club)}"></label>
       <label>О себе<br><textarea id="pcAbout" maxlength="160" rows="2">${esc(c.about)}</textarea></label>
@@ -76,20 +140,45 @@
   };
   S.bindEditor = function (root, p, done) {
     const c = S.card(p);
-    const pick = (attr, i) => {
-      const [a, k] = c.avatar.split(':').map(Number);
-      c.avatar = attr === 'pa' ? i + ':' + k : a + ':' + i;
-      root.querySelectorAll('[data-' + attr + ']').forEach((b) => { const on = +b.getAttribute('data-' + attr) === i; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-      $('pcAva').innerHTML = S.ava(c.avatar, 64);
+    let { id, jpeg } = unpack(c.avatar);
+    const file = $('pcFile'), grid = $('pcFrames'), preview = $('pcAva'), save = $('pcSave'), msg = $('pcMsg');
+    const render = () => {
+      if (!grid.isConnected) return;
+      if (!frames.some(f => f[0] === id && f[3](p))) id = 'plain';
+      c.avatar = pack(id, jpeg);
+      preview.innerHTML = S.ava(c.avatar, 64);
+      $('pcRemove').disabled = !jpeg;
+      $('pcCount').textContent = 'Открыто ' + frames.filter(f => f[3](p)).length + ' из ' + frames.length;
+      grid.innerHTML = frames.map(([key, name, need, ok]) =>
+        `<button type="button" data-frame="${key}" aria-pressed="${key === id}" class="${ok(p) ? '' : 'locked'}">${S.ava(pack(key, jpeg), 44)}<b>${name}</b><small>${ok(p) ? (key === id ? '✓ Выбрано' : 'Доступно') : '🔒 ' + need}</small></button>`).join('');
     };
-    root.querySelectorAll('[data-pa]').forEach((b) => (b.onclick = () => pick('pa', +b.dataset.pa)));
-    root.querySelectorAll('[data-pc]').forEach((b) => (b.onclick = () => pick('pc', +b.dataset.pc)));
-    $('pcSave').onclick = async () => {
+    render();
+    if (FC.Account.me()) checkRank(p).then(render);
+    grid.onclick = e => {
+      const b = e.target.closest('[data-frame]'); if (!b) return;
+      const [key, name, need, ok] = frames.find(f => f[0] === b.dataset.frame);
+      if (ok(p)) { id = key; render(); $('pcFrameNote').textContent = 'Выбрано — ' + name; }
+      else {
+        preview.innerHTML = S.ava(pack(key, jpeg), 64);
+        $('pcFrameNote').textContent = 'Примерка «' + name + '». Нужно ' + need + '. Сохранится выбранная рамка.';
+      }
+    };
+    $('pcUpload').onclick = () => file.click();
+    $('pcRemove').onclick = () => { jpeg = ''; render(); };
+    file.onchange = async () => {
+      const photo = file.files[0]; if (!photo) return;
+      file.value = ''; save.disabled = true; file.disabled = true; msg.textContent = 'Подготовка фото…';
+      try { jpeg = await squarePhoto(photo); render(); msg.textContent = 'Фото готово. Сохраните профиль.'; }
+      catch (err) { msg.textContent = err.name === 'Error' ? err.message : 'Не удалось прочитать фото. Попробуйте JPG или PNG.'; }
+      finally { save.disabled = false; file.disabled = false; }
+    };
+    save.onclick = async () => {
+      render(); $('pcFrameNote').textContent = 'Рамка видна рядом со счётом.';
       p.name = ($('pcName').value || 'Игрок').trim().slice(0, 24) || 'Игрок';
       Object.assign(c, { country: $('pcCountry').value, role: $('pcRole').value, club: $('pcClub').value.trim().slice(0, 24), about: $('pcAbout').value.trim().slice(0, 160) });
       FC.Profile.save(); FC.Profile.pushOnline(p);
       $('pcMsg').textContent = 'Сохраняю…';
-      try { $('pcMsg').textContent = (await S.saveCard(c)) === 'server' ? 'Сохранено' : 'Сохранено на этом устройстве'; } catch (e) { $('pcMsg').textContent = e.message; }
+      try { $('pcMsg').textContent = (await S.saveCard(c)) === 'server' ? 'Сохранено' : 'Сохранено на этом устройстве'; } catch (e) { msg.textContent = 'Сохранено на устройстве. ' + e.message; }
       if (done) done();
     };
   };
@@ -109,6 +198,7 @@
     flushing = true;
     try {
       while (p.rateQ.length) { const r = await api('POST', '/api/rate', p.rateQ[0], true); p.rateQ.shift(); p.elo = r.user.elo; FC.Profile.save(); }
+      checkRank(p);
     } catch (e) { /* повторим позже */ } finally { flushing = false; }
   };
 
@@ -117,6 +207,7 @@
     const body = $('topBody'), me = FC.Account.me(), mine = me && me.login;
     try {
       const rows = await api('GET', '/api/top');
+      recordRank(FC.Profile.cur(), mine, rows);
       if (!el.isConnected) return;
       body.innerHTML = (rows.length ? `<table class="lb ml-top"><tr><th>#</th><th>Игрок</th><th>Рейтинг</th><th>Матчи</th><th>В/Н/П</th></tr>${rows.map((r, i) =>
         `<tr class="${r.login === mine ? 'me' : ''}" data-player="${esc(r.login)}" tabindex="0"><td>${i + 1}</td><td class="ml-who">${S.ava(r.avatar, 26)} <b>${esc(r.login)}</b> ${tag(r)}</td><td><b>${r.elo}</b></td><td>${r.games || 0}</td><td>${r.wins || 0}/${r.draws || 0}/${r.losses || 0}</td></tr>`).join('')}</table>`

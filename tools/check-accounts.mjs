@@ -77,11 +77,11 @@ A.logout(); await A.login('player', 'password1'); assert.equal(P.data.current, i
 // профиль, общий рейтинг за матчи с ИИ, топ и дебюты с обсуждением
 {
   const u1 = await call('POST', '/api/register', { login: 'cardy', key: key('d') }, null, '7.7.7.1'), u2 = await call('POST', '/api/register', { login: 'other', key: key('e') }, null, '7.7.7.2');
-  const card = await call('POST', '/api/card', { avatar: '3:5', country: 'KZ', club: 'Клуб <b>', role: 'MID', about: 'привет\u0000 мир', extra: 1 }, u1.token);
-  assert.deepEqual(card.card, { avatar: '3:5', country: 'KZ', club: 'Клуб b', role: 'MID', about: 'привет мир' });
+  const card = await call('POST', '/api/card', { avatar: 'v1|plain|/9j/AAAA', country: 'KZ', club: 'Клуб <b>', role: 'MID', about: 'привет\u0000 мир', extra: 1 }, u1.token);
+  assert.deepEqual(card.card, { avatar: 'v1|plain|/9j/AAAA', country: 'KZ', club: 'Клуб b', role: 'MID', about: 'привет мир' });
   assert.deepEqual((await call('POST', '/api/card', { avatar: '<img>', country: 'kz', role: 'BOSS' }, u1.token)).card, { avatar: '', country: '', club: '', role: '', about: '' });
-  await call('POST', '/api/card', { avatar: '3:5', country: 'KZ' }, u1.token);
-  assert.equal((await call('GET', '/api/me', null, u1.token)).card.avatar, '3:5');
+  await call('POST', '/api/card', { avatar: 'v1|plain|/9j/AAAA', country: 'KZ' }, u1.token);
+  assert.equal((await call('GET', '/api/me', null, u1.token)).card.avatar, 'v1|plain|/9j/AAAA');
   const rate = (d, r, id) => call('POST', '/api/rate', { id, delta: d, result: r }, u1.token);
   assert.equal((await rate(12, 1, 'game-1')).user.elo, 1212);
   assert.equal((await rate(12, 1, 'game-1')).user.elo, 1212, 'повтор отчёта не засчитывается');
@@ -89,7 +89,7 @@ A.logout(); await A.login('player', 'password1'); assert.equal(P.data.current, i
   const st = (await rate(-5, 0, 'game-3')).user; assert.equal(st.elo, 1207); assert.equal(st.games, 2); assert.equal(st.losses, 1);
   const list = await call('GET', '/api/top');
   const row = Object.values(list).find((r) => r && r.login === 'cardy');
-  assert.ok(row && row.avatar === '3:5' && row.country === 'KZ' && !('uid' in row) && !('hash' in row), 'в топе нет закрытых данных');
+  assert.ok(row && row.avatar === 'v1|plain|/9j/AAAA' && row.country === 'KZ' && !('uid' in row) && !('hash' in row), 'в топе нет закрытых данных');
   assert.equal((await call('GET', '/api/player?login=cardy')).player.club, '');
   assert.equal((await call('GET', '/api/player?login=nobody')).code, 404);
   const phases = [{ orders: { 1: { tx: 3, ty: 4 } } }];

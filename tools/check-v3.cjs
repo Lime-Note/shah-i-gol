@@ -101,6 +101,18 @@ async function main(){
   const g=F.Engine.createMatch(cup);assert.equal(g.cup,true);assert.equal(g.rules,'cup');assert.equal(g.maxTurns,F.LENGTHS.normal.turns);
   g.turn=g.maxTurns;assert.equal(F.Engine.minute(g),10);g.turn=0;
   const gk=g.players.findIndex(p=>p.team===0&&p.gk),c=g.players.findIndex(p=>p.team===0&&!p.gk);
+  // Keeper possession is protected inside the box, including against a slide.
+  for (const team of [0,1]) {
+    const w=F.Model.makeWorld(g), keeper=w.gkIdx[team], foe=g.players.findIndex(p=>p.team!==team&&!p.gk);
+    const x=Float64Array.from(g.players.map(p=>p.x)), y=Float64Array.from(g.players.map(p=>p.y));
+    const at=d=>team ? w.L-d : d;
+    x[keeper]=x[foe]=at(w.m.boxD-0.1); y[keeper]=y[foe]=w.Wd/2; w.slide[foe]=1;
+    const pos={sx:x,sy:y,ex:x.slice(),ey:y.slice()};
+    assert.equal(F.Model.challengers(w,pos,keeper,'carry').list.length,0);
+    assert.ok(F.Model.challengers(w,pos,keeper,'roulette').list.some(a=>a.d===foe));
+    pos.ex[keeper]=at(w.m.boxD+0.3);
+    assert.ok(F.Model.challengers(w,pos,keeper,'carry').list.some(a=>a.d===foe));
+  }
   const away=()=>{for(const p of g.players)if(p.team===1)p.x=Math.max(p.x,25);};
   const pass=()=>{Object.assign(g.players[c],{x:8,y:10});Object.assign(g.players[gk],{x:2,y:10});g.ball={owner:c,x:8,y:10};g.restart=null;away();
    const w=F.Model.makeWorld(g),pl=F.Engine.prepare(g).plan;F.Engine.resolve(g,w,pl,{[c]:{tx:8,ty:10,ball:{kind:'pass',type:'ground',to:gk}}});return g.players[g.ball.owner].team;};

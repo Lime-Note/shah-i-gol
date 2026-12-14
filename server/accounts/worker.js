@@ -109,14 +109,14 @@ const ROLES = ['', 'GK', 'DEF', 'MID', 'ATT'], MODES = ['4v4', '5v5', '11v11'];
 // Аватар — номер картинки и цвета из готовых наборов (js/social.js): чужие картинки сервер не принимает.
 function cardOf(b) {
   return {
-    avatar: typeof b.avatar === 'string' && /^\d{1,2}:\d{1,2}$/.test(b.avatar) ? b.avatar : '',
+    avatar: typeof b.avatar === 'string' && b.avatar.length <= 11000 && /^v1\|(plain|tide|nova|frost|ember|pulse|prism|gold)\|(?:\/9j\/[a-zA-Z0-9+/]+={0,2})?$/.test(b.avatar) ? b.avatar : '',
     country: typeof b.country === 'string' && /^[A-Z]{2}$/.test(b.country) ? b.country : '',
     club: clean(b.club, 24), role: ROLES.includes(b.role) ? b.role : '', about: clean(b.about, 160)
   };
 }
 const PUBLIC = 'users.login, users.elo, users.games, users.wins, users.draws, users.losses, cards.avatar, cards.country, cards.club, cards.role';
 async function saveCard(db, req) {
-  const me = await auth(db, req), c = cardOf(await body(req));
+  const me = await auth(db, req), c = cardOf(await body(req, 13000));
   await limit(db, 'card ' + me.id, 30, 3600000);
   await db.prepare('INSERT INTO cards (user, avatar, country, club, role, about, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (user) DO UPDATE SET avatar = ?2, country = ?3, club = ?4, role = ?5, about = ?6, t = ?7')
     .bind(me.id, c.avatar, c.country, c.club, c.role, c.about, Date.now()).run();

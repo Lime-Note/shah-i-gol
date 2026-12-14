@@ -1,15 +1,56 @@
 /* MatchLab — профиль, топ, дебюты игроков, трансляции */
-.ml-ava { display: inline-grid; place-items: center; width: var(--s); height: var(--s); border-radius: 50%; font-size: calc(var(--s) * 0.56); line-height: 1; flex: none; vertical-align: middle; box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+@property --ml-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+.ml-ava {
+  display:inline-grid; place-items:center; isolation:isolate; position:relative; flex:none; vertical-align:middle;
+  width:var(--s); height:var(--s); border-radius:12%; background:#253344;
+  --edge:clamp(2px, calc(var(--s) * .075), 5px);
+  --a:#4fe6ea; --b:#2656ba; --c:#dbffff; --period:3.6s;
+}
+.ml-ava > * { grid-area:1/1; width:calc(var(--s) - 2 * var(--edge)); height:calc(var(--s) - 2 * var(--edge)); object-fit:cover; border-radius:8%; box-shadow:0 0 0 1px #111c2c99; }
+.ml-empty { background:radial-gradient(circle at 50% 36%,#8294a8 18%,transparent 20%),radial-gradient(ellipse 42% 40% at 50% 98%,#8294a8 75%,transparent 78%),#26374a; }
+.ml-ava:not(.frame-plain)::before {
+  content:""; position:absolute; inset:0; border-radius:inherit; z-index:-1;
+  background:repeating-conic-gradient(from var(--ml-angle),var(--b) 0deg,var(--a) 50deg,var(--c) 64deg,var(--a) 68deg,var(--b) 126deg,var(--b) 180deg);
+  box-shadow:0 0 calc(var(--s) * .14) color-mix(in srgb,var(--a) 44%,transparent);
+  animation:ml-orbit var(--period) linear infinite;
+}
+.ml-ava:not(.frame-plain)::after {
+  content:""; position:absolute; inset:-3%; pointer-events:none; border-radius:14%;
+  background:radial-gradient(closest-side,var(--c),transparent) 0 0/19% 19% no-repeat,radial-gradient(closest-side,var(--c),transparent) 100% 100%/19% 19% no-repeat;
+  animation:ml-twinkle 1.8s ease-in-out infinite alternate;
+}
+.frame-nova { --a:#d557ff; --b:#5814ac; --c:#fff1ff; --period:2.6s; }
+.frame-frost { --a:#a9eaff; --b:#487ac8; --c:white; --period:5s; }
+.frame-ember { --a:#ff803d; --b:#a02816; --c:#fff4ab; --period:2s; }
+.frame-pulse { --a:#45f898; --b:#006864; --c:#deff9c; }
+.frame-prism { --a:#ff6acb; --b:#485ae3; --c:#75fff8; }
+.frame-gold { --a:#ffbf35; --b:#a56011; --c:#fffbd5; --period:4.8s; }
+.ml-ava:is(.frame-frost,.frame-prism)::before { background:repeating-conic-gradient(from var(--ml-angle),var(--a),var(--b) 19deg,var(--c) 38deg,var(--a) 45deg); animation-direction:reverse; }
+.ml-ava:is(.frame-pulse,.frame-ember)::before { animation:ml-orbit 3s linear infinite,ml-beat 1.2s ease-in-out infinite alternate; }
+.ml-ava.frame-gold::after { inset:-10% 27% auto; height:23%; background:linear-gradient(110deg,#d78310,#fff7ac,#ffbb28); clip-path:polygon(0 10%,26% 48%,50% 0,74% 48%,100% 10%,86% 100%,14% 100%); }
+@keyframes ml-orbit { to { --ml-angle:360deg; } }
+@keyframes ml-twinkle { from { opacity:.45; } to { opacity:1; filter:brightness(1.6); } }
+@keyframes ml-beat { to { filter:brightness(1.35); box-shadow:0 0 9px var(--a); } }
+@media (prefers-reduced-motion:reduce) { .ml-ava[class]::before,.ml-ava[class]::after { animation:none!important; } }
+.ml-frame-head { display:flex; justify-content:space-between; align-items:center; margin-top:6px; }
+.ml-frames { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.ml-frames button { display:grid; justify-items:center; gap:5px; font-size:13px; padding:13px 2px 9px; min-width:0; }
+.ml-frames button[aria-pressed=true] { border-color:#46cf9a; background:#15765730; box-shadow:inset 0 0 0 1px #46cf9a; }
+.ml-frames small,.ml-frame-head small { font-size:12px; opacity:.82; }
+.ml-frames .locked { background:#7b91a00c; }
+.ml-frames button:hover { border-color:#8ea8bb; }
+#pcFile[hidden] { display:none; }
+#scoreboard .ml-ava { margin:0 2px; }
+@media(max-width:600px) {
+  .ml-frames { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #scoreboard .ml-ava { --s:24px!important; margin:0; }
+}
 .ml-cc { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: rgba(127,127,127,.18); vertical-align: middle; }
 .ml-card-edit { display: grid; gap: 8px; margin-bottom: 8px; }
 .ml-card-edit label { display: block; font-size: 13px; }
 .ml-card-edit input, .ml-card-edit select, .ml-card-edit textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .ml-card-top { display: flex; gap: 12px; align-items: center; margin-bottom: 6px; }
 .ml-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.ml-pick { display: flex; flex-wrap: wrap; gap: 4px; }
-.ml-pick button { width: 40px; height: 40px; min-width: 40px; padding: 0; font-size: 20px; border-radius: 10px; }
-.ml-pick button.on { outline: 3px solid #2f9e44; outline-offset: 1px; }
-.ml-colors button { border-radius: 50%; width: 32px; height: 32px; min-width: 32px; border: 0; }
 .ml-top tr[data-player] { cursor: pointer; }
 .ml-top tr[data-player]:hover td { background: rgba(47,158,68,.10); }
 .ml-who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }

@@ -1203,7 +1203,7 @@
     }
     const sc = new Float64Array(n);
     for (let i = 0; i < n; i++) sc[i] = carry.has(i) || maxD < 0.05 ? 1 : M.clamp(len[i] / maxD, 0.45, 1);
-    pr = { carry, segs, sc };
+    pr = { carry, segs, sc, maxD };
     animCache.set(a, pr);
     return pr;
   }
@@ -1223,7 +1223,7 @@
       let ek;
       // игрок с ведением перед ударом/пасом добегает до точки к моменту удара
       if (a.arrive && a.arrive[i]) ek = Math.min(1, e / a.arrive[i]);
-      else if (pr.sc[i] < 1) ek = ease(Math.min(1, t / pr.sc[i]));
+      else if (!UI.rpCinema && pr.sc[i] < 1) ek = ease(Math.min(1, t / pr.sc[i]));
       else ek = e;
       const sg = pr.segs[i];
       if (sg) {
@@ -1324,6 +1324,8 @@
   function ballOffset(m, i, px, py) {
     const p = m.players[i];
     const dir = p.team === 0 ? 1 : -1;
+    if (p.gk && Model.keeperHands(W(), i, px[i], py[i]) && !m.restart)
+      return { x: px[i] + dir * UI.R.pr * 0.82 / UI.R.s, y: py[i] - UI.R.pr * 0.35 / UI.R.s };
     const o = (UI.R.pr * 0.75) / UI.R.s;
     return { x: px[i] + dir * o, y: py[i] + o * 0.55 };
   }
@@ -1344,7 +1346,7 @@
     let px, py, ballPos = null, fxs = null, hidden = -1;
     if (UI.anim) {
       const a = UI.anim.a;
-      const t = M.clamp((now - UI.anim.t0) / UI.anim.dur, 0, 1), e = ease(t);
+      const t = M.clamp((now - UI.anim.t0) / UI.anim.dur, 0, 1), e = UI.rpCinema ? t : ease(t);
       px = new Float64Array(n); py = new Float64Array(n);
       animPos(a, t, e, px, py);
       fxs = animFx(a, t, now);
@@ -1936,11 +1938,22 @@
       mine = { name: p.name, elo: c.control === 'team' ? p.elo || 1200 : p.elo };
       foe = { name: c.career ? c.oppName : 'ИИ «' + FC.LEVELS[c.level].name + '»', elo: FC.LEVELS[c.level].elo };
     }
+    mine.avatar = FC.Social.card(p).avatar;
+    if (m.duel && d?.card) foe.avatar = d.card.avatar;
     return me === 0 ? [mine, foe] : [foe, mine];
   }
   function paintSides(sides, me) {
     ['W', 'B'].forEach((k, i) => {
       const s = sides && sides[i], name = s ? s.name : i ? 'Чёрные' : 'Белые';
+      const team = $('who' + k).closest('.team');
+      const old = team.querySelector('.ml-ava');
+      if (s?.avatar !== old?.dataset.avatar) {
+        old?.remove();
+        if (s?.avatar) {
+          team.querySelector('.who').insertAdjacentHTML(i ? 'afterend' : 'beforebegin', FC.Social.ava(s.avatar, 32));
+          team.querySelector('.ml-ava').dataset.avatar = s.avatar;
+        }
+      }
       $('who' + k).textContent = name + (i === me ? ' (вы)' : ''); $('who' + k).title = name;
       $('elo' + k).textContent = s && s.elo ? 'Эло ' + s.elo : '';
     });
@@ -1980,7 +1993,8 @@
     if (c >= 0 && m.ctrl[c]) { pill = '<span class="pill ball">Мяч у нас</span>'; text = `Мяч у №${m.players[c].num}. Его приказ: пас — клик по партнёру, дриблинг — стрелка, удар — <kbd>${quick.enabled()?quick.key('shoot'):'S'}</kbd>.`; }
     else if (c >= 0) { pill = '<span class="pill def">Оборона</span>'; text = `Мяч у соперника №${m.players[c].num}. <b>Кликните по сопернику</b> — выбранный игрок прессингует, опекает или перекрывает пас (можно поручить ближайшему). Красный пунктир — опасные варианты паса.`; }
     else { pill = '<span class="pill loose">Ничейный мяч</span>'; text = 'Кто первым добежит — тот и владеет мячом.'; }
-    let extra = '';
+    let extra = c >= 0 && m.players[c].gk && Model.keeperHands(W(), c, m.players[c].x, m.players[c].y) && !m.restart
+      ? '<div class="note">Мяч в руках вратаря. В своей штрафной он защищён от отбора до паса, удара или финта.</div>' : '';
     const r = restartType();
     if (r && c >= 0) extra += `<div class="warn">${RESTART_NAMES[r]}${m.ctrl[c] ? ' — разыгрывает ваш №' + m.players[c].num + (PASS_ONLY[r] ? ': только пас' + (r === 'throw' ? ' (до ' + m.m.throwMax + ' м)' : '') : '') : ''}</div>`;
     const fc = forcedCarrier();
@@ -2004,7 +2018,8 @@
     else if (sit === 'support') { pill = '<span class="pill att">Атака</span>'; text = `Мяч у партнёра №${m.players[c].num}. Откройтесь: ИИ отдаёт пас тому, кто в лучшей позиции — заслужите его.`; }
     else if (sit === 'defend') { pill = '<span class="pill def">Оборона</span>'; text = `Мяч у соперника №${m.players[c].num}. <b>Кликните по сопернику</b> — прессинг, сдерживание, опека или перекрыть пас. Красный пунктир — его самые опасные варианты паса.`; }
     else { pill = '<span class="pill loose">Ничейный мяч</span>'; text = 'Кто первым добежит — тот и владеет мячом.'; }
-    let extra = '';
+    let extra = c >= 0 && m.players[c].gk && Model.keeperHands(W(), c, m.players[c].x, m.players[c].y) && !m.restart
+      ? '<div class="note">Мяч в руках вратаря. В своей штрафной он защищён от отбора до паса, удара или финта.</div>' : '';
     const r = restartType();
     if (r && c >= 0) extra += `<div class="warn">${RESTART_NAMES[r]}${c === u ? (PASS_ONLY[r] ? ' — вы разыгрываете: только пас' + (r === 'throw' ? ' (до ' + m.m.throwMax + ' м)' : '') : ' — вы разыгрываете') : ''}</div>`;
     if (pu.down) extra += '<div class="warn">Вы на газоне после подката — в этот ход радиус движения меньше.</div>';
@@ -2671,6 +2686,13 @@
   }
   function renderReplayList() {
     const h = UI.match.history, ol = $('history');
+    if (UI.rpCinema && ol.children.length === UI.turnLog.length && ol.firstElementChild?.classList.contains('rp-li')) {
+      ol.querySelector('.on')?.classList.remove('on');
+      const current = ol.children[UI.replayK];
+      current.classList.add('on');
+      ol.scrollTop += current.getBoundingClientRect().top - ol.getBoundingClientRect().top - (ol.clientHeight - current.clientHeight) / 2;
+      return;
+    }
     ol.innerHTML = UI.turnLog.map((lt, k) => {
       const ev = UI.rpSide === 'foe' && lt.foe ? lt.foe.eval : lt.eval, info = ev && ev.cls ? FC.CLASSES[ev.cls] : { color: '#9aa3ad', sym: '–', name: 'Без оценки' };
       const evs = lt.events.filter((e) => e.type !== 'pass').map((e) => esc(e.text)).join(' · ');
@@ -2727,7 +2749,23 @@
     if (UI.replayK >= UI.turnLog.length - 1) UI.replayK = 0;
     runReplay(); paintReplayBar();
   }
+  // Темп зависит от пройденного расстояния. Статичные ходы пропускаем.
+  function cinemaDuration(a) {
+    const { maxD } = animPrep(a);
+    let flight = 0, prev;
+    for (const k of a.ball || []) {
+      if (prev) flight += Math.hypot(k.x - prev.x, k.y - prev.y) || 0;
+      prev = k;
+    }
+    if (maxD < 0.03 && flight < 0.03 && !a.fx?.length) return 0;
+    return M.clamp(Math.max(950 * maxD / UI.match.m.moveR, flight * 42), 220, 1250);
+  }
   function cinemaTurn() {
+    while (UI.replayK < UI.turnLog.length - 1) {
+      const turn = UI.turnLog[UI.replayK];
+      if (turn.goalFor >= 0 || cinemaDuration(turn.anim)) break;
+      UI.replayK++;
+    }
     const k = UI.replayK; UI.lastTurn = replayTurn(k);
     UI.viewPrev = false; UI.rpHold = false; UI.popT = 0; UI.anOpen = false; UI.cbOpen = false; FC.Marks.reset();
     $('goalflash').classList.add('hidden'); $('viewbanner').classList.add('hidden');
@@ -2742,7 +2780,7 @@
     if (UI.state !== 'replay' || UI.anim) return;
     clearTimeout(UI.rpTimer);
     UI.viewPrev = false; UI.rpHold = false; $('viewbanner').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
-    UI.anim = { t0: performance.now(), dur: 1200 / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
+    UI.anim = { t0: performance.now(), dur: (UI.rpCinema ? Math.max(1, cinemaDuration(UI.lastTurn.anim)) : 1200) / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
   }
   function replayAnimEnd() {
     const lt = UI.lastTurn, goal = lt.goalFor >= 0, k = UI.replayK, sp = UI.rpPlay ? UI.rpSpeed : 1;
@@ -2750,11 +2788,14 @@
     if (goal) { const gf = $('goalflash'); gf.textContent = lt.goalFor === UI.match.userTeam ? 'ГОЛ!' : 'ГОЛ соперника'; gf.classList.remove('hidden'); }
     clearTimeout(UI.rpTimer);
     if (UI.rpCinema) {
-      UI.rpTimer = setTimeout(() => {
-        if (UI.state !== 'replay' || UI.replayK !== k || !UI.rpCinema) return;
-        if (UI.rpPlay && k < UI.turnLog.length - 1) { UI.replayK++; runReplay(); }
-        else if (k >= UI.turnLog.length - 1) { UI.rpPlay = false; paintReplayBar(); }
-      }, (goal ? 1300 : 60) / sp);
+      if (UI.rpPlay && k < UI.turnLog.length - 1) {
+        UI.replayK++; runReplay();
+        if (goal) {
+          const flash = $('goalflash');
+          flash.classList.remove('hidden');
+          UI.rpTimer = setTimeout(() => flash.classList.add('hidden'), 460 / sp);
+        }
+      } else { UI.rpPlay = false; paintReplayBar(); }
       return;
     }
     UI.rpTimer = setTimeout(() => {
