@@ -184,7 +184,7 @@
   function viewFor(match, side, tactics) {
     const s = D.snapshot(match);
     return Object.assign({}, match, s, {
-      players: match.players.map((p) => Object.assign({}, p)), history: [], userTeam: side, userIdx: -1,
+      players: match.players.map((p, i) => Object.assign({}, p, s.players[i])), history: [], userTeam: side, userIdx: -1,
       ctrl: match.players.map(() => 1), tactics: tactics[side], oppTactics: tactics[1 - side]
     });
   }

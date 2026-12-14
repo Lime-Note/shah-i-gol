@@ -9,6 +9,42 @@ function fixture(){
 }
 function stationary(m){return {px:Float64Array.from(m.players.map(p=>p.x)),py:Float64Array.from(m.players.map(p=>p.y)),acts:m.players.map(p=>({tx:p.x,ty:p.y,ball:null})),oppDist:null,forced:-1};}
 async function main(){
+ for(const [mode,move,carry] of [['4v4',3.84,2.8],['5v5',4.16,2.96],['11v11',8,5.6]]) {
+   assert.equal(F.MODES[mode].moveR,move);
+   assert.equal(F.MODES[mode].dribR,carry);
+ }
+ {
+   const game=fixture(), c=4, d=6;
+   Object.assign(game.players[c],{x:20,y:12});
+   Object.assign(game.players[d],{x:18,y:10});
+   game.ball={owner:c,x:20,y:12};
+   const w=F.Model.makeWorld(game), plan=stationary(game);
+   const S={sx:plan.px,sy:plan.py,ex:plan.px.slice(),ey:plan.py.slice(),path:{}};
+   S.ey[c]=9.2; S.ex[d]=21.5;
+   const dr=type=>F.Model.dribbleProbs(w,S,c,type);
+   const hit=dr('carry');
+   assert.deepEqual([hit[0].k,hit[0].x,hit[0].y,hit[0].p],['tkl',20,10,1]);
+   assert.equal(dr('elastico')[0].k,'keep');
+   S.sx[d]=16.4; S.sy[d]=S.ey[d]=11.6; S.ex[d]=20.4;
+   assert.equal(dr('carry')[0].k,'keep');
+   S.sx[d]=18; S.ex[d]=20; S.sy[d]=S.ey[d]=10.5; S.ey[c]=10.5;
+   for(const type of Object.keys(F.DRIBBLE_TYPES)) {
+     const out=dr(type);
+     assert.equal(out[0].k,'tkl',type);
+     assert.equal(out[0].s,1);
+   }
+   w.down[d]=1; assert.equal(dr('carry')[0].k,'keep'); w.down[d]=0;
+   S.ex[d]=S.sx[d]=18; w.slide[d]=1;
+   assert.equal(w.line[d],'DEF');
+   assert(Math.abs(dr('carry').find(o=>o.k==='keep').p-.3)<1e-8);
+   w.line[d]='ATT';
+   assert.equal(dr('carry').find(o=>o.k==='keep').p,.5);
+   const order={4:{tx:20,ty:9.2,ball:{kind:'dribble',dtype:'carry',tx:20,ty:9.2}},6:{tx:21.5,ty:10}};
+   const res=F.Engine.resolve(game,F.Model.makeWorld(game),stationary(game),order);
+   assert.deepEqual([game.ball.owner,game.ball.x,game.ball.y],[d,20,10]);
+   assert.equal(res.anim.arrive[d],res.anim.ball[1].t);
+ }
+
  for(const side of [0,1]) {
    const seen=new Set();
    for(let seed=1;seed<=200 && seen.size<2;seed++) {

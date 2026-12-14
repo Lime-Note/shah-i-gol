@@ -567,11 +567,6 @@
   };
 
   // ------------------------------------------------------------ dribble model
-  // Борьба за мяч в дриблинге (правила для всех):
-  //  • соперник, который просто бежит на вас, мяч не отнимет;
-  //  • подкат одного соперника — 50 на 50;
-  //  • двое за ход — первого вы проходите всегда, со вторым 50 на 50 (остальные не успевают).
-  // Финты меняют правила (см. FC.DRIBBLE_TYPES). Набор с кубиком помечается chance.
   // Ломаный путь: точка на доле s (0..1) длины ломаной P = [[x,y], ...].
   Model.alongPath = function (P, s) {
     let L = 0;
@@ -593,6 +588,38 @@
     }
     return [S.sx[i] + (S.ex[i] - S.sx[i]) * s, S.sy[i] + (S.ey[i] - S.sy[i]) * s];
   };
+  // Find the actual crossing, including bends. A late defender cannot cut off a runner.
+  function crossing(W, S, c, d) {
+    const route = i => {
+      const p = S.path?.[i], end = p?.[p.length-1];
+      return end && Math.hypot(end[0]-S.ex[i],end[1]-S.ey[i]) < .05 ?
+        p : [[S.sx[i],S.sy[i]],[S.ex[i],S.ey[i]]];
+    };
+    const a=route(c), b=route(d), radius=W.m.tackleR*.5;
+    let length=0, walked=0;
+    for(let i=1;i<a.length;i++) length+=Math.hypot(a[i][0]-a[i-1][0],a[i][1]-a[i-1][1]);
+    for(let i=1;i<a.length;i++) {
+      const [x,y]=a[i-1], vx=a[i][0]-x, vy=a[i][1]-y, len=Math.hypot(vx,vy);
+      if(!len) continue;
+      let run=0, first=null;
+      for(let j=1;j<b.length;j++) {
+        const [u,v]=b[j-1], dx=b[j][0]-u, dy=b[j][1]-v, size=Math.hypot(dx,dy);
+        const det=vx*dy-vy*dx;
+        // Stationary and head-on contacts are covered by the simultaneous distance test.
+        if(Math.abs(det)>1e-8) {
+          const t=((u-x)*dy-(v-y)*dx)/det, q=((u-x)*vy-(v-y)*vx)/det;
+          const s=(walked+t*len)/length;
+          if(t>=0 && t<=1 && q>=0 && q<=1 && s>.01 && (!first || s<first.s) &&
+              run+q*size<=W.m.moveR*s+radius) {
+            first={s,x:x+vx*t,y:y+vy*t};
+          }
+        }
+        run+=size;
+      }
+      if(first) return first;
+      walked+=len;
+    }
+  }
   Model.challengers = function (W, S, c, typeKey) {
     const m = W.m, tc = W.team[c], ot = 1 - tc;
     const { sx, sy, ex, ey } = S;
@@ -605,6 +632,7 @@
       if (W.team[d] !== ot || W.down[d]) continue;
       // защитник по ходу действия подстраивается под дриблёра (react)
       const react = 0.3 * m.moveR;
+      let close = null, nearest = m.tackleR*.45;
       let best = 1e9, bs = 0, bcx = 0, bcy = 0;
       for (let k = 0; k <= 12; k++) {
         const s = k / 12;
@@ -612,13 +640,25 @@
         if (hands && Model.inOwnBox(W, tc, cx, cy)) continue;
         // Подстроиться под дриблёра можно, но не быстрее своего бега: догоняющий сзади
         // не «телепортируется» к мячу, если физически не успевает за ход.
-        const dd = Math.max(Math.hypot(cx - dx, cy - dy) - react * s, Math.hypot(cx - sx[d], cy - sy[d]) - m.moveR * s);
+        const gap = Math.hypot(cx - dx, cy - dy);
+        if (k && gap < nearest && (sx[d]-sx[c])*dirx+(sy[d]-sy[c])*diry >= 0) { nearest = gap; close = {s,x:cx,y:cy}; }
+        const dd = Math.max(gap - react * s, Math.hypot(cx - sx[d], cy - sy[d]) - m.moveR * s);
         if (dd < best) { best = dd; bs = s; bcx = cx; bcy = cy; }
       }
       // вратарь отбирает прыжком в ноги — как подкат (50/50)
       const slide = !!W.slide[d] || !!W.dive[d] || (W.assumeSlide === ot && (!W.gk[d] || (m.gkDive || 0) > 0));
       const reach = m.tackleR * (slide ? 1.75 : 1) * W.skill[ot].tackle;
-      if (best > reach) continue;
+      // Only a real meeting counts. The larger reaction radius is for contested tackles.
+      const canRead = (moving || S.path?.[c]?.length > 2) && !W.gk[d] && d !== W.bought;
+      let hit = null;
+      if (canRead && (!typeKey || typeKey === 'carry') && (!hands || !Model.inOwnBox(W,tc,ex[c],ey[c]))) {
+        hit = (Math.hypot(sx[d]-sx[c],sy[d]-sy[c]) <= m.moveR + m.dribR + .1 && crossing(W,S,c,d)) || close;
+        if (hit && hands && Model.inOwnBox(W,tc,hit.x,hit.y)) hit=null;
+      }
+      if (!hit && canRead && Math.hypot(ex[c]-ex[d],ey[c]-ey[d]) <= m.tackleR*.55 &&
+          !(hands && Model.inOwnBox(W,tc,ex[c],ey[c]))) hit={s:1,x:ex[c],y:ey[c]};
+      if (hit) { bs=hit.s; bcx=hit.x; bcy=hit.y; }
+      else if (best > reach) continue;
       // A knock-on is a touch into space. A defender who starts behind the
       // carrier cannot magically catch the ball during the same action.
       // Only a defender already ahead of the carrier or one who reaches the
@@ -637,7 +677,7 @@
         const dl = Math.hypot(dx, dy) || 1;
         behind = (dx * vx + dy * vy) / dl < -0.3;
       }
-      list.push({ d, s: bs, behind, slide, out: W.slide[d] === 2, x: bcx, y: bcy });
+      list.push({ d, s: bs, behind, read: !!hit, slide, out: W.slide[d] === 2, x: bcx, y: bcy });
     }
     list.sort((a, b) => a.s - b.s);
     return { list, dirx, diry };
@@ -646,6 +686,12 @@
     const m = W.m, DT = FC.DRIBBLE_TYPES[typeKey] || FC.DRIBBLE_TYPES.carry, tc = W.team[c];
     const { ex, ey } = S;
     const { list, dirx, diry } = Model.challengers(W, S, c, typeKey);
+    const read = list.find(it => it.read);
+    if (read) {
+      const foul = read.slide && read.behind && W.rules === 'fifa';
+      return [{ k: foul ? 'foul' : read.out ? 'clear' : 'tkl', p: 1, by: read.d, tackler: read.d,
+        x: read.x, y: read.y, s: read.s, slide: read.slide, read: true, beaten: [] }];
+    }
     let beaten = [], contest = null, rest = list, risky = false;
     if (DT.rainbow) {
       // мяч над соперниками: все спереди обыграны, сзади — по обычным правилам
@@ -656,10 +702,12 @@
       const k = list.findIndex((x) => !W.gk[x.d]);
       if (k >= 0) { beaten = [list[k].d]; rest = list.filter((_, j) => j !== k); }
     }
-    if (rest.length === 1) {
+    if (rest[0]?.slide && W.line[rest[0].d] === 'DEF') contest = rest[0];
+    else if (rest.length === 1) {
       if (rest[0].slide || DT.knock) contest = rest[0]; else beaten.push(rest[0].d);
     } else if (rest.length >= 2) { beaten.push(rest[0].d); contest = rest[1]; }
-    const pT = contest ? (DT.second || 0.5) : 0;
+    const boost = contest?.slide && W.line[contest.d] === 'DEF' && !(W.rules === 'fifa' && contest.behind);
+    const pT = contest ? (DT.second || .5) * (boost ? 1.4 : 1) : 0;
     const out = [];
     if (contest) {
       const it = contest, base = { by: it.d, tackler: it.d, x: it.x, y: it.y, s: it.s, beaten, slide: it.slide };
@@ -765,6 +813,10 @@
     const dr = Model.dribbleProbs(W, S1, c, dtype);
     const dist = Math.hypot(step.x - S.sx[c], step.y - S.sy[c]);
     const ts = M.clamp(0.15 + 0.7 * dist / Math.max(1, W.m.dribR), 0.15, 0.85);
+    if (dr[0].read) {
+      dr.step = {x:step.x,y:step.y}; dr.ts = ts;
+      return dr;
+    }
     const S2 = { sx: Float64Array.from(S.sx), sy: Float64Array.from(S.sy), ex: S1.ex, ey: S1.ey };
     S2.sx[c] = step.x; S2.sy[c] = step.y;
     const act = then(S2, ts);

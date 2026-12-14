@@ -633,21 +633,21 @@
       if (moveShot) remap(from0);
     } else if (act && (act.kind === 'dribble' || act.kind === 'hold')) {
       bp.push({ t: 0, x: bstart.x, y: bstart.y, att: c });
-      const fifty = outs.chance ? ' (50 на 50)' : '';
+      const odds = outs.chance ? ' (' + Math.round(100 * outs.reduce((p,k) => p + (k.tackler != null ? k.p : 0), 0)) + '%)' : '';
       const fin = () => ({ x: r.ball.owner >= 0 ? r.px[r.ball.owner] : r.ball.x, y: r.ball.owner >= 0 ? r.py[r.ball.owner] : r.ball.y });
       if (act.wasShot) events.push({ type: 'tkl', text: act.wasShot === 'pass' ? 'До паса дело не дошло' : 'До удара дело не дошло' });
       if (o.k === 'tkl' || o.k === 'foul') {
         st.tackles[1 - tc]++;
         bp.push({ t: Math.max(0.05, o.s || 0.6), x: o.x, y: o.y });
-        if (o.k === 'tkl') { bp.push({ t: 1, x: r.px[o.by], y: r.py[o.by] }); events.push({ type: 'tkl', text: (o.slide ? 'Подкат' : 'Отбор') + fifty + ': ' + name(o.by), team: W.team[o.by] }); }
+        if (o.k === 'tkl') { bp.push({ t: 1, x: r.px[o.by], y: r.py[o.by] }); events.push({ type: 'tkl', text: (o.slide ? 'Подкат' : o.read ? (o.s === 1 ? 'Отбор на выходе' : 'Путь перекрыт') : 'Отбор') + odds + ': ' + name(o.by), team: W.team[o.by] }); }
         else events.push({ type: 'foul', text: 'Фол: ' + name(o.by) + (r.penFor >= 0 ? ' — ПЕНАЛЬТИ!' : ' — штрафной') });
       } else if (o.k === 'clear') {
         st.tackles[1 - tc]++;
         bp.push({ t: Math.max(0.05, o.s || 0.6), x: o.x, y: o.y }); const f = fin(); bp.push({ t: 1, x: f.x, y: f.y });
-        events.push({ type: 'tkl', text: 'Подкат в аут' + fifty + ': ' + name(o.by) + ' выбивает мяч', team: W.team[o.by] });
+        events.push({ type: 'tkl', text: 'Подкат в аут' + odds + ': ' + name(o.by) + ' выбивает мяч', team: W.team[o.by] });
       } else if (o.k === 'loose' && o.at) {
         bp.push({ t: Math.max(0.05, o.s || 0.6), x: o.at.x, y: o.at.y }); const f = fin(); bp.push({ t: 1, x: f.x, y: f.y });
-        events.push({ type: 'loose', text: 'Подкат' + fifty + ': ' + name(o.by) + ' выбил мяч — он отлетел в сторону' });
+        events.push({ type: 'loose', text: 'Подкат' + odds + ': ' + name(o.by) + ' выбил мяч — он отлетел в сторону' });
       } else if (o.k === 'loose') { bp.push({ t: 0.85, x: S.ex[c], y: S.ey[c] }); const f = fin(); bp.push({ t: 1, x: f.x, y: f.y }); events.push({ type: 'loose', text: o.rainbow ? 'Радуга: мяч приземлился ничейным' : 'Мяч отскочил от ноги' }); }
       else {
         if (act.dtype === 'rainbow') {
@@ -657,7 +657,7 @@
           bp.push({ t: 0.65, x: q(0.75).x, y: q(0.75).y, loft: true, high: true });
         }
         bp.push({ t: 1, x: S.ex[c], y: S.ey[c], att: c });
-        if (outs.chance) events.push({ type: 'beat', text: 'Единоборство 50 на 50 — мяч остался у ' + name(c) });
+        if (outs.chance) events.push({ type: 'beat', text: 'Единоборство — мяч остался у ' + name(c) });
       }
       if (act.dtype === 'roulette' || act.dtype === 'elastico' || act.dtype === 'rainbow') fx.push(Object.assign({ t: 0.2, kind: act.dtype, i: c, x: px[c], y: py[c] }, dirOf(c)));
     } else {
@@ -733,6 +733,22 @@
       if (kf) fx.push({ t: kf.t, kind: 'net', x: gxL, y: kf.y });
     }
     const arrive = step && (moveShot || movePass) ? { [c]: shotTs } : {};
+    if (o.read) {
+      const t = Math.max(.05, o.s);
+      arrive[c] = arrive[o.by] = t;
+      for (const i of [c,o.by]) {
+        const path = S.path[i];
+        if (!path) continue;
+        // Remove bends beyond the interception so neither player runs past the ball.
+        const clipped = [path[0]];
+        for (let j=1;j<path.length;j++) {
+          const [x,y]=path[j-1], [u,v]=path[j];
+          if (Math.hypot(o.x-x,o.y-y)+Math.hypot(o.x-u,o.y-v) <= Math.hypot(u-x,v-y)+.01) break;
+          if (j<path.length-1) clipped.push(path[j]);
+        }
+        S.path[i] = [...clipped,[finalPos.x[i],finalPos.y[i]]];
+      }
+    }
     // Crosses, through balls and loose balls can also end in the keeper's hands.
     if (!contact && match.ball.hands && keeper !== c && goalFor < 0 && !match.restart && bp.length >= 2) {
       contact = bp[bp.length - 1];
