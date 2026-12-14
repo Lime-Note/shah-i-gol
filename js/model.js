@@ -89,6 +89,7 @@
       W.line[i] = FC.ROLES[p.role].line; W.down[i] = p.down ? 1 : 0; W.num[i] = p.num;
       if (p.gk) W.gkIdx[p.team] = i;
     });
+    W.cd = match.players.map((p) => p.cd || null);
     W.grid = Model.grids(m);
     return FC.Tactics ? FC.Tactics.decorateWorld(match,W) : W;
   };

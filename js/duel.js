@@ -51,6 +51,8 @@
       if (!mate(b.to) || !ars.pass.includes(b.type)) return null;
       const o = { kind: 'pass', type: b.type, to: b.to };
       if (isNum(b.qx) && isNum(b.qy)) { o.qx = b.qx; o.qy = b.qy; if (b.free === true) o.free = true; }
+      // «финт + пас»: шаг финта, выбранный игроком
+      if (FC.PASS_TYPES[b.type].feint && isNum(b.mx) && isNum(b.my)) { o.mx = M.clamp(b.mx, 0, m.L); o.my = M.clamp(b.my, 0, m.W); }
       return o;
     }
     if (b.kind === 'shot') {
@@ -109,7 +111,7 @@
     const stats = {};
     for (const k of Object.keys(match.stats)) stats[k] = pair(s.stats && s.stats[k]);
     return {
-      players: s.players.map((p) => ({ x: M.clamp(num(p.x), 0, m.L), y: M.clamp(num(p.y), 0, m.W), down: p.down ? 1 : 0, stunned: p.stunned ? 1 : 0, stamina: 100 })),
+      players: s.players.map((p) => ({ x: M.clamp(num(p.x), 0, m.L), y: M.clamp(num(p.y), 0, m.W), down: p.down ? 1 : 0, stunned: p.stunned ? 1 : 0, stamina: 100, cd: FC.cleanCd(p.cd) })),
       ball: { owner: idx(s.ball.owner), x: num(s.ball.x), y: num(s.ball.y) },
       score: pair(s.score), turn: Math.max(0, Math.floor(num(s.turn))), over: s.over === true,
       restart: s.restart && ['throw', 'goalkick', 'gk', 'corner', 'kick', 'free'].includes(s.restart.type) ? { type: s.restart.type, team: s.restart.team === 1 ? 1 : 0 } : null,
@@ -150,12 +152,12 @@
 
   // ------------------------------------------------------------ розыгрыш
   D.snapshot = (match) => copy({
-    players: match.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stunned: p.stunned ? 1 : 0, stamina: 100 })),
+    players: match.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stunned: p.stunned ? 1 : 0, stamina: 100, cd: FC.cleanCd(p.cd) })),
     ball: match.ball, score: match.score, turn: match.turn, over: match.over,
     restart: match.restart, pendingReturn: match.pendingReturn, stats: match.stats
   });
   D.apply = function (match, s) {
-    s.players.forEach((p, i) => Object.assign(match.players[i], p));
+    s.players.forEach((p, i) => { Object.assign(match.players[i], p); match.players[i].cd = FC.cleanCd(p.cd); });
     match.ball = Object.assign({}, s.ball); match.score = s.score.slice(); match.turn = s.turn; match.over = s.over;
     match.restart = s.restart ? Object.assign({}, s.restart) : null;
     match.pendingReturn = s.pendingReturn ? Object.assign({}, s.pendingReturn) : null;

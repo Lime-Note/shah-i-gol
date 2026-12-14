@@ -263,6 +263,12 @@
     if (!b || !LS) return b;
     if ((b.kind === 'dribble' || b.kind === 'hold') && b.dtype && !LS.dribble.includes(b.dtype)) b.dtype = 'carry';
     if (b.kind === 'shot' && !LS.shot.includes(b.type)) b.type = LS.shot.includes('placed') ? 'placed' : LS.shot[0];
+    // финт на перезарядке: обычное действие того же вида
+    if (W.cd && FC.cdLeft(W.cd[i], FC.cdKey(b))) {
+      if (b.kind === 'dribble' || b.kind === 'hold') b.dtype = 'carry';
+      else if (b.kind === 'pass') { b.type = 'ground'; delete b.mx; delete b.my; }
+      else if (b.kind === 'shot') b.type = 'placed';
+    }
     return b;
   };
   // paths — куда записать изогнутый путь игрока (если он задан точками via)
@@ -324,9 +330,11 @@
       W.dive[i] = ua.dive && W.gk[i] && !hasB && !W.down[i] ? 1 : 0;
     }
     const rng = Engine.turnRng(match);
-    let outs, act = null;
+    let outs, act = null, cdAct = null;
     if (c >= 0) {
       act = orders[c] ? orders[c].ball : (plan.acts[c].ball || { kind: 'hold', dtype: 'carry', tx: S.ex[c], ty: S.ey[c] });
+      if (!orders[c]) act = Engine.sanitizeBall(W, c, Object.assign({}, act));
+      cdAct = act;
       // приём мяча, приказанный адресату паса
       if (act && act.kind === 'pass' && orders[act.to] && orders[act.to].recv) act = Object.assign({}, act, { recv: orders[act.to].recv });
       if (act.kind === 'pass' && act.qx != null) {
@@ -552,6 +560,9 @@
     // --------- применяем
     for (let i = 0; i < n; i++) { match.players[i].x = r.px[i]; match.players[i].y = r.py[i]; match.players[i].down = 0; match.players[i].stunned = 0; }
     if(FC.Tactics)FC.Tactics.afterTurn(match,W,S);
+    // перезарядка финтов: прошёл ход — у всех минус один; применённый финт уходит на перезарядку
+    for (const p of match.players) if (p.cd) { for (const k of Object.keys(p.cd)) if (!(--p.cd[k] > 0)) delete p.cd[k]; if (!Object.keys(p.cd).length) p.cd = null; }
+    if (c >= 0 && !restart && FC.cdOf(cdAct) > 0) { const pc = match.players[c]; pc.cd = Object.assign({}, pc.cd || {}, { [FC.cdKey(cdAct)]: FC.cdOf(cdAct) }); }
     // длинный финт: игрок оглушён на один ход
     if (act && act.kind === 'dribble' && FC.DRIBBLE_TYPES[act.dtype] && FC.DRIBBLE_TYPES[act.dtype].stun) {
       match.players[c].down = 1; match.players[c].stunned = 1;

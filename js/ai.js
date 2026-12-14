@@ -171,6 +171,10 @@
     // чем ближе игрок к атаке, тем больше у него финтов и ударов
     const LS = FC.LINE_SKILLS[W.line[c]];
     if (LS) types = { pass: types.pass, shot: types.shot.filter((k) => LS.shot.includes(k)), dribble: types.dribble.filter((k) => LS.dribble.includes(k)) };
+    if (W.cd && W.cd[c]) {
+      const cd = W.cd[c], ok = (kind, k) => !FC.cdLeft(cd, kind + k);
+      types = { pass: types.pass.filter((k) => ok('p:', k)), shot: types.shot.filter((k) => ok('s:', k)), dribble: types.dribble.filter((k) => ok('d:', k)) };
+    }
     if (!types.dribble.length) types.dribble = ['carry'];
     const passOnly = restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner' || restart === 'kick';
     const offsideOn = !(restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner');

@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),path=require('node:path');
 const root=process.env.GAME_ROOT||path.join(__dirname,'..');
-for(const name of ['core','tactics','model','evalfn','rules','ai','engine','remote-ai','combos'])require(path.join(root,'js',name+'.js'));
+for(const name of ['core','tactics','model','evalfn','rules','ai','engine','duel','remote-ai','combos'])require(path.join(root,'js',name+'.js'));
 const F=globalThis.FC;
 const config={mode:'5v5',rules:'fifa',level:'oracle',formation:Object.keys(F.FORMATIONS['5v5'])[0],control:'team',idle:'auto',seed:42};
 function fixture(){
@@ -62,6 +62,25 @@ async function main(){
    for(let i=0;i<3;i++){F.Engine.playTeamTurn(left,{});F.Engine.playTeamTurn(right,{});assert.deepEqual(left.players,right.players);assert.deepEqual(left.score,right.score);}
    console.log('PASS match',mode);
  }
- console.log('PASS defence, combination grading, no stamina, scenarios, API constraints/errors and deterministic matches');
+ // Feint cooldown: per player and per feint. Rainbow used -> two turns without it, other feints still allowed.
+ {
+  const g=F.Engine.createMatch({...config,rules:'street',level:'oracle'});g.restart=null;
+  const att=g.players.findIndex(p=>p.team===0&&p.role!=='GK'&&F.LINE_SKILLS[F.lineOf(p.role)].dribble.includes('rainbow'));
+  assert.ok(att>=0);
+  const run=(dtype)=>{g.ball={owner:att,x:g.players[att].x,y:g.players[att].y};g.restart=null;g.over=false;
+   const w=F.Model.makeWorld(g),pl=F.Engine.prepare(g).plan,tx=g.players[att].x+(g.players[att].team===0?1:-1);
+   const o={tx,ty:g.players[att].y,ball:{kind:'dribble',dtype,tx,ty:g.players[att].y}};
+   F.Engine.resolve(g,w,pl,{[att]:o});return o.ball.dtype;};
+  assert.equal(run('rainbow'),'rainbow');assert.equal(g.players[att].cd['d:rainbow'],2);
+  assert.equal(run('rainbow'),'carry');assert.equal(g.players[att].cd['d:rainbow'],1);
+  assert.equal(run('elastico'),'elastico');assert.equal(g.players[att].cd['d:elastico'],2);assert.ok(!g.players[att].cd['d:rainbow']);
+  assert.equal(run('rainbow'),'rainbow');
+  const mate=g.players.findIndex((p,i)=>i!==att&&p.team===0&&p.role!=='GK');assert.ok(!g.players[mate].cd);
+  const st=F.Duel.snapshot(g);assert.equal(st.players[att].cd['d:rainbow'],2);
+  // Long dribble: no stamina needed, and the dribbler is stunned for exactly one turn.
+  g.players.forEach(p=>{p.down=0;p.stunned=0;});assert.equal(run('longFeint'),'longFeint');assert.equal(g.players[att].down,1);assert.equal(g.players[att].stunned,1);
+  run('carry');assert.equal(g.players[att].stunned,0);
+ }
+ console.log('PASS defence, combination grading, no stamina, scenarios, feint cooldowns, API constraints/errors and deterministic matches');
 }
 main().catch(e=>{console.error(e);process.exit(1)});
