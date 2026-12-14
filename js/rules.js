@@ -72,7 +72,9 @@
     return [M.clamp(x, b, L - b), M.clamp(y, b, Wd - b)];
   };
 
-  R.looseAt = function (W, px, py, x, y, lastTeam, res) {
+  // S (необязательно) — траектории хода: из тех, кто к концу хода рядом с мячом, его забирает
+  // тот, кто добежал первым (а не тот, кто ближе в последний миг).
+  R.looseAt = function (W, px, py, x, y, lastTeam, res, S) {
     if (!Model.inPitch(W, x, y)) {
       if (W.rules === 'fifa') {
         const op = R.outOfPlay(W, x, y, lastTeam < 0 ? 0 : lastTeam);
@@ -84,14 +86,27 @@
       [x, y] = R.reflect(W, x, y);
       res.rebound = true;
     }
-    let bi = -1, bd = W.m.ctrlR;
+    let bi = -1, bd = W.m.ctrlR, ba = 2;
     for (let i = 0; i < W.n; i++) {
       const d = Math.hypot(px[i] - x, py[i] - y);
-      if (d <= bd) { bd = d; bi = i; }
+      if (d > W.m.ctrlR) continue;
+      const a = S ? R.reachTime(W, S, px, py, i, x, y) : 1;
+      if (a < ba - 0.04 || (Math.abs(a - ba) <= 0.04 && d <= bd)) { ba = a; bd = d; bi = i; }
     }
     res.ball = bi >= 0 ? { owner: bi, x: px[bi], y: py[bi] } : { owner: -1, x, y };
   };
 
+  // Доля хода, когда игрок i впервые оказался в зоне приёма мяча в точке (x, y).
+  // Если исход сдвинул игрока (например, после подката), считаем, что он там только в конце хода.
+  R.reachTime = function (W, S, px, py, i, x, y) {
+    if (Math.abs(px[i] - S.ex[i]) > 0.05 || Math.abs(py[i] - S.ey[i]) > 0.05) return 1;
+    const R0 = W.m.ctrlR;
+    for (let k = 0; k <= 24; k++) {
+      const q = Model.posAt(S, i, k / 24);
+      if (Math.hypot(q[0] - x, q[1] - y) <= R0) return k / 24;
+    }
+    return 1;
+  };
   // Применяет исход o события игрока c к траекториям S. rng = null — детерминированно (для оценки хода).
   R.applyOutcome = function (W, S, c, o, rng) {
     const px = Float64Array.from(S.ex), py = Float64Array.from(S.ey);
@@ -152,13 +167,14 @@
           px[o.tackler] = o.at.x; py[o.tackler] = o.at.y;
           px[c] = M.clamp(o.at.x - dx / l * 0.9, 0.3, W.L - 0.3); py[c] = M.clamp(o.at.y - dy / l * 0.9, 0.3, W.Wd - 0.3);
         }
-        R.looseAt(W, px, py, o.x + sp(s), o.y + sp(s), last, res);
+        const jit = o.k === 'loose' ? 0 : s; // неточный пас — без кубика: мяч ложится в предсказанную точку
+        R.looseAt(W, px, py, o.x + sp(jit), o.y + sp(jit), last, res, S);
         // для оценки (без кубика) ничейный мяч с большим разбросом — почти 50/50
         // No uncertainty spread: the landing point is exact.
         break;
       }
-      case 'free': R.looseAt(W, px, py, o.x, o.y, tc, res); break;
-      case 'none': R.looseAt(W, px, py, o.x, o.y, -1, res); break;
+      case 'free': R.looseAt(W, px, py, o.x, o.y, tc, res, S); break;
+      case 'none': R.looseAt(W, px, py, o.x, o.y, -1, res, S); break;
       case 'goal': res.goalFor = tc; break;
       case 'held': {
         // вратарь поймал мяч: соперники отходят, он спокойно вводит мяч в игру

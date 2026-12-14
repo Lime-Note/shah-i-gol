@@ -16,7 +16,7 @@
   const PREF = ['ФК', 'СК', 'ФК', 'Клуб'];
 
   // стартовый арсенал карьеры и что открывают достижения
-  C.BASE = { pass: ['ground', 'through', 'lofted'], shot: ['power', 'placed'], dribble: ['carry'], slide: false, recv: ['touch', 'onetouch'] };
+  C.BASE = { pass: ['ground', 'through', 'lofted'], shot: ['power', 'placed'], dribble: ['carry'], slide: false, recv: ['touch', 'onetouch', 'onetouchHigh'] };
   C.ACH = [
     { id: 'firstWin', name: 'Первая победа', desc: 'Выиграйте любой матч', unlock: { pass: ['driven'], shot: ['sidefoot'] } },
     { id: 'accurate', name: 'Холодная голова', desc: 'Сыграйте матч с точностью 80% и выше', unlock: { dribble: ['feint'], recv: ['dummy'] } },

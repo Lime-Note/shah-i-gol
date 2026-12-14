@@ -456,12 +456,9 @@
     const r = a.to;
     if (!recv || r == null || r < 0) return outs;
     const T0 = FC.PASS_TYPES[a.type];
-    const res = [];
-    for (const o of outs) {
-      if (o.k !== 'ok' || o.by !== r) { res.push(o); continue; }
-      for (const k of Model.receptionKids(W, S, c, r, o, recv, T0)) { k.p *= o.p; res.push(k); }
-    }
-    return res;
+    // Приём — отдельный этап: сначала решается сам пас, потом то, что адресат делает с мячом.
+    // Рискованное продолжение (пас в одно касание, переброс) больше не «отменяет» точный первый пас.
+    return outs.map((o) => (o.k === 'ok' && o.by === r ? Object.assign({}, o, { then: Model.receptionKids(W, S, c, r, o, recv, T0) }) : o));
   };
   Model.receptionKids = function (W, S, c, r, o, recv, T0) {
     const m = W.m, tc = W.team[r], ot = 1 - tc;
@@ -530,7 +527,7 @@
       if (pf > 0.01) kids.push({ k: 'int', by: n0.d, x: sx0, y: sy0, p: pf, via, recvFail: type });
       return kids;
     }
-    if ((type === 'onetouch' || type === 'dummy') && recv.to != null && recv.to !== r && W.team[recv.to] === tc) {
+    if ((type === 'onetouch' || type === 'onetouchHigh' || type === 'dummy') && recv.to != null && recv.to !== r && W.team[recv.to] === tc) {
       const k = recv.to;
       let saved = null;
       if (type === 'dummy') {
@@ -542,7 +539,9 @@
       }
       const S2 = { sx: ex2, sy: ey2, ex: ex2, ey: ey2 };
       let outs2;
-      const oneTouchType = type === 'onetouch' ? (T0 && T0.loft ? 'firstLoft' : 'first') : 'dummy';
+      // верхом — если так приказано или если и сам пришедший мяч был навесом
+      const oneTouchType = type === 'onetouchHigh' || (type === 'onetouch' && T0 && T0.loft) ? 'firstLoft' : type === 'onetouch' ? 'first' : 'dummy';
+      via.loft2 = oneTouchType === 'firstLoft';
       try { outs2 = Model.passProbs(W, S2, r, ex2[k], ey2[k], oneTouchType, k, { offside: true }); } finally { if (saved) W.down[saved[0]] = saved[1]; }
       return outs2.map((x) => Object.assign(x, { via, miss: undefined }));
     }
@@ -590,7 +589,9 @@
       for (let k = 0; k <= 12; k++) {
         const s = k / 12;
         const [cx, cy] = Model.posAt(S, c, s), [dx, dy] = Model.posAt(S, d, s);
-        const dd = Math.hypot(cx - dx, cy - dy) - react * s;
+        // Подстроиться под дриблёра можно, но не быстрее своего бега: догоняющий сзади
+        // не «телепортируется» к мячу, если физически не успевает за ход.
+        const dd = Math.max(Math.hypot(cx - dx, cy - dy) - react * s, Math.hypot(cx - sx[d], cy - sy[d]) - m.moveR * s);
         if (dd < best) { best = dd; bs = s; bcx = cx; bcy = cy; }
       }
       // вратарь отбирает прыжком в ноги — как подкат (50/50)

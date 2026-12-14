@@ -196,6 +196,7 @@
   FC.RECV_TYPES = {
     touch: { name: 'Приём на ход', short: 'на ход', done: 'приём на ход', pick: 'point', desc: 'Первым касанием убрать мяч в выбранную сторону (кликните точку): выигрываете время и метры, но рядом с соперником можно потерять мяч.' },
     onetouch: { name: 'В одно касание', short: '1 касание', done: 'в одно касание', pick: 'mate', desc: 'Сразу отдать мяч партнёру, не останавливая (кликните по партнёру): защита не успевает перестроиться, но пас менее точный.' },
+    onetouchHigh: { name: 'В касание верхом', short: '1 касание верхом', done: 'в одно касание верхом', pick: 'mate', desc: 'Сразу отдать мяч партнёру верхней передачей, не останавливая (кликните по партнёру): мяч летит над ногами соперников, перехватить его можно только у самого приёмщика, но принять верховой мяч сложнее, а в штрафной его может забрать вратарь.' },
     dummy: { name: 'Пропустить мяч', short: 'пропуск', done: 'пропуск', pick: 'both', desc: 'Не трогать мяч: он катится дальше — к партнёру за спиной (клик по партнёру) или в свободную зону, куда вы убегаете (клик в точку). Обманывает опекуна.' },
     flick: { name: 'Перебросить', short: 'переброс', done: 'переброс', pick: 'point', desc: 'Подбросить мяч через плотно стоящего защитника и убежать за спину (кликните точку). Эффектно, но рискованно.' },
     volley: { name: 'Удар с лёта / головой', short: 'удар', done: 'удар с лёта', pick: 'aim', desc: 'Если пас придёт к вам — сразу бить по воротам (кликните точку в воротах). На навес — головой: удар слабее, но в упор почти всегда в створ. На пас низом — с лёта: сильно, но неточно. Защитник рядом может выиграть борьбу за мяч.' }
@@ -239,25 +240,25 @@
       id: 'pawn', name: 'Пешка', icon: '♟', tag: 'Дворовая лига', elo: 900,
       desc: 'Соперник часто теряет позицию и отдаёт неточные пасы. Ваш арсенал — базовые пасы и удары.',
       opp: { temp: 0.035, noise: 3.2, cand: 1, skill: { pass: 1.35, intercept: 0.8, tackle: 0.8, gk: 0.86, shot: 1.3 } },
-      arsenal: { pass: ['ground', 'through', 'lofted'], shot: ['power', 'placed'], dribble: ['carry'], slide: false, recv: ['touch', 'onetouch'] }
+      arsenal: { pass: ['ground', 'through', 'lofted'], shot: ['power', 'placed'], dribble: ['carry'], slide: false, recv: ['touch', 'onetouch', 'onetouchHigh'] }
     },
     rook: {
       id: 'rook', name: 'Ладья', icon: '♜', tag: 'Полупрофи', elo: 1400,
       desc: 'Соперник держит структуру, но иногда ошибается. Открываются финты, прострелы и подкаты.',
       opp: { temp: 0.016, noise: 1.6, cand: 2, skill: { pass: 1.12, intercept: 0.92, tackle: 0.92, gk: 0.95, shot: 1.12 } },
-      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long'], shot: ['power', 'placed', 'sidefoot', 'toe'], dribble: ['carry', 'knock', 'feint'], slide: true, recv: ['touch', 'onetouch', 'dummy', 'volley'] }
+      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long'], shot: ['power', 'placed', 'sidefoot', 'toe'], dribble: ['carry', 'knock', 'feint'], slide: true, recv: ['touch', 'onetouch', 'onetouchHigh', 'dummy', 'volley'] }
     },
     queen: {
       id: 'queen', name: 'Ферзь', icon: '♛', tag: 'Элита', elo: 1900,
       desc: 'Сильный соперник: прессинг, перекрытие линий, точные передачи. Доступны стенка, короткий навес, парашют и тривела.',
       opp: { search: 1, temp: 0.006, noise: 0.7, cand: 3, skill: { pass: 1.0, intercept: 1.0, tackle: 1.0, gk: 1.0, shot: 1.0 } },
-      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long', 'onetwo', 'chip'], shot: ['power', 'placed', 'sidefoot', 'toe', 'trivela', 'chip'], dribble: ['carry', 'knock', 'feint', 'roulette', 'longFeint'], slide: true, recv: ['touch', 'onetouch', 'dummy', 'flick', 'volley'] }
+      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long', 'onetwo', 'chip'], shot: ['power', 'placed', 'sidefoot', 'toe', 'trivela', 'chip'], dribble: ['carry', 'knock', 'feint', 'roulette', 'longFeint'], slide: true, recv: ['touch', 'onetouch', 'onetouchHigh', 'dummy', 'flick', 'volley'] }
     },
     oracle: {
       id: 'oracle', name: 'Оракул', icon: '♚', tag: 'Глубокий расчёт', elo: 2600,
       desc: 'ИИ проверяет ответы соперника и продолжение атаки. Полный арсенал, включая пас пяткой и финт перед ударом.',
       opp: { search: 2, temp: 0, noise: 0, cand: 3, skill: { pass: 0.9, intercept: 1.1, tackle: 1.08, gk: 1.08, shot: 0.9 } },
-      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long', 'onetwo', 'chip', 'backheel'], shot: ['power', 'placed', 'sidefoot', 'toe', 'trivela', 'chip', 'feintShot'], dribble: ['carry', 'knock', 'feint', 'roulette', 'elastico', 'rainbow', 'longFeint'], slide: true, recv: ['touch', 'onetouch', 'dummy', 'flick', 'volley'] }
+      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long', 'onetwo', 'chip', 'backheel'], shot: ['power', 'placed', 'sidefoot', 'toe', 'trivela', 'chip', 'feintShot'], dribble: ['carry', 'knock', 'feint', 'roulette', 'elastico', 'rainbow', 'longFeint'], slide: true, recv: ['touch', 'onetouch', 'onetouchHigh', 'dummy', 'flick', 'volley'] }
     }
   };
   // ИИ партнёров по команде: всегда отдаёт мяч тому, кто в лучшей позиции (без памяти о прошлом).

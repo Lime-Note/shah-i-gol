@@ -25,7 +25,7 @@
       const recv=orders[a.to]&&orders[a.to].recv;
       if(FC.PASS_TYPES[a.type].oneTwo)next.pendingReturn={from:a.to,to:c};
       else if(recv){
-        if((recv.type==='onetouch'||recv.type==='dummy')&&recv.to!=null) {
+        if((recv.type==='onetouch'||recv.type==='onetouchHigh'||recv.type==='dummy')&&recv.to!=null) {
           if(recv.type==='dummy') {
             const dx=receiver.x-px[c],dy=receiver.y-py[c],l=Math.hypot(dx,dy)||1;
             const target=next.players[recv.to],vx=target.x-receiver.x,vy=target.y-receiver.y;

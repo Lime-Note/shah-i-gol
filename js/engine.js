@@ -430,11 +430,11 @@
         if (o.k === 'ok') {
           const chain = o.by !== o.via.r;
           if (chain) { st.passes[tc]++; st.passesOk[tc]++; }
-          bp.push({ t: 1, x: o.x, y: o.y });
+          bp.push({ t: 1, x: o.x, y: o.y, loft: !!o.via.loft2, high: !!o.via.loft2 });
           events.push({ type: 'recv', text: head + ' · ' + RT.done + (chain ? ' → ' + name(o.by) : '') });
         } else if (o.k === 'int') {
           if (!o.recvFail) st.passes[tc]++;
-          bp.push({ t: 0.9, x: r.px[o.by], y: r.py[o.by] });
+          bp.push({ t: 0.9, x: r.px[o.by], y: r.py[o.by], loft: !o.recvFail && !!o.via.loft2, high: !o.recvFail && !!o.via.loft2 });
           events.push({ type: 'int', text: head + (o.recvFail ? ' · «' + RT.name + '» не удался — мяч у ' : ' · передача ' + RT.done + ' перехвачена — мяч у ') + name(o.by), team: W.team[o.by] });
         } else if (o.k === 'off') {
           events.push({ type: 'off', text: head + ' · офсайд при передаче — штрафной' });
