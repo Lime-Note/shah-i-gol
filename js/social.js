@@ -17,10 +17,10 @@
   const frames = [
     ['plain', 'Без рамки', '', () => true],
     ['tide', 'Прилив', '1300 Эло', p => Math.max(p.bestFxElo || 0, p.elo) >= 1300],
-    ['nova', 'Сверхновая', '1600 Эло', p => Math.max(p.bestFxElo || 0, p.elo) >= 1600],
-    ['frost', 'Полярная ночь', '1900 Эло', p => Math.max(p.bestFxElo || 0, p.elo) >= 1900],
+    ['nova', 'Фантом', '1600 Эло', p => Math.max(p.bestFxElo || 0, p.elo) >= 1600],
+    ['frost', 'Призраки', '1900 Эло', p => Math.max(p.bestFxElo || 0, p.elo) >= 1900],
     ['ember', 'Искра', '5 побед', p => p.wins >= 5],
-    ['pulse', 'Ритм', '50 матчей', p => p.games >= 50],
+    ['pulse', 'Молния', '50 матчей', p => p.games >= 50],
     ['prism', 'Призма', 'Топ-10', p => p.bestPlace > 0 && p.bestPlace <= 10],
     ['gold', 'Чемпион', '1-е место', p => p.bestPlace === 1]
   ];
@@ -48,10 +48,44 @@
     if (!login) return;
     try { recordRank(p, login, await api('GET', '/api/top')); } catch { /* повтор при открытии топа */ }
   }
+  // Векторные контуры остаются резкими и в карточке, и на маленьком табло.
+  const spark = (x,y,s,delay) => `<g transform="translate(${x} ${y}) scale(${s})"><path class="af-star" style="animation-delay:-${delay}s" fill="#ffffec" d="M0 -10 Q1 -1 8 0 Q1 1 0 10 Q-1 1 -8 0 Q-1 -1 0 -10"/></g>`;
+  const corners = (d, color) => [0,90,180,270].map(a =>
+    `<path transform="rotate(${a} 50 50)" d="${d}" fill="${color}"/>`).join('');
+  const spirit = (x,y,s,delay) => `<g transform="translate(${x} ${y}) scale(${s})"><g class="af-float" style="animation-delay:-${delay}s">
+    <path fill="#fff" stroke="#beaaff" d="M-10 10 Q-8 7 -9 -2 C-10 -18 10 -17 10 -2 Q10 7 15 9 Q10 14 5 10 Q1 16 -3 10 Q-8 14 -10 10"/>
+    <path fill="#30235b" d="M-5 -3a2 3 0 1 0 4 0a2 3 0 1 0-4 0M3 -3a2 3 0 1 0 4 0a2 3 0 1 0-4 0M0 3q2 -2 3 0q-1 5 -3 0"/></g></g>`;
+  const ring = 'M15 5H85Q95 5 95 15V85Q95 95 85 95H15Q5 95 5 85V15Q5 5 15 5Z';
+  const arc = 'M4 20L8 10 18 7 32 8 47 4 60 7 72 5 83 7 97 1 92 14 96 24 93 36 96 52 92 66 95 78 92 88 99 98 85 93 70 95 58 92 45 97 31 94 17 96 3 99 7 87 4 78 6 62 3 52 7 32Z';
+  const line = (d,color,w,cls='') => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" class="${cls}"/>`;
+  const art = {
+    tide: line(ring,'#1ba6d6',4) + line(ring,'#acffff',2,'af-wave') +
+      `<g class="af-swell"><path fill="#0465bd" d="M1 97Q9 84 20 90T45 92Q64 81 72 92Q92 95 89 73Q102 81 95 96Q64 104 1 97"/>
+      <path fill="#62f6ff" d="M3 96Q14 82 31 92T59 92C74 85 86 87 83 74Q92 72 93 62Q105 80 89 90Q82 96 69 93T42 97Q20 88 3 96"/></g>` +
+      [0,1,2,3,4].map(i=>`<circle class="af-bubble" style="animation-delay:-${i*.47}s" cx="${i%2?7:94}" cy="87" r="${2+i%3}" fill="none" stroke="white" stroke-width="1.6"/>`).join(''),
+    nova: line(arc,'#902fe3',5) + line(arc,'#ffb4fd',2,'af-current') +
+      `<g class="af-wisp"><path fill="#512b96" stroke="#f59dff" stroke-width="2" d="M73 -6Q82 7 91 0L87 -6Q107 2 103 18Q98 35 85 27L91 25Q78 22 73 -6"/>
+      <path fill="#fff" d="M81 8L91 15Q86 19 81 8M101 8L95 15Q101 17 101 8M86 18Q93 23 99 17Q94 29 86 18"/></g>` + spark(6,84,1.3,1) + spark(22,95,.65,0),
+    frost: line('M3 22Q0 3 17 5T42 4T67 6T90 5Q102 5 95 23T95 48T94 74Q102 98 83 95T50 96T19 94Q-2 99 5 79T4 48T3 22Z','#d4cfff',6) +
+      line(ring,'white',2,'af-wave') + spirit(7,74,1.04,0) + spirit(91,16,.82,1.35) + spark(43,5,.75,.7),
+    ember: line(ring,'#e84413',4) + line(ring,'#ffc347',2,'af-current') +
+      [0,1,2,3,4,5,6].map(i=>`<g transform="translate(${5+i*15} 97) scale(${i%2?.65:1})"><g class="af-fire" style="animation-delay:-${i*.23}s">
+      <path fill="#ff561a" d="M-8 1Q-11 -7 -6 -15L-3 -9Q3 -15 0 -27Q13 -16 7 -9L10 -13Q14 5 -8 1"/>
+      <path fill="#ffeb72" d="M-5 1Q-6 -4 0 -13Q1 -6 5 -7L6 0Z"/></g></g>`).join('') + spark(94,32,.8,1),
+    pulse: line(arc,'#0e99ff',5) + line(arc,'#d7fcff',1.8) +
+      line('M5 42L1 23 10 14 3 3 30 8 38 3 52 7M89 4L74 17 79 19 63 36 72 19 66 18 79 6M96 48L90 63 98 74 91 91 55 95M7 93L23 80 32 83 45 68','#d9ffff',2.4,'af-bolt') +
+      line('M4 72L0 89 9 97 31 91 47 97 79 93 99 99 96 83 100 56 93 29 98 14 90 5 75 7 63 2 46 7 16 4 4 15Z','#a0faff',2,'af-current') + spark(8,91,1,0),
+    prism: line(ring,'#ffd8ff',2) + corners('M-1 23L3 3 23 -1 15 9 8 13Z','#9052e6') + corners('M3 3L15 9 23 -1Z','#ff99ee') + corners('M-1 23L3 3 8 13Z','#64f4ff') +
+      [0,90,180,270].map(a=>`<g transform="rotate(${a} 50 50)"><g class="af-crystal"><path fill="#86fff9" d="M36 5L50 -5 64 5 50 13Z"/><path fill="#b350ff" d="M36 5H64L50 13Z"/><path fill="#fff" d="M36 5L50 -5 45 5Z"/></g></g>`).join('') + spark(6,5,1.1,.2) + spark(94,95,1.1,1),
+    gold: line(ring,'#985017',6) + line(ring,'#ffcd58',3) + line(ring,'#fff6bb',2,'af-wave') +
+      [-1,1].map(s=>`<g transform="translate(50 50) scale(${s} 1)"><g class="af-laurel">${Array.from({length:7},(_,i)=>`<path transform="rotate(${-i*11} 0 0)" fill="${i%2?'#ffde82':'#ffb83c'}" stroke="#a5590b" d="M15 45Q23 43 26 30Q14 35 15 45Q26 51 34 44Q27 40 15 45"/>`).join('')}</g></g>`).join('') +
+      `<path fill="#ffce55" stroke="#ae6414" stroke-width="1.7" d="M35 10L30 -6 43 1 50 -11 57 1 70 -6 65 10Z"/><path fill="#fff4b1" d="M35 5H65V9H35Z"/><path fill="#f34155" d="M46 1L50 -4 54 1 50 6Z"/>` + spark(30,-5,.9,0) + spark(68,1,.7,1.1) + spark(51,95,1.1,.4)
+  };
+  const ornament = id => art[id] ? `<svg class="af-art" viewBox="0 0 100 100" aria-hidden="true">${art[id]}</svg>` : '';
   S.ava = function (avatar, size) {
     const { id, jpeg } = unpack(avatar);
     const photo = jpeg ? `<img src="data:image/jpeg;base64,${jpeg}" alt="">` : '<span class="ml-empty" aria-hidden="true"></span>';
-    return `<span class="ml-ava frame-${id}" style="--s:${size || 32}px">${photo}</span>`;
+    return `<span class="ml-ava frame-${id}" style="--s:${size || 32}px">${photo}${ornament(id)}</span>`;
   };
   async function squarePhoto(file) {
     if (!/^image\/(jpeg|png|webp|avif|gif)$/i.test(file.type) || file.size > 16 * 1024 * 1024)
@@ -150,7 +184,7 @@
       $('pcRemove').disabled = !jpeg;
       $('pcCount').textContent = 'Открыто ' + frames.filter(f => f[3](p)).length + ' из ' + frames.length;
       grid.innerHTML = frames.map(([key, name, need, ok]) =>
-        `<button type="button" data-frame="${key}" aria-pressed="${key === id}" class="${ok(p) ? '' : 'locked'}">${S.ava(pack(key, jpeg), 44)}<b>${name}</b><small>${ok(p) ? (key === id ? '✓ Выбрано' : 'Доступно') : '🔒 ' + need}</small></button>`).join('');
+        `<button type="button" data-frame="${key}" aria-pressed="${key === id}" class="${ok(p) ? '' : 'locked'}">${S.ava(pack(key, jpeg), 58)}<b>${name}</b><small>${ok(p) ? (key === id ? '✓ Выбрано' : 'Доступно') : '🔒 ' + need}</small></button>`).join('');
     };
     render();
     if (FC.Account.me()) checkRank(p).then(render);

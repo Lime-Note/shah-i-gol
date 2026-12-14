@@ -93,6 +93,8 @@ async function main(){
   const st=F.Duel.snapshot(g);assert.equal(st.players[att].cd['d:rainbow'],2);
   // Long dribble: no stamina needed, and the dribbler is stunned for exactly one turn.
   g.players.forEach(p=>{p.down=0;p.stunned=0;});assert.equal(run('longFeint'),'longFeint');assert.equal(g.players[att].down,1);assert.equal(g.players[att].stunned,1);
+  assert.equal(F.DRIBBLE_TYPES.longFeint.rK,1.36);
+  assert.equal(F.AI.radius(F.Model.makeWorld(g),att),g.m.moveR*0.65);
   run('carry');assert.equal(g.players[att].stunned,0);
  }
  // Tournament rules (5v5 only): keeper passes, mercy, time-wasting, the box limit, extra time and a 10-minute clock.
@@ -128,6 +130,7 @@ async function main(){
     const at=d=>team ? w.L-d : d;
     x[keeper]=x[foe]=at(w.m.boxD-0.1); y[keeper]=y[foe]=w.Wd/2; w.slide[foe]=1;
     const pos={sx:x,sy:y,ex:x.slice(),ey:y.slice()};
+    w.hands=keeper;
     assert.equal(F.Model.challengers(w,pos,keeper,'carry').list.length,0);
     assert.ok(F.Model.challengers(w,pos,keeper,'roulette').list.some(a=>a.d===foe));
     pos.ex[keeper]=at(w.m.boxD+0.3);
@@ -136,7 +139,13 @@ async function main(){
   const away=()=>{for(const p of g.players)if(p.team===1)p.x=Math.max(p.x,25);};
   const pass=()=>{Object.assign(g.players[c],{x:8,y:10});Object.assign(g.players[gk],{x:2,y:10});g.ball={owner:c,x:8,y:10};g.restart=null;away();
    const w=F.Model.makeWorld(g),pl=F.Engine.prepare(g).plan;F.Engine.resolve(g,w,pl,{[c]:{tx:8,ty:10,ball:{kind:'pass',type:'ground',to:gk}}});return g.players[g.ball.owner].team;};
-  assert.equal(pass(),0);assert.equal(pass(),1);assert.equal(g.restart.type,'free');
+  assert.equal(pass(),0);
+  assert.equal(F.Duel.cleanState(g,F.Duel.snapshot(g)).ball.hands,true);
+  {const {W,plan}=F.Engine.prepare(g),p=g.players[gk];
+   assert.ok(F.Model.keeperHands(W,gk,p.x,p.y));
+   F.Engine.resolve(g,W,plan,{[gk]:{tx:p.x,ty:p.y}});
+   assert.equal(g.ball.owner,gk);assert.equal(F.Model.keeperHands(F.Model.makeWorld(g),gk,p.x,p.y),false);}
+  assert.equal(pass(),1);assert.equal(g.restart.type,'free');
   // AI never offers a second pass to its own keeper
   {const w=F.Model.makeWorld(g);w.cupGk=[1,1];const px=Float64Array.from(g.players.map(p=>p.x)),py=Float64Array.from(g.players.map(p=>p.y));
    const acts=F.AI.genBallActions(w,px,py,c,null,{pass:Object.keys(F.PASS_TYPES),shot:[],dribble:[]},{});assert.ok(acts.every(a=>a.kind!=='pass'||a.to!==gk));}

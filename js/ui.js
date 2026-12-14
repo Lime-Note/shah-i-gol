@@ -1993,8 +1993,8 @@
     if (c >= 0 && m.ctrl[c]) { pill = '<span class="pill ball">Мяч у нас</span>'; text = `Мяч у №${m.players[c].num}. Его приказ: пас — клик по партнёру, дриблинг — стрелка, удар — <kbd>${quick.enabled()?quick.key('shoot'):'S'}</kbd>.`; }
     else if (c >= 0) { pill = '<span class="pill def">Оборона</span>'; text = `Мяч у соперника №${m.players[c].num}. <b>Кликните по сопернику</b> — выбранный игрок прессингует, опекает или перекрывает пас (можно поручить ближайшему). Красный пунктир — опасные варианты паса.`; }
     else { pill = '<span class="pill loose">Ничейный мяч</span>'; text = 'Кто первым добежит — тот и владеет мячом.'; }
-    let extra = c >= 0 && m.players[c].gk && Model.keeperHands(W(), c, m.players[c].x, m.players[c].y) && !m.restart
-      ? '<div class="note">Мяч в руках вратаря. В своей штрафной он защищён от отбора до паса, удара или финта.</div>' : '';
+    let extra = c >= 0 && m.players[c].gk && Model.keeperHands(W(), c, m.players[c].x, m.players[c].y)
+      ? '<div class="note">Мяч в руках вратаря. Защита от отбора действует только этот ход в своей штрафной, до финта или выпуска мяча.</div>' : '';
     const r = restartType();
     if (r && c >= 0) extra += `<div class="warn">${RESTART_NAMES[r]}${m.ctrl[c] ? ' — разыгрывает ваш №' + m.players[c].num + (PASS_ONLY[r] ? ': только пас' + (r === 'throw' ? ' (до ' + m.m.throwMax + ' м)' : '') : '') : ''}</div>`;
     const fc = forcedCarrier();
@@ -2002,7 +2002,7 @@
     const down = m.players.filter((p, i) => m.ctrl[i] && p.down && !p.stunned).map((p) => '№' + p.num);
     const stun = m.players.filter((p, i) => m.ctrl[i] && p.stunned).map((p) => '№' + p.num);
     if (down.length) extra += `<div class="warn">На газоне после подката или прыжка: ${down.join(', ')} — радиус движения меньше.</div>`;
-    if (stun.length) extra += `<div class="warn">Оглушён после длинного финта: ${stun.join(', ')} — этот ход почти не двигается и не отбирает мяч.</div>`;
+    if (stun.length) extra += `<div class="warn">Оглушён после длинного финта: ${stun.join(', ')} — на этот ход доступно 65% движения, отбор недоступен.</div>`;
     if (m.duel) extra += UI.duel ? '<div class="note">' + esc(duelStatus()[1]) + '</div>' : '';
     else extra += '<div class="note">Соперник: '+esc(FC.Tactics.styles[FC.Tactics.activeStyle(m,1-m.userTeam)]||'Баланс')+' · '+esc(FC.RemoteAI.status)+'</div>';
     const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + (!m.m.gk ? '' : m.gkAI !== false ? ' Вратарь возвращается сам.' : ' Управляйте вратарём вручную.');
@@ -2018,8 +2018,8 @@
     else if (sit === 'support') { pill = '<span class="pill att">Атака</span>'; text = `Мяч у партнёра №${m.players[c].num}. Откройтесь: ИИ отдаёт пас тому, кто в лучшей позиции — заслужите его.`; }
     else if (sit === 'defend') { pill = '<span class="pill def">Оборона</span>'; text = `Мяч у соперника №${m.players[c].num}. <b>Кликните по сопернику</b> — прессинг, сдерживание, опека или перекрыть пас. Красный пунктир — его самые опасные варианты паса.`; }
     else { pill = '<span class="pill loose">Ничейный мяч</span>'; text = 'Кто первым добежит — тот и владеет мячом.'; }
-    let extra = c >= 0 && m.players[c].gk && Model.keeperHands(W(), c, m.players[c].x, m.players[c].y) && !m.restart
-      ? '<div class="note">Мяч в руках вратаря. В своей штрафной он защищён от отбора до паса, удара или финта.</div>' : '';
+    let extra = c >= 0 && m.players[c].gk && Model.keeperHands(W(), c, m.players[c].x, m.players[c].y)
+      ? '<div class="note">Мяч в руках вратаря. Защита от отбора действует только этот ход в своей штрафной, до финта или выпуска мяча.</div>' : '';
     const r = restartType();
     if (r && c >= 0) extra += `<div class="warn">${RESTART_NAMES[r]}${c === u ? (PASS_ONLY[r] ? ' — вы разыгрываете: только пас' + (r === 'throw' ? ' (до ' + m.m.throwMax + ' м)' : '') : ' — вы разыгрываете') : ''}</div>`;
     if (pu.down) extra += '<div class="warn">Вы на газоне после подката — в этот ход радиус движения меньше.</div>';
@@ -2314,6 +2314,21 @@
         '<strong>'+n+' '+word+'</strong><small>Точных — '+ok+(n?' ('+Math.round(ok*100/n)+'%)':'')+'</small></div>';
     }).join('')+'</div>';
   }
+  function ratingHtml(entry, m) {
+    const elo = entry.elo;
+    const label = {
+      queued: 'Эло · отправляем результат',
+      wait: 'Эло · ждём подтверждения соперника',
+      done: 'Эло · подтверждено сервером',
+      local: 'Эло · на этом устройстве',
+      expired: 'Нет подтверждения соперника',
+      void: 'Эло не засчитано — результаты не совпали',
+      error: 'Сервер отклонил результат'
+    }[entry.ratingState];
+    if (!elo) return '<b>—</b><span>' + (label || (m.duel ? 'товарищеский матч' : m.train ? 'тренировка без рейтинга' : 'без рейтинга · откатов ' + m.undos)) + '</span>';
+    return '<b>' + elo.after + ' <span class="' + (elo.delta >= 0 ? 'delta-pos' : 'delta-neg') + '">' +
+      (elo.delta >= 0 ? '+' : '') + elo.delta + '</span></b><span>' + (label || 'Рейтинг') + ' (было ' + elo.before + ')</span>';
+  }
   function showReview() {
     const m = UI.match;
     FC.Sound.whistle(3); FC.Sound.crowd(false);
@@ -2346,7 +2361,6 @@
     }).join('');
     const s = sum.stats;
     const possT = s.poss[0] + s.poss[1] || 1;
-    const dcls = elo && elo.delta >= 0 ? 'delta-pos' : 'delta-neg';
     const tm = C0.control === 'team';
     $('reviewBody').innerHTML = `
       <div class="panel-head"><h2>Итоги матча</h2><span class="badge">${C0.career ? '🏆 Карьера · ' : ''}${tm ? '📋 Тренер · ' : ''}${FC.MODES[C0.mode].title} · ${duel ? '🤝 ' + esc(entry.foe) : FC.LEVELS[C0.level].icon + ' ' + FC.LEVELS[C0.level].name}</span></div>
@@ -2356,7 +2370,7 @@
       <div class="stat-big">
         <div><b>${sum.graded ? sum.acc.toFixed(1) + '%' : '—'}</b><span>точность решений</span></div>
         <div><b>${sum.graded ? sum.gameRating : '—'}</b><span>рейтинг игры</span></div>
-        ${elo ? `<div><b>${elo.after} <span class="${dcls}">${elo.delta >= 0 ? '+' : ''}${elo.delta}</span></b><span>Рейтинг (было ${elo.before})</span></div>` : `<div><b>—</b><span>${duel ? 'товарищеский матч' : m.train ? 'тренировка без рейтинга' : 'без рейтинга: откатов ' + m.undos}</span></div>`}
+        <div id="reviewRating" role="status">${ratingHtml(entry,m)}</div>
       </div>
       ${careerHtml}
       <div id="reviewFriend">${duel ? friendOffer() : ''}</div>
@@ -2558,7 +2572,7 @@
 
   // ---- итог партии: рейтинг, запись в «Мои матчи» и повтор. Считается один раз, даже если итоги открылись снова.
   function finishMatch(m, why) {
-    if (m.done) return m.done;
+    if (m.done) return { ...m.done, elo: m.done.entry.elo };
     const P = FC.Profile, C0 = UI.curCfg || UI.cfg, d = UI.duel, duel = !!m.duel, cut = why === 'cut';
     const sum = FC.Engine.summary(m), id = duel ? d.room + '-' + d.game : 'm' + Date.now().toString(36) + FC.DuelNet.random(6);
     const old = P.findRecent(id);
@@ -2566,20 +2580,19 @@
     const before = matchSides(); // имена и Эло до начисления
     let elo = null;
     if (duel && !cut) {
-      if (d.rate && FC.Account.me()) { // с аккаунтом точное Эло вернёт сервер, когда итог подтвердит соперник
-        elo = P.applyDuel(sum.result, [d.rate[m.userTeam], d.rate[1 - m.userTeam]]);
-        setTimeout(() => FC.Account.report(id, m.userTeam, sum.result), 0);
-      } else if (d.rate) elo = P.applyDuel(sum.result, [d.rate[m.userTeam], d.rate[1 - m.userTeam]]);
+      if (d.rate) elo = P.applyDuel(sum.result, [d.rate[m.userTeam], d.rate[1 - m.userTeam]]);
       const x = d.card && FC.Friends.touch(d.card);
       if (x) x[sum.result === 1 ? 'w' : sum.result === 0 ? 'l' : 'd']++;
     } else if (!duel && !m.undos && !m.train) { const r = P.applyMatch(sum, C0); elo = { before: r.before, after: r.after, delta: r.delta }; }
     const entry = P.addRecent({
       sides: before,
+      ratingState: duel && elo ? (FC.Account.me() ? 'queued' : 'local') : null,
       id, t: Date.now(), kind: duel ? 'duel' : C0.control === 'team' ? 'team' : 'single', rep: false,
       foe: duel ? d.foe : C0.career ? C0.oppName : 'ИИ «' + FC.LEVELS[C0.level].name + '»', uid: duel && d.card ? d.card.uid : '',
       score: sum.score, side: m.userTeam, result: cut ? null : sum.result, why: m.resign >= 0 ? 'resign' : m.flag >= 0 ? 'flag' : '',
       acc: sum.graded ? Math.round(sum.acc * 10) / 10 : null, elo, mode: C0.mode, rules: C0.rules
     });
+    if (entry.ratingState === 'queued') FC.Account.report(id, m.userTeam, sum.result);
     UI.entry = entry; saveGame(entry);
     return (m.done = { sum, elo, entry });
   }
@@ -2924,7 +2937,7 @@ ${remoteSettings()}
       <p><b>Почти без случайности:</b> пасы, обводка и движение решаются по позиции: сначала сравниваются суммарные веса успеха атаки и её остановки, затем выбирается конкретный исход. Монетка бросается в ударах (гол, сейв или мимо — по показанным шансам: 30% — это примерно каждый третий удар) и в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга) — одна и та же для обеих команд. Ход ИИ и оценка вашего хода считаются по матожиданию.</p><h3>Управление</h3>
       <ul>
         <li><b>Движение:</b> тяните стрелку от своего игрока (жёлтое кольцо) или кликните внутри пунктирного круга — это предел, куда можно добежать за ход. Стрелку (и стрелку дриблинга) можно изогнуть: потяните за белую точку на её середине — до двух изгибов, путь в обход соперника. Изгиб тратит часть дистанции. Двойной клик или ПКМ по точке изгиба убирает её.</li>
-        <li><b>С мячом:</b> стрелка от игрока — дриблинг (круг меньше). Клик по партнёру — меню пасов: низом, разрез, короткий и длинный навес, пас + финт и др. Для пасов «в зону» выберите точку: в красном круге партнёр примет мяч сразу, а между красным кругом и белым пунктиром мяч ляжет в свободной зоне. Партнёр побежит к нему и сможет подобрать следующим ходом, но соперник тоже может успеть. Двойной клик по партнёру — быстрый пас низом. Выносливости нет: после длинного финта игрок оглушён и следующий ход почти не двигается.</li>
+        <li><b>С мячом:</b> стрелка от игрока — дриблинг (круг меньше). Клик по партнёру — меню пасов: низом, разрез, короткий и длинный навес, пас + финт и др. Для пасов «в зону» выберите точку: в красном круге партнёр примет мяч сразу, а между красным кругом и белым пунктиром мяч ляжет в свободной зоне. Партнёр побежит к нему и сможет подобрать следующим ходом, но соперник тоже может успеть. Двойной клик по партнёру — быстрый пас низом. Выносливости нет: после длинного финта на один ход остаётся 65% движения, отбор недоступен.</li>
         <li><b>Удар:</b> кнопка «Удар» (<kbd>${quick.enabled()?quick.key('shoot'):'S'}</kbd>) → тип удара → тяните прицел к воротам. Оранжевый конус показывает точность модели. Исход удара разыгрывается по показанным шансам: гол, сейв или мимо. Вблизи ворот (меньше половины штрафной) мяч всегда летит в створ — решает только вратарь. Чем дальше, острее угол и сильнее давление защитника, тем шире конус. Тяните от игрока — сначала ведение, потом удар.</li>
         <li><b>Приём мяча:</b> если мяч у партнёра, в панели действий выберите, что сделать, когда пас придёт к вам: <b>приём на ход</b> (первым касанием уйти в выбранную точку), <b>в одно касание</b> (сразу отдать партнёру), <b>пропустить мяч</b> (к партнёру за спиной или в зону, куда вы убегаете — опекун «покупается»), <b>перебросить</b> (через плотного защитника), <b>удар с лёта / головой</b> (сразу пробить по воротам: кликните точку в створе; если пас верхом — головой). Фиолетовая стрелка показывает приём. Чем выше уровень, тем больше приёмов.</li>
         <li><b>Пас:</b> красное пятно у адресата — куда может прийти мяч, белый пунктир — где партнёр с ним справится. Если пятно больше круга, модель оценивает пас как менее точный: мяч пройдёт мимо игрока.</li>
@@ -3348,7 +3361,8 @@ ${remoteSettings()}
   const duelName = () => FC.Duel.cleanName(FC.Profile.settings().duelName || FC.Profile.cur().name);
   const optCards = (g, list, cur) => '<div class="opts">' + list.map(([k, t, s]) => `<button class="opt${cur === k ? ' sel' : ''}" data-dg="${g}" data-dk="${esc(k)}"><span class="t">${esc(t)}</span>${s ? `<span class="s">${esc(s)}</span>` : ''}</button>`).join('') + '</div>';
   const formCards = (mode, cur) => optCards('formation', Object.entries(FC.FORMATIONS[mode]).map(([k, f]) => [k, k, f.map((s) => FC.ROLES[s.r].short).join(' · ')]), cur);
-  const duelDesc = (c) => `${FC.MODES[c.mode].title} · ${FC.RULES[c.rules].title} · ${c.clock === 'none' ? FC.LENGTHS[c.length].turns + ' ходов · без часов' : 'без лимита ходов · часы: ' + FC.CLOCKS[c.clock].desc} · без приказа ${c.idle === 'stay' ? 'стоят на месте' : 'держат позицию сами'} · ${c.rated === false ? 'товарищеский' : 'на Эло'}`;
+  const duelLength = c => c.rules === 'cup' ? FC.Engine.cupTurns(c.clock) + ' ходов основного времени' : !c.clock || c.clock === 'none' ? FC.LENGTHS[c.length].turns + ' ходов' : 'Без лимита ходов';
+  const duelDesc = (c) => `${FC.MODES[c.mode].title} · ${FC.RULES[c.rules].title} · ${duelLength(c)} · ${c.clock === 'none' ? 'без часов' : FC.CLOCKS[c.clock].desc} · без приказа ${c.idle === 'stay' ? 'стоят на месте' : 'держат позицию сами'} · ${c.rated === false ? 'товарищеский' : 'на Эло'}`;
 
   function renderDuel() {
     const d = UI.duel, el = $('duelBody'); if (!el) return;
@@ -3367,7 +3381,7 @@ ${remoteSettings()}
       <div class="setup-sec"><h3>Правила</h3>${optCards('rules', Object.values(FC.RULES).filter((r) => !r.only || r.only === c.mode).map((r) => [r.id, r.title, r.desc]), c.rules)}</div>
       ${c.rules === 'cup' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('stage', Object.values(FC.CUP_STAGES).map((g) => [g.id, g.title, g.desc]), c.stage === 'playoff' ? 'playoff' : 'group')}</div>`
         : (c.clock || 'none') === 'none' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>` : ''}
-      <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">С часами лимита ходов нет: играете, пока у кого-то не выйдет время. Как в шахматах: часы идут, пока вы думаете, и стоят, когда приказы отданы. У кого вышло время, тот проиграл при любом счёте.</p></div>
+      <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">${duelLength(c)}.${c.clock && c.clock !== 'none' ? ' Часы идут, пока вы думаете, и останавливаются после отправки приказов. У кого вышло время, тот проиграл при любом счёте.' : ''}</p></div>
       <div class="setup-sec"><h3>Рейтинг</h3>${optCards('rated', [['yes', 'На Эло', 'Победа прибавляет, поражение отнимает. Выход посреди матча — поражение.'], ['no', 'Товарищеский', 'Рейтинг не меняется.']], c.rated === false ? 'no' : 'yes')}${FC.Account.on() && !FC.Account.me() ? '<p class="note">Вы играете без аккаунта: Эло хранится только в этом браузере. <button data-go="account">Войти</button></p>' : ''}</div>
       <div class="setup-sec"><h3>Игроки без приказа</h3>${optCards('idle', [['auto', 'Держат позицию сами', 'Без приказа игрок играет как ИИ и не оценивается.'], ['stay', 'Стоят на месте', 'Двигается только тот, кому дан приказ.']], c.idle)}</div>
       <div class="setup-sec"><h3>Ваша схема (вы за белых)</h3>${formCards(c.mode, c.formation)}</div>
@@ -3414,7 +3428,7 @@ ${remoteSettings()}
     el.innerHTML = `<p><b>${esc(d.foe)}</b>${d.card ? ' (Эло ' + d.card.elo + ')' : ''} зовёт вас на матч. Вы за чёрных, атакуете справа налево.</p><p class="note">${esc(duelDesc(d.cfg))}</p>${duelRateNote(d)}
       <div class="setup-sec"><h3>Ваше имя</h3><div class="form-row duel-row"><input type="text" id="duelNameIn" maxlength="24" value="${esc(duelName())}" aria-label="Ваше имя"></div></div>
       <div class="setup-sec"><h3>Ваша схема</h3>${formCards(d.cfg.mode, d.formation)}</div>
-      <div class="panel-foot"><button data-go="menu">Отказаться</button><button class="primary" id="duelReady" ${d.sentReady ? 'disabled' : ''}>${d.sentReady ? 'Начинаем…' : 'Начать матч →'}</button></div>`;
+      <div class="panel-foot"><button data-go="menu">Отказаться</button><button class="primary" id="duelReady" ${d.sentReady || (d.cfg.rated && !duelRateable(d)) ? 'disabled' : ''}>${d.sentReady ? 'Начинаем…' : 'Начать матч →'}</button></div>`;
     bindDuelCards(el, (g, k) => { d.formation = k; renderDuel(); });
     bindDuelName();
     $('duelReady').onclick = () => { d.sentReady = d.net.send({ t: 'ready', formation: d.formation, name: duelName(), card: FC.Friends.card() }); renderDuel(); };
@@ -3479,6 +3493,7 @@ ${remoteSettings()}
   function duelLeave() {
     const d = UI.duel; if (!d) { UI.inviteTo = null; return; }
     const m = UI.match, resign = duelResigns();
+    if (d.phase === 'match' && m?.duel && m.over && !m.done) finishMatch(m);
     if (d.phase === 'match' && m && m.duel && !m.over && d.seq > 0) {
       // вышли сами, пока связь была, — поражение; связь пропала раньше — матч просто не доигран
       if (resign) m.resign = m.userTeam;
@@ -3525,6 +3540,10 @@ ${remoteSettings()}
     if (m.t === 'ready' && d.phase === 'lobby') {
       d.foe = FC.Duel.cleanName(m.name); duelCard(d, m);
       d.cfg = FC.Duel.cleanCfg(Object.assign({}, d.cfg, { oppFormation: m.formation }));
+      if (d.cfg.rated && !duelRateable(d)) {
+        d.net.send({ t: 'lobby', name: duelName(), card: FC.Friends.card(), cfg: d.cfg });
+        renderDuel(); return;
+      }
       duelBegin(d);
     } else if (m.game !== d.game || d.phase !== 'match') return;
     else if (m.t === 'again') { duelCard(d, m); d.foeAgain = true; duelAgainNote(d); duelAgainTry(d); }
@@ -3543,6 +3562,7 @@ ${remoteSettings()}
       d.foe = FC.Duel.cleanName(m.name); duelCard(d, m); d.cfg = FC.Duel.cleanCfg(m.cfg); d.sentReady = false;
       if (d.sentLogin == null) duelLobbyCard();
       if (!d.formation || !FC.FORMATIONS[d.cfg.mode][d.formation]) d.formation = Object.keys(FC.FORMATIONS[d.cfg.mode])[0];
+      if (d.quick && d.cfg.rated && !duelRateable(d)) d.quick = null;
       if (d.quick && !d.sentReady) d.sentReady = d.net.send({ t: 'ready', formation: d.formation, name: duelName(), card: FC.Friends.card() });
       renderDuel();
     } else if (m.t === 'start') {
@@ -3651,6 +3671,7 @@ ${remoteSettings()}
       UI.lastTurn.sharedPlayers = foeResult.eval.items.filter(it => ['great','brilliant'].includes(it.ev.cls)).map(it => it.i);
     }
     UI.turnLog.push(Object.assign(UI.lastTurn, { foe: { orders: foe, eval: foeResult?.eval || null }, raw: foeResult ? null : raw })); FC.Social.castTurn();
+    if (m.over) finishMatch(m);
     UI.history.unshift({ minute: before.minute, cls: ev.cls, acc: ev.acc, items: ev.items.map((it) => ({ num: it.num, cls: it.ev.cls })), desc, events: pk.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
     UI.undo = null;
     startAnim({ res: { act: pk.act, anim: pk.anim, o: { via: pk.via ? { kind: pk.viaKind } : null } } });
@@ -3741,7 +3762,10 @@ ${remoteSettings()}
     d.again = true; d.net.send({ t: 'again', game: d.game, card: FC.Friends.card() }); duelAgainPaint(); duelAgainTry(d);
   }
   function duelAgainTry(d) {
-    if (d.role === 'host' && d.again && d.foeAgain && UI.match && UI.match.over) duelBegin(d); else duelAgainPaint();
+    if (d.role === 'host' && d.again && d.foeAgain && UI.match && UI.match.over) {
+      if (d.cfg.rated && !duelRateable(d)) { toast('Для рейтингового реванша проверьте вход в оба аккаунта.'); d.again = false; duelAgainPaint(); return; }
+      duelBegin(d);
+    } else duelAgainPaint();
   }
   function bindDuel() {
     const open = () => {
@@ -3768,10 +3792,11 @@ ${remoteSettings()}
   // Эло считается, если оба вошли в аккаунт (рейтинг на сервере) или оба без аккаунта (рейтинг в браузере).
   const duelRateable = (d) => { const me = FC.Friends.card(); return d.cfg.rated !== false && !!d.card && d.card.uid !== me.uid && !!me.login === !!d.card.login && (!me.login || me.login !== d.card.login); };
   function duelRateNote(d) {
-    if (!d.cfg || d.cfg.rated === false || !d.card || duelRateable(d)) return '';
+    if (!d.cfg || d.cfg.rated === false || duelRateable(d)) return '';
+    if (!d.card) return d.foe ? '<p class="note">Ждём профиль соперника для расчёта Эло.</p>' : '';
     const me = FC.Friends.card();
     const why = !me.login && d.card.login ? 'у соперника есть аккаунт, а вы не вошли' : me.login && !d.card.login ? 'вы вошли в аккаунт, а соперник нет. Чтобы играть на Эло, ему нужно войти' : 'вы играете сами с собой';
-    return `<p class="duel-status friend-offer"><span>Этот матч пройдёт без Эло: ${why}.</span>${!me.login && FC.Account.on() ? '<button data-go="account">Войти или зарегистрироваться</button>' : ''}</p>`;
+    return `<p class="duel-status friend-offer"><span>Рейтинговый матч пока недоступен — ${why}.</span>${!me.login && FC.Account.on() ? '<button data-go="account">Войти или зарегистрироваться</button>' : ''}</p>`;
   }
   // Вошли в аккаунт прямо из комнаты: соперник должен увидеть новое имя и Эло до старта.
   function duelLobbyCard() {
@@ -3876,7 +3901,9 @@ ${remoteSettings()}
     A.onchange = () => {
       friendsSync(); duelLobbyCard();
       if (UI.screen === 'account' && A.me()) renderAccount();
+      if (UI.screen === 'review' && UI.match?.done && $('reviewRating')) $('reviewRating').innerHTML = ratingHtml(UI.match.done.entry, UI.match);
       if (UI.screen === 'matches') renderMatches();
+      if (UI.screen === 'menu') renderMenu();
     };
     A.onexpire = () => toast('Войдите в аккаунт снова: вход устарел');
     A.sync();

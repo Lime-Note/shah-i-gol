@@ -68,11 +68,13 @@
   let step = 0, timer = 0, running = false;
   A.report = function (id, side, result) {
     const a = A.me(); if (!a) return;
-    a.sent.push({ id, side, result, t: Date.now() }); a.sent = a.sent.slice(-30); FC.Profile.save();
+    if (a.sent.some(s => s.id === id)) return;
+    a.sent.push({ id, side, result, t: Date.now() }); FC.Profile.save();
     step = 0; A.sync();
   };
   function settle(p, id, r) {
     const e = p.recent.find((x) => x.id === id); if (!e) return;
+    e.ratingState = r?.state === 'done' ? 'done' : r?.state === 'wait' ? 'expired' : r?.state === 'void' ? 'void' : 'error';
     e.elo = r && r.state === 'done' ? { before: r.user.elo - r.delta, after: r.user.elo, delta: r.delta } : null;
   }
   A.sync = async function () {
@@ -83,7 +85,11 @@
       for (const s of a.sent.slice()) {
         let r = null;
         try { r = await ask('POST', '/api/match', { id: s.id, side: s.side, result: s.result }, a.token); } catch (e) { if (e.code !== 409 && e.code !== 400) throw e; }
-        if (r && r.state === 'wait' && Date.now() - s.t < 3 * 86400000) continue;
+        if (r && r.state === 'wait' && Date.now() - s.t < 3 * 86400000) {
+          const entry = p.recent.find(x => x.id === s.id);
+          if (entry) entry.ratingState = 'wait';
+          continue;
+        }
         settle(p, s.id, r); a.sent = a.sent.filter((x) => x !== s);
       }
       if (!a.sent.length) { const r = await ask('GET', '/api/me', null, a.token); if (!a.sent.length) take(p, r.user); }
@@ -92,6 +98,8 @@
       if (e.code === 401 && p.acc === a) { a.token = ''; if (A.onexpire) A.onexpire(); }
     }
     running = false; changed();
-    if ((fail || (a.token && a.sent.length)) && step < WAIT.length) timer = setTimeout(A.sync, WAIT[step++]);
+    if (a.token && (a.sent.length || (fail && step < WAIT.length))) {
+      timer = setTimeout(A.sync, WAIT[Math.min(step++, WAIT.length - 1)]);
+    }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

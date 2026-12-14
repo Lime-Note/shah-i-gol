@@ -1,40 +1,45 @@
 /* MatchLab — профиль, топ, дебюты игроков, трансляции */
-@property --ml-angle { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 .ml-ava {
   display:inline-grid; place-items:center; isolation:isolate; position:relative; flex:none; vertical-align:middle;
   width:var(--s); height:var(--s); border-radius:12%; background:#253344;
   --edge:clamp(2px, calc(var(--s) * .075), 5px);
-  --a:#4fe6ea; --b:#2656ba; --c:#dbffff; --period:3.6s;
 }
 .ml-ava > * { grid-area:1/1; width:calc(var(--s) - 2 * var(--edge)); height:calc(var(--s) - 2 * var(--edge)); object-fit:cover; border-radius:8%; box-shadow:0 0 0 1px #111c2c99; }
 .ml-empty { background:radial-gradient(circle at 50% 36%,#8294a8 18%,transparent 20%),radial-gradient(ellipse 42% 40% at 50% 98%,#8294a8 75%,transparent 78%),#26374a; }
-.ml-ava:not(.frame-plain)::before {
-  content:""; position:absolute; inset:0; border-radius:inherit; z-index:-1;
-  background:repeating-conic-gradient(from var(--ml-angle),var(--b) 0deg,var(--a) 50deg,var(--c) 64deg,var(--a) 68deg,var(--b) 126deg,var(--b) 180deg);
-  box-shadow:0 0 calc(var(--s) * .14) color-mix(in srgb,var(--a) 44%,transparent);
-  animation:ml-orbit var(--period) linear infinite;
-}
-.ml-ava:not(.frame-plain)::after {
-  content:""; position:absolute; inset:-3%; pointer-events:none; border-radius:14%;
-  background:radial-gradient(closest-side,var(--c),transparent) 0 0/19% 19% no-repeat,radial-gradient(closest-side,var(--c),transparent) 100% 100%/19% 19% no-repeat;
-  animation:ml-twinkle 1.8s ease-in-out infinite alternate;
-}
-.frame-nova { --a:#d557ff; --b:#5814ac; --c:#fff1ff; --period:2.6s; }
-.frame-frost { --a:#a9eaff; --b:#487ac8; --c:white; --period:5s; }
-.frame-ember { --a:#ff803d; --b:#a02816; --c:#fff4ab; --period:2s; }
-.frame-pulse { --a:#45f898; --b:#006864; --c:#deff9c; }
-.frame-prism { --a:#ff6acb; --b:#485ae3; --c:#75fff8; }
-.frame-gold { --a:#ffbf35; --b:#a56011; --c:#fffbd5; --period:4.8s; }
-.ml-ava:is(.frame-frost,.frame-prism)::before { background:repeating-conic-gradient(from var(--ml-angle),var(--a),var(--b) 19deg,var(--c) 38deg,var(--a) 45deg); animation-direction:reverse; }
-.ml-ava:is(.frame-pulse,.frame-ember)::before { animation:ml-orbit 3s linear infinite,ml-beat 1.2s ease-in-out infinite alternate; }
-.ml-ava.frame-gold::after { inset:-10% 27% auto; height:23%; background:linear-gradient(110deg,#d78310,#fff7ac,#ffbb28); clip-path:polygon(0 10%,26% 48%,50% 0,74% 48%,100% 10%,86% 100%,14% 100%); }
-@keyframes ml-orbit { to { --ml-angle:360deg; } }
-@keyframes ml-twinkle { from { opacity:.45; } to { opacity:1; filter:brightness(1.6); } }
-@keyframes ml-beat { to { filter:brightness(1.35); box-shadow:0 0 9px var(--a); } }
-@media (prefers-reduced-motion:reduce) { .ml-ava[class]::before,.ml-ava[class]::after { animation:none!important; } }
+.ml-ava > svg.af-art { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; z-index:1; border-radius:0; box-shadow:none; stroke-linejoin:round; stroke-linecap:round; filter:drop-shadow(0 0 calc(var(--s)*.047) var(--halo)); }
+.frame-tide { --halo:#15d5ff; }
+.frame-nova { --halo:#e661ff; }
+.frame-frost { --halo:#ada6ff; }
+.frame-ember { --halo:#ff622d; }
+.frame-pulse { --halo:#28ccff; }
+.frame-prism { --halo:#bd65ff; }
+.frame-gold { --halo:#ffbd27; }
+.af-star,.af-crystal,.af-fire,.af-laurel { transform-box:fill-box; transform-origin:center; }
+.af-star { animation:af-spark 2.4s ease-in-out infinite; }
+.af-wave { stroke-dasharray:29 9 3 9; animation:af-flow 3s linear infinite; }
+.af-current { stroke-dasharray:38 12; animation:af-flow 1.4s linear infinite reverse; }
+.af-swell { animation:af-swell 2.1s ease-in-out infinite alternate; }
+.af-bubble { animation:af-bubble 2.35s linear infinite; }
+.af-float { animation:af-float 2.7s ease-in-out infinite alternate; }
+.af-wisp { animation:af-wisp 2.3s ease-in-out infinite; }
+.af-fire { transform-origin:center bottom; animation:af-fire .92s ease-in-out infinite alternate; }
+.af-bolt { animation:af-flash 3.2s steps(1) infinite; }
+.af-crystal { animation:af-flip 3.3s ease-in-out infinite; }
+.af-laurel { animation:af-gold 3s ease-in-out infinite alternate; }
+@keyframes af-flow { to { stroke-dashoffset:-100; } }
+@keyframes af-spark { 0%,100% { transform:scale(.3);opacity:.2; } 54% {transform:scale(1.2) rotate(90deg);opacity:1;} }
+@keyframes af-swell { to { transform:translateY(-4px) skewX(2deg); } }
+@keyframes af-bubble { 0% { opacity:0; } 20%,65% {opacity:.85;} 100% { opacity:0;transform:translate(2px,-77px); } }
+@keyframes af-float { from { transform:translate(-3px,8px) rotate(-8deg); } to { transform:translate(2px,-9px) rotate(11deg); } }
+@keyframes af-wisp { 50% { transform:translate(-7px,4px);filter:brightness(1.6); } }
+@keyframes af-fire { from { transform:scaleY(.44) skewX(-12deg); } to { transform:scaleY(1.1) skewX(12deg); } }
+@keyframes af-flash { 0%,34%,44%,86% { opacity:.08; } 28%,40%,80% {opacity:1;} }
+@keyframes af-flip { 50% { transform:scaleX(.18);filter:brightness(1.8); } }
+@keyframes af-gold { to { transform:scale(1.06);filter:brightness(1.3); } }
+@media(prefers-reduced-motion:reduce) { .af-art * { animation:none; } }
 .ml-frame-head { display:flex; justify-content:space-between; align-items:center; margin-top:6px; }
 .ml-frames { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
-.ml-frames button { display:grid; justify-items:center; gap:5px; font-size:13px; padding:13px 2px 9px; min-width:0; }
+.ml-frames button { display:grid; justify-items:center; gap:10px; font-size:13px; padding:18px 2px 9px; min-width:0; }
 .ml-frames button[aria-pressed=true] { border-color:#46cf9a; background:#15765730; box-shadow:inset 0 0 0 1px #46cf9a; }
 .ml-frames small,.ml-frame-head small { font-size:12px; opacity:.82; }
 .ml-frames .locked { background:#7b91a00c; }

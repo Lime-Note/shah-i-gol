@@ -158,7 +158,7 @@
     const m = W.m;
     let tA = 1e9, tB = 1e9;
     for (let i = 0; i < W.n; i++) {
-      const tau = Math.max(0, Math.hypot(px[i] - bx, py[i] - by) - m.ctrlR) / (m.moveR * (W.down[i] ? 0.35 : 1));
+      const tau = Math.max(0, Math.hypot(px[i] - bx, py[i] - by) - m.ctrlR) / (m.moveR * FC.Model.moveFactor(W, i));
       if (W.team[i] === team) { if (tau < tA) tA = tau; } else if (tau < tB) tB = tau;
     }
     let pA = M.sig((tB - tA) / 0.18);

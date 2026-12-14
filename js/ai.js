@@ -33,8 +33,7 @@
     let r = m.moveR;
     if (hasBall) r = m.dribR * (dtype ? FC.DRIBBLE_TYPES[dtype].rK : 1);
     else if (after) r = m.moveR * 0.7;
-    if (W.down[i]) r *= 0.35;
-    return r;
+    return r * Model.moveFactor(W, i);
   };
   // Ведение перед ударом короче обычного: часть хода уходит на замах.
   AI.shotMoveR = (W, i) => AI.radius(W, i, true, false, 'carry') * 0.6;
@@ -66,7 +65,7 @@
   // Пас в свободную зону: точка дальше круга партнёра, но не дальше двух его ходов.
   // Дальность паса по типу (метры).
   AI.passLimit = (W, type) => { const T = FC.PASS_TYPES[type]; return (T.loft ? W.m.loftMax : W.m.passMax) * (T.maxK || 1); };
-  AI.freeRadius = function (W, i) { const r = AI.radius(W, i); return r + (W.down[i] ? r / 0.35 : r); };
+  AI.freeRadius = function (W, i) { return AI.radius(W, i) + W.m.moveR; };
   AI.backward = (W, c, qx, px) => Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], px[c]) - 1;
 
   // ------------------------------------------------------------ outcomes & values

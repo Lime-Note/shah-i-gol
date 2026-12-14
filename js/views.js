@@ -65,7 +65,7 @@
     const rows = shown.map((e) => `<div class="match-row">${pill(e.result)}
         <div class="mr-main"><b>${esc(e.foe)}</b>${foeElo(e) ? ` <span class="mr-foe">${foeElo(e)}</span>` : ''}<small>${KIND[e.kind] || ''} · ${FC.MODES[e.mode] ? FC.MODES[e.mode].title : ''} · ${V.date(e.t)}</small><small>${V.result(e)}${e.acc != null ? ' · точность ' + pct(e.acc) : ''}</small></div>
         <div class="mr-score">${V.score(e)}</div>
-        <div class="mr-elo">${e.elo ? V.delta(e.elo) + `<small>${e.elo.after}</small>` : '<small>без Эло</small>'}</div>
+        <div class="mr-elo">${e.ratingState === 'wait' || e.ratingState === 'queued' ? '<small>Эло ожидается</small>' : e.elo ? V.delta(e.elo) + `<small>${e.elo.after}</small>` : '<small>без Эло</small>'}</div>
         <button data-open="${esc(e.id)}" ${e.rep ? '' : 'disabled title="Запись не сохранилась: хранятся последние ' + FC.Archive.keep + ' партий"'}>Разбор</button></div>`).join('');
     return `<div class="tabs"><button data-mtab="all" class="${tab === 'all' ? 'on' : ''}">Все</button><button data-mtab="duel" class="${tab === 'duel' ? 'on' : ''}">С друзьями</button></div>
       ${tab === 'duel' ? `<div class="stat-big"><div><b>${p.elo}</b><span>Единый рейтинг</span></div><div><b>${p.games}</b><span>рейтинговых матчей</span></div><div><b>${p.wins}/${p.draws}/${p.losses}</b><span>В/Н/П</span></div></div>${p.games ? spark : ''}` : ''}

@@ -5,6 +5,7 @@
   const FC = G.FC, M = FC.M, Model = FC.Model, R = FC.Rules;
   const Engine = FC.Engine = {};
 
+  Engine.cupTurns = clock => FC.CLOCKS[clock]?.base >= 600000 ? 120 : FC.LENGTHS.normal.turns;
   Engine.createMatch = function (cfg) {
     const m = FC.MODES[cfg.mode];
     // в карьере ваш арсенал — открытые приёмы, а сила соперника — по лиге
@@ -18,13 +19,13 @@
     forms[cfg.formation].forEach((s) => players.push(mk(0, s)));
     oppForm.forEach((s) => players.push(mk(1, s)));
     const control = cfg.control === 'team' ? 'team' : 'single';
-    // «Турнирный» — только 5×5: поле с бортами (как «Дворовый») плюс регламент; матч 10 минут = обычные 50 ходов
+    // «Турнирный» — только 5×5: поле с бортами (как «Дворовый») плюс регламент; длительность основного времени зависит от часов
     const cup = cfg.rules === 'cup' && cfg.mode === '5v5';
     const match = {
       cfg, m, rules: cfg.rules === 'cup' && !cup ? 'fifa' : cfg.rules, lvl, userTeam: cfg.duel && cfg.side === 1 ? 1 : 0, duel: !!cfg.duel, userIdx: control === 'team' ? -1 : cfg.userSlot, players,
       control, idle: cfg.idle === 'auto' ? 'auto' : 'stay', gkAI: cfg.gkAI !== false, cup,
       ball: { owner: -1, x: m.L / 2, y: m.W / 2 }, score: [0, 0], turn: 0,
-      maxTurns: cup ? FC.LENGTHS.normal.turns : cfg.duel && cfg.clock && cfg.clock !== 'none' ? Engine.ENDLESS : cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
+      maxTurns: cup ? Engine.cupTurns(cfg.duel ? cfg.clock : null) : cfg.duel && cfg.clock && cfg.clock !== 'none' ? Engine.ENDLESS : cfg.turns || FC.LENGTHS[cfg.length || 'normal'].turns,
       restart: null, pendingReturn: null, history: [], over: false,
       rng: FC.rng(seed), seed,
       skill: [{ pass: 1, intercept: 1, tackle: 1, gk: 1, shot: 1 }, lvl.opp.skill],
@@ -686,7 +687,7 @@
     if (act && act.kind === 'dribble' && FC.DRIBBLE_TYPES[act.dtype] && FC.DRIBBLE_TYPES[act.dtype].stun) {
       match.players[c].down = 1; match.players[c].stunned = 1;
       fx.push({ t: 0.8, kind: 'stun', i: c, x: r.px[c], y: r.py[c] });
-      events.push({ type: 'tired', text: name(c) + ' выдохся после длинного финта — следующий ход почти не двигается' });
+      events.push({ type: 'tired', text: name(c) + ' после длинного финта — на следующем ходу доступно 65% движения' });
     }
     const finalPos = { x: Float64Array.from(r.px), y: Float64Array.from(r.py) };
     // подкат мимо и прыжок вратаря: следующий ход игрок почти не двигается
@@ -711,6 +712,10 @@
       if (o.k === 'ok' && o.ret >= 0) match.pendingReturn = { from: o.by, to: o.ret };
     }
     Engine.cupRules(match, W, act, c, events, goalFor);
+    // Защита действует только в первый ход нового владения, без продления при удержании.
+    const keeper = match.ball.owner;
+    if (goalFor < 0 && keeper !== c && W.gk[keeper] && Model.inOwnBox(W, W.team[keeper], match.ball.x, match.ball.y))
+      match.ball.hands = true;
     if (match.ball.owner >= 0) st.poss[W.team[match.ball.owner]]++;
     // мяч в сетке
     if (goalFor >= 0 && r.penFor < 0) {

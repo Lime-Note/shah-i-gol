@@ -21,6 +21,27 @@ function mirrored(mode) {
 }
 
 async function main() {
+  // Рапид в турнире: обе стороны продолжают после 50-го и заканчивают на 120-м.
+  {
+    const cfg = cfgOf('5v5', { rules: 'cup', clock: 'rapid', idle: 'stay' });
+    const h = create(cfg, 0), g = create(cfg, 1);
+    assert.equal(h.maxTurns, 120);
+    assert.equal(create({ ...cfg, clock: 'blitz' }, 0).maxTurns, 50);
+    h.score = [1, 2];
+    for (const turn of [49, 119]) {
+      h.turn = turn;
+      const [a, b] = D.resolve(h, [{}, {}], bal);
+      D.apply(h, a.state); D.apply(g, D.cleanState(g, wire(b.state)));
+      assert.equal(h.over, turn === 119); assert.equal(g.over, h.over);
+      assert.equal(g.maxTurns, 120);
+    }
+    assert.equal(F.Engine.summary(h).result, 0);
+    assert.equal(F.Engine.summary(g).result, 1);
+    const tie = create({ ...cfg, stage: 'playoff' }, 0);
+    tie.turn = 119;
+    const pk = D.resolve(tie, [{}, {}], bal)[0];
+    assert.equal(pk.state.maxTurns, 180); assert.equal(pk.state.over, false);
+  }
   // 1. Условия равны: одинаковая техника, одинаковый арсенал, свои игроки у каждого.
   const w = create(cfgOf('5v5'), 0), b = create(cfgOf('5v5'), 1);
   assert.deepEqual(w.skill[0], w.skill[1]);

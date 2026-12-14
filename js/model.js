@@ -82,11 +82,12 @@
       m, rules: match.rules, n, L: m.L, Wd: m.W,
       team: new Int8Array(n), gk: new Uint8Array(n), slot: [], line: [], role: [], num: [],
       slide: new Uint8Array(n), dive: new Uint8Array(n), down: new Uint8Array(n), skill: [match.skill[0], match.skill[1]], gkIdx: [-1, -1],
+      hands: match.ball?.hands ? match.ball.owner : -1, stunned: new Uint8Array(n),
       bought: -1, assumeSlide: -1
     };
     match.players.forEach((p, i) => {
       W.team[i] = p.team; W.gk[i] = p.gk ? 1 : 0; W.slot[i] = p.slot; W.role[i] = p.role;
-      W.line[i] = FC.ROLES[p.role].line; W.down[i] = p.down ? 1 : 0; W.num[i] = p.num;
+      W.line[i] = FC.ROLES[p.role].line; W.stunned[i] = p.stunned ? 1 : 0; W.down[i] = p.down ? 1 : 0; W.num[i] = p.num;
       if (p.gk) W.gkIdx[p.team] = i;
     });
     W.cd = match.players.map((p) => p.cd || null);
@@ -101,7 +102,8 @@
     const xf = fx(W, t, x); // frame of t: own goal at x=0
     return xf <= m.boxD && Math.abs(y - W.Wd / 2) <= m.boxW / 2;
   };
-  Model.keeperHands = (W, i, x, y) => !!W.gk[i] && Model.inOwnBox(W, W.team[i], x, y);
+  Model.moveFactor = (W, i) => W.stunned[i] ? 0.65 : W.down[i] ? 0.35 : 1;
+  Model.keeperHands = (W, i, x, y) => W.hands === i && !!W.gk[i] && Model.inOwnBox(W, W.team[i], x, y);
   Model.inPitch = (W, x, y) => x >= 0 && x <= W.L && y >= 0 && y <= W.Wd;
 
   Model.pressure = function (W, px, py, x, y, oppTeam) {

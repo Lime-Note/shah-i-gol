@@ -113,7 +113,7 @@
     for (const k of Object.keys(match.stats)) stats[k] = pair(s.stats && s.stats[k]);
     return {
       players: s.players.map((p) => ({ x: M.clamp(num(p.x), 0, m.L), y: M.clamp(num(p.y), 0, m.W), down: p.down ? 1 : 0, stunned: p.stunned ? 1 : 0, stamina: 100, cd: FC.cleanCd(p.cd) })),
-      ball: { owner: idx(s.ball.owner), x: num(s.ball.x), y: num(s.ball.y) },
+      ball: { owner: idx(s.ball.owner), ...(s.ball.hands === true && match.players[idx(s.ball.owner)]?.gk ? { hands: true } : {}), x: num(s.ball.x), y: num(s.ball.y) },
       score: pair(s.score), turn: Math.max(0, Math.floor(num(s.turn))), over: s.over === true,
       restart: s.restart && ['throw', 'goalkick', 'gk', 'corner', 'kick', 'free'].includes(s.restart.type) ? { type: s.restart.type, team: s.restart.team === 1 ? 1 : 0 } : null,
       pendingReturn: s.pendingReturn && idx(s.pendingReturn.from) >= 0 && idx(s.pendingReturn.to) >= 0 ? { from: s.pendingReturn.from, to: s.pendingReturn.to } : null,
