@@ -116,6 +116,10 @@
       card('control', 'single', c.control !== 'team', '<span class="t"><span class="icon">⚽</span>Один игрок</span><span class="s">Вы — один футболист на выбранной позиции, остальными играет ИИ. Оценивается каждый ваш ход.</span>') +
       card('control', 'team', c.control === 'team', '<span class="t"><span class="icon">📋</span>Тренер: вся команда</span><span class="s">Вы командуете всеми своими игроками, ИИ играет только за соперника. Оценивается приказ каждому игроку.</span>') +
       '</div></div>';
+    h += '<div class="setup-sec"><h3>Тип матча</h3><div class="opts">' +
+      card('train', 'rated', c.train !== 'train', '<span class="t"><span class="icon">🏆</span>Рейтинговый</span><span class="s">Матч меняет ваш рейтинг. Можно отменить только один ход, и тогда матч уже без рейтинга.</span>') +
+      card('train', 'train', c.train === 'train', '<span class="t"><span class="icon">🎓</span>Тренировка</span><span class="s">Без рейтинга. Подсказка лучшего хода, показ замыслов соперника и отмена любого числа ходов.</span>') +
+      '</div></div>';
     if (c.control === 'team') {
       h += '<div class="setup-sec"><h3>Игроки без приказа</h3><div class="opts">' +
         card('idle', 'stay', c.idle !== 'auto', '<span class="t">Стоят на месте</span><span class="s">Полный контроль: двигается только тот, кому вы дали приказ. Оцениваются все игроки.</span>') +
@@ -200,6 +204,8 @@
     UI.preview = null;
     UI.history = []; UI.lastTurn = null; UI.viewPrev = false; UI.anim = null; UI.gifs = []; UI.undo = null;
     UI.turnLog = []; UI.advHist = [{ E: 0, goal: -1 }]; UI.ff = false; drawReset();
+    UI.match.train = c.train === 'train' && !c.duel && !c.career && !c.puzzle;
+    UI.undoStack = []; UI.hintAct = null; UI.threats = null;
     FC.Social.castStart();
     $('coachbox').classList.add('hidden');
     UI.state = 'play';
@@ -906,7 +912,7 @@
     UI.lastTurn = { before, ua, eval: out.eval, desc, events: out.res.events, anim: out.res.anim, goalFor: out.res.goalFor, targets: { x: tgX, y: tgY } };
     UI.turnLog.push(UI.lastTurn); FC.Social.castTurn();
     UI.history.unshift({ minute: before.minute, cls: out.eval.cls, desc, events: out.res.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
-    UI.undo = m.puzzle ? null : snap;
+    UI.undo = m.puzzle ? null : snap; if (m.train) UI.undoStack.push(snap);
     startAnim(out);
   }
   // Борта вокруг поля: «Дворовый» и «Турнирный» (он есть только в 5×5)
@@ -939,7 +945,7 @@
         UI.lastTurn = { before, orders: out.orders, eval: ev, desc, events: out.res.events, anim: out.res.anim, goalFor: out.res.goalFor, team: true, targets: ev.targets };
         UI.turnLog.push(UI.lastTurn); FC.Social.castTurn();
         UI.history.unshift({ minute: before.minute, cls: ev.cls, acc: ev.acc, items: ev.items.map((it) => ({ num: it.num, cls: it.ev.cls })), desc, events: out.res.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
-        UI.undo = snap;
+        UI.undo = snap; if (m.train) UI.undoStack.push(snap);
         startAnim(out);
       })
       .catch((err) => { if(UI.match!==m)return;console.error(err); toast('Ошибка движка: ' + err.message); UI.state = 'play'; renderActions(); renderHint(); });
@@ -966,8 +972,8 @@
     const m = UI.match, s = UI.undo;
     if (!m || UI.state !== 'play' || UI.anim || m.over) return;
     if (m.duel) { toast('В матче с другом ходы не отменяются'); return; }
-    if (!s) { toast('Отменить можно только один, последний ход'); return; }
-    if (!m.undos && !confirm('Отменить последний ход и сыграть его иначе?\n\nМатч с откатами не меняет рейтинг Эло (как партия с «переходами» в шахматах).')) return;
+    if (!s) { toast(m.train ? 'Это начало матча — отменять больше нечего' : 'Отменить можно только один, последний ход'); return; }
+    if (!m.undos && !m.train && !confirm('Отменить последний ход и сыграть его иначе?\n\nМатч с откатами не меняет рейтинг Эло (как партия с «переходами» в шахматах).')) return;
     m.undos = (m.undos || 0) + 1;
     s.players.forEach((p, i) => Object.assign(m.players[i], p));
     if(s.tactics)m.tactics=s.tactics;UI._W=null;
@@ -975,7 +981,8 @@
     if (s.cupS) { m.cupS = s.cupS; m.maxTurns = s.maxTurns; }
     m.history.length = s.histLen; m.over = s.over; m.stats = s.stats;
     UI.comboQueue=s.comboQueue?FC.Combos.copy(s.comboQueue):null;
-    UI.history = s.uiHistory; UI.lastTurn = s.lastTurn; UI.undo = null;
+    UI.history = s.uiHistory; UI.lastTurn = s.lastTurn; UI.undo = null; UI.hintAct = null; UI.threats = null;
+    if (m.train && UI.undoStack) { UI.undoStack.pop(); UI.undo = UI.undoStack[UI.undoStack.length - 1] || null; }
     if (UI.turnLog) UI.turnLog.length = s.logLen;
     if (UI.advHist) UI.advHist.length = s.advLen;
     UI.viewPrev = false; $('viewbanner').classList.add('hidden');
@@ -990,7 +997,45 @@
   }
   UI.undoTurn = undoTurn;
 
+  // ---- тренировка: подсказка лучшего хода и замыслы соперника (как в учебных партиях на шахматных сайтах)
+  async function trainPrep(m) {
+    const prep = await FC.Engine.prepareAsync(m);
+    return UI.match === m && UI.state === 'play' && !UI.anim ? prep : null;
+  }
+  async function showHint() {
+    const m = UI.match;
+    if (!m || !m.train || UI.state !== 'play' || UI.anim || m.over) return;
+    const own = (i) => i >= 0 && (team() ? m.ctrl[i] : i === m.userIdx);
+    const u = !team() ? m.userIdx : own(UI.sel) ? UI.sel : own(m.ball.owner) ? m.ball.owner : -1;
+    if (u < 0) { toast('Выберите своего игрока — подсказка будет для него'); return; }
+    toast('💡 Ищу лучший ход…');
+    let prep;
+    try { prep = await trainPrep(m); } catch (e) { console.error(e); toast('Не удалось рассчитать подсказку'); return; }
+    if (!prep) return;
+    const pu = m.players[u], mine = (team() ? planToUa(u, UI.orders[u] || {}) : planToUa(u, UI.plan)) || { tx: pu.x, ty: pu.y, slide: false };
+    let ev;
+    try { ev = FC.AI.evaluatePlayer(m, prep.W, prep.plan, u, mine, team() ? { team: true } : undefined); } catch (e) { console.error(e); toast('Не удалось рассчитать подсказку'); return; }
+    if (!ev || !ev.best) { toast('Подсказки для этого игрока нет'); return; }
+    UI.hintAct = { m, turn: m.turn, u, act: ev.best };
+    let d = ''; try { d = FC.AI.describe(m, prep.W, prep.plan.px, prep.plan.py, ev.best, u); } catch (e) { d = ''; }
+    toast('💡 №' + pu.num + (ev.bestIsChosen ? ': ваш план и есть лучший ход' : ': ' + (d || 'бирюзовая стрелка — лучший ход')));
+    UI.dirty = true;
+  }
+  async function toggleThreats() {
+    const m = UI.match;
+    if (!m || !m.train) return;
+    if (UI.threats) { UI.threats = null; renderActions(); UI.dirty = true; return; }
+    let prep;
+    try { prep = await trainPrep(m); } catch (e) { console.error(e); toast('Не удалось рассчитать'); return; }
+    if (!prep) return;
+    const foe = 1 - m.userTeam;
+    UI.threats = { m, turn: m.turn, acts: prep.plan.acts.map((a, i) => (m.players[i].team === foe ? a : null)) };
+    toast('⚠ Оранжевым — что сейчас задумал соперник. Ваш ход может это изменить');
+    renderActions(); UI.dirty = true;
+  }
+
   function startAnim(out, speedK) {
+    UI.hintAct = null; UI.threats = null;
     $('coachbox').classList.add('hidden'); UI.gifs = [];
     UI.viewPrev = false; $('viewbanner').classList.add('hidden');
     const stS = FC.Profile.settings(), act = out.res.act;
@@ -1335,6 +1380,12 @@
         drawAct(pos, planActOf(i, pos), i === UI.sel ? 1 : 0.8, false, i, tgt);
       }
     }
+    if (live && UI.threats && UI.threats.m === m && UI.threats.turn === m.turn) {
+      const cols = C(), keep = { run: cols.run, pass: cols.pass, shot: cols.shot }, pos = { x: px, y: py };
+      cols.run = cols.pass = cols.shot = '#d9480f';
+      try { UI.threats.acts.forEach((a, i) => { if (a) drawAct(pos, a, 0.7, false, i, (j) => [UI.threats.acts[j] ? UI.threats.acts[j].tx : px[j], UI.threats.acts[j] ? UI.threats.acts[j].ty : py[j]]); }); } finally { Object.assign(cols, keep); }
+    }
+    if (live && UI.hintAct && UI.hintAct.m === m && UI.hintAct.turn === m.turn) drawAct({ x: px, y: py }, UI.hintAct.act, 0.95, true, UI.hintAct.u, team() ? liveTgt({ x: px, y: py }) : undefined);
     if (live) {
       // ручки изгиба у стрелки выбранного игрока
       const bh = bendHandles();
@@ -2003,6 +2054,7 @@
       const nOrd = m.players.filter((p, i) => mine(i) && hasOrder(i)).length, nOwn = m.ctrl.filter((v) => v).length;
       h += `<div class="act-row"><button id="btnResetAll">Сбросить все приказы</button><span class="lbl" style="width:auto;align-self:center">Приказы: ${nOrd}/${nOwn}</span></div>`;
     }
+    if (m.train && !m.over && UI.state === 'play') h += `<div class="act-row"><button id="btnHint" title="Показать лучший ход для выбранного игрока">💡 Подсказка</button><button id="btnThreat" class="${UI.threats ? 'on' : ''}" aria-pressed="${!!UI.threats}" title="Показать, что задумал соперник">⚠ Угрозы</button></div>`;
     if (UI.undo && !m.over) h += `<div class="act-row"><button id="btnUndo" title="Вернуть позицию до прошлого хода и ваши стрелки. Матч с откатами не меняет Эло.">↶ Отменить прошлый ход <kbd>Ctrl+Z</kbd></button></div>`;
     h += `<button id="btnGo" class="primary">${UI.state === 'waiting' ? 'Изменить приказы' : (UI.comboDraft ? 'Сохранить комбинацию' : 'Сделать ход') + ' <kbd>Enter</kbd>'}</button>`;
     $('actions').innerHTML = h;
@@ -2085,6 +2137,8 @@
     }));
     $('btnGo').onclick = confirmTurn;
     const bu = $('btnUndo'); if (bu) bu.onclick = undoTurn;
+    const bHint = $('btnHint'); if (bHint) bHint.onclick = showHint;
+    const bt = $('btnThreat'); if (bt) bt.onclick = toggleThreats;
     if (UI.state !== 'play') $('actions').querySelectorAll('button,select').forEach((b) => (b.disabled = !(b.id === 'btnGo' && UI.state === 'waiting')));
     syncMobile();
   }
@@ -2224,7 +2278,7 @@
       <div class="stat-big">
         <div><b>${sum.graded ? sum.acc.toFixed(1) + '%' : '—'}</b><span>точность решений</span></div>
         <div><b>${sum.graded ? sum.gameRating : '—'}</b><span>рейтинг игры</span></div>
-        ${elo ? `<div><b>${elo.after} <span class="${dcls}">${elo.delta >= 0 ? '+' : ''}${elo.delta}</span></b><span>Рейтинг (было ${elo.before})</span></div>` : `<div><b>—</b><span>${duel ? 'товарищеский матч' : 'без рейтинга: откатов ' + m.undos}</span></div>`}
+        ${elo ? `<div><b>${elo.after} <span class="${dcls}">${elo.delta >= 0 ? '+' : ''}${elo.delta}</span></b><span>Рейтинг (было ${elo.before})</span></div>` : `<div><b>—</b><span>${duel ? 'товарищеский матч' : m.train ? 'тренировка без рейтинга' : 'без рейтинга: откатов ' + m.undos}</span></div>`}
       </div>
       ${careerHtml}
       <div id="reviewFriend">${duel ? friendOffer() : ''}</div>
@@ -2440,7 +2494,7 @@
       } else if (d.rate) elo = P.applyDuel(sum.result, [d.rate[m.userTeam], d.rate[1 - m.userTeam]]);
       const x = d.card && FC.Friends.touch(d.card);
       if (x) x[sum.result === 1 ? 'w' : sum.result === 0 ? 'l' : 'd']++;
-    } else if (!duel && !m.undos) { const r = P.applyMatch(sum, C0); elo = { before: r.before, after: r.after, delta: r.delta }; }
+    } else if (!duel && !m.undos && !m.train) { const r = P.applyMatch(sum, C0); elo = { before: r.before, after: r.after, delta: r.delta }; }
     const entry = P.addRecent({
       sides: before,
       id, t: Date.now(), kind: duel ? 'duel' : C0.control === 'team' ? 'team' : 'single', rep: false,

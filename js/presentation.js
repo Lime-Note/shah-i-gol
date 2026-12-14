@@ -45,7 +45,7 @@
     const sections = [...root.querySelectorAll('.setup-sec')];
     const intro = sections[0]?.querySelector('p');
     const groups = [
-      ['Кем играть', ['control','mode']],
+      ['Кем играть', ['control','train','mode']],
       ['Соперник и сценарий', ['level','scenario','oppStyle']],
       ['Команда и правила', ['formation','idle','rules','stage','length']]
     ];
