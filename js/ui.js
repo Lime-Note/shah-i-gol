@@ -2203,6 +2203,14 @@
   UI.toast = toast;
 
   // ============================================================ review
+  function passTotals(stats, side) {
+    return '<div class="pass-totals">'+[0,1].map(t=>{
+      const n=stats.passes[t], ok=stats.passesOk[t];
+      const word=n%10===1 && n%100!==11?'пас':n%10>=2 && n%10<=4 && !(n%100>=12 && n%100<=14)?'паса':'пасов';
+      return '<div><span class="chip '+(t?'b':'w')+'"></span> '+(t===side?'Ваша команда':'Соперник')+
+        '<strong>'+n+' '+word+'</strong><small>Точных — '+ok+(n?' ('+Math.round(ok*100/n)+'%)':'')+'</small></div>';
+    }).join('')+'</div>';
+  }
   function showReview() {
     const m = UI.match;
     FC.Sound.whistle(3); FC.Sound.crowd(false);
@@ -2241,6 +2249,7 @@
       <div class="panel-head"><h2>Итоги матча</h2><span class="badge">${C0.career ? '🏆 Карьера · ' : ''}${tm ? '📋 Тренер · ' : ''}${FC.MODES[C0.mode].title} · ${duel ? '🤝 ' + esc(entry.foe) : FC.LEVELS[C0.level].icon + ' ' + FC.LEVELS[C0.level].name}</span></div>
       <div class="review-score"><span class="chip w"></span>${sum.score[0]} : ${sum.score[1]}<span class="chip b"></span></div>
       <div class="review-res">${resTxt}</div>
+      ${passTotals(s,m.userTeam)}
       <div class="stat-big">
         <div><b>${sum.graded ? sum.acc.toFixed(1) + '%' : '—'}</b><span>точность решений</span></div>
         <div><b>${sum.graded ? sum.gameRating : '—'}</b><span>рейтинг игры</span></div>
