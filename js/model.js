@@ -362,7 +362,8 @@
     let rem = 1;
     const px0 = sx[c], py0 = sy[c];
     const D = Math.hypot(qx - px0, qy - py0);
-    const t0 = T.t0 || 0;
+    // пас после ведения уходит позже: в момент opt.t0
+    const t0 = Math.max(T.t0 || 0, (opt && opt.t0) || 0);
     // финт: «купившийся» соперник (W.bought) стоит на месте и в розыгрыше не участвует
     const fooled = T.feint ? W.bought : -1;
     const out_ = (d) => W.team[d] !== ot || W.down[d] || d === fooled;
@@ -907,7 +908,7 @@
       dr.step = {x:step.x,y:step.y}; dr.ts = ts;
       return dr;
     }
-    const S2 = { sx: Float64Array.from(S.sx), sy: Float64Array.from(S.sy), ex: S1.ex, ey: S1.ey };
+    const S2 = { sx: Float64Array.from(S.sx), sy: Float64Array.from(S.sy), ex: S1.ex, ey: S1.ey, path: S.path };
     S2.sx[c] = step.x; S2.sy[c] = step.y;
     const act = then(S2, ts);
     let res;

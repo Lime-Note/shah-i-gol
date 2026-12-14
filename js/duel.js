@@ -52,8 +52,8 @@
       if (!mate(b.to) || !ars.pass.includes(b.type)) return null;
       const o = { kind: 'pass', type: b.type, to: b.to };
       if (isNum(b.qx) && isNum(b.qy)) { o.qx = b.qx; o.qy = b.qy; if (b.free === true) o.free = true; }
-      // «финт + пас»: шаг финта, выбранный игроком
-      if (FC.PASS_TYPES[b.type].feint && isNum(b.mx) && isNum(b.my)) { o.mx = M.clamp(b.mx, 0, m.L); o.my = M.clamp(b.my, 0, m.W); }
+      // ведение перед пасом или шаг финта, выбранный игроком
+      if (isNum(b.mx) && isNum(b.my)) { o.mx = M.clamp(b.mx, 0, m.L); o.my = M.clamp(b.my, 0, m.W); }
       return o;
     }
     if (b.kind === 'shot') {

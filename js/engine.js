@@ -399,8 +399,8 @@
       b.tx = p[0]; b.ty = p[1];
       return p;
     }
-    if (b && b.kind === 'shot' && b.mx != null) {
-      // ведение, затем удар: игрок заканчивает ход там, откуда бил
+    if (b && (b.kind === 'shot' || b.kind === 'pass') && b.mx != null) {
+      // ведение, затем удар или пас: игрок заканчивает ход там, откуда бил или пасовал
       const p = FC.AI.clampTo(W, i, px, py, b.mx, b.my, FC.AI.shotMoveR(W, i) + 0.01);
       if (Math.hypot(p[0] - px[i], p[1] - py[i]) < 0.3) { delete b.mx; delete b.my; return [px[i], py[i]]; }
       b.mx = p[0]; b.my = p[1];
@@ -433,6 +433,8 @@
     for (const i of ordered) {
       const ua = orders[i], hasB = c === i;
       if (hasB && !ua.ball) ua.ball = { kind: 'hold', dtype: 'carry', tx: px[i], ty: py[i] };
+      // со стандарта пас отдаётся с места: ведения перед ним нет
+      if (hasB && restart && ua.ball.kind === 'pass' && ua.ball.mx != null) { ua.ball = Object.assign({}, ua.ball); delete ua.ball.mx; delete ua.ball.my; }
       const p = Engine.clampOrder(W, i, px, py, ua, hasB, S.path);
       S.ex[i] = p[0]; S.ey[i] = p[1];
       W.slide[i] = tackle({ slide: ua.slide, slideOut: ua.slideOut, i }, hasB);
@@ -462,7 +464,7 @@
         }
       }
       if (act.kind === 'dribble' || act.kind === 'hold') { S.ex[c] = act.tx; S.ey[c] = act.ty; }
-      if (act.kind === 'shot' && act.mx != null) { S.ex[c] = act.mx; S.ey[c] = act.my; }
+      if ((act.kind === 'shot' || act.kind === 'pass') && act.mx != null) { S.ex[c] = act.mx; S.ey[c] = act.my; }
       // каждый бежит со своей скоростью: короткая пробежка заканчивается раньше
       S.v = Model.speeds(W, c, act.kind === 'dribble' || act.kind === 'hold' ? act.dtype || 'carry' : 'carry');
       outs = FC.AI.actionOutcomes(W, S, c, act, restart, j => orders[j]?.recv);
@@ -501,6 +503,7 @@
     if (outs && outs.fooled >= 0) events.push({ type: 'feint', text: 'Финт: ' + name(outs.fooled) + ' купился и остался на месте, ' + name(c) + ' уходит в сторону' });
     else if (step && act && (act.kind === 'shot' || act.kind === 'pass') && FC[act.kind === 'shot' ? 'SHOT_TYPES' : 'PASS_TYPES'][act.type].feint) events.push({ type: 'feint', text: 'Финт: рядом никого — ' + name(c) + ' просто смещается с мячом' });
     if (moveShot && !(outs.fooled >= 0) && !FC.SHOT_TYPES[act.type].feint) events.push({ type: 'move', text: 'Ведение и удар: ' + name(c) });
+    if (movePass && !(outs.fooled >= 0) && !FC.PASS_TYPES[act.type].feint) events.push({ type: 'move', text: 'Ведение и пас: ' + name(c) });
     if (o.beaten && o.beaten.length) events.push({ type: 'beat', text: 'Обводка: ' + name(c) + ' проходит ' + o.beaten.map(name).join(', ') });
 
     // --------- анимация мяча

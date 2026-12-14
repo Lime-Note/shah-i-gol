@@ -266,5 +266,29 @@ async function main(){
    assert(p0>.5&&p0<.65&&p1>.7&&p3<.15,[p0,p1,p3].join());
  }
  console.log('PASS скорость по расстоянию, линия отбора, второй этаж, борьба в воздухе');
+ {
+   // ведение, затем пас: мяч уходит из новой точки и обходит защитника, который перекрывал линию
+   const lane=()=>{const g=F.Engine.createMatch(config);g.restart=null;
+     [[2,10],[14,4],[16,16],[20,10],[30,10],[38,10],[25.5,8.8],[29,3],[30,17],[34,10]].forEach(([x,y],i)=>Object.assign(g.players[i],{x,y}));
+     g.ball={owner:3,x:20,y:10};return g;};
+   const turn=(g,o)=>F.Engine.resolve(g,F.Model.makeWorld(g),stationary(g),o);
+   const still=lane();turn(still,{3:{tx:20,ty:10,ball:{kind:'pass',type:'ground',to:4}}});
+   assert.notEqual(still.ball.owner,4,'с места пас перехватывают');
+   const moved=lane(),b={res:turn(moved,{3:{tx:20,ty:11.7,ball:{kind:'pass',type:'ground',to:4,mx:20,my:11.7}}})};
+   assert.equal(moved.ball.owner,4,'после ведения в сторону пас проходит');
+   assert.ok(b.res.events.some(e=>/^Ведение и пас/.test(e.text)));
+   assert.ok(Math.hypot(moved.players[3].x-20,moved.players[3].y-11.7)<.01,'пасующий остаётся в точке ведения');
+   const kf=b.res.anim.ball; assert.ok(kf[1].att===3&&kf[1].t>.3&&kf[1].t<.8,'мяч сначала у ног, потом пас');
+   // ведение ограничено радиусом, как перед ударом
+   const far=lane(),R=F.AI.shotMoveR(F.Model.makeWorld(far),3);turn(far,{3:{tx:20,ty:19,ball:{kind:'pass',type:'ground',to:4,mx:20,my:19}}});
+   assert.ok(Math.hypot(far.players[3].x-20,far.players[3].y-10)<=R+.02);
+   // со стандарта ведения нет: пас с места
+   const fk=lane();fk.restart={type:'free',team:0,x:20,y:10};const c=turn(fk,{3:{tx:20,ty:11.7,ball:{kind:'pass',type:'ground',to:4,mx:20,my:11.7}}});
+   assert.ok(!c.events.some(e=>/Ведение/.test(e.text)));
+   // в матче с человеком точка ведения передаётся
+   const dm=lane(),side=dm.players[3].team,ci=F.Duel.cleanInput(dm,side,{3:{tx:20,ty:11.7,ball:{kind:'pass',type:'ground',to:4,mx:20,my:11.7}}});
+   assert.equal(ci[3].ball.mx,20); assert.equal(ci[3].ball.my,11.7);
+   console.log('PASS ведение, затем пас');
+ }
 }
 main().catch(e=>{console.error(e);process.exit(1)});

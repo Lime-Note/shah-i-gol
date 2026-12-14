@@ -75,7 +75,13 @@
     const T0 = a.kind === 'shot' ? FC.SHOT_TYPES[a.type] : FC.PASS_TYPES[a.type];
     if (T0 && T0.feint && !restart) return AI.feintOutcomes(W, S, c, a, restart, recvOf);
     if (a.kind === 'shot' && a.mx != null) return Model.moveShotProbs(W, S, c, a);
+    if (a.kind === 'pass' && a.mx != null && !restart) return AI.movePassOutcomes(W, S, c, a, restart, recvOf);
     return AI.ballOutcomes(W, S, c, a, restart, recvOf);
+  };
+  // Ведение, затем пас: сначала борьба за мяч на пути, потом пас из новой точки.
+  // Мяч уходит позже (в момент ts), поэтому соперники к этому времени уже пробежали часть пути.
+  AI.movePassOutcomes = function (W, S, c, a, restart, recvOf) {
+    return Model.stepThen(W, S, c, { x: a.mx, y: a.my }, 'carry', (S2, ts) => AI.ballOutcomes(W, S2, c, a, restart, recvOf, ts));
   };
   // Финт + пас / финт + удар: ближайший соперник «покупается» и весь ход стоит на месте,
   // а игрок с финтом смещается с мячом в сторону (как «финт корпусом») и уже оттуда пасует или бьёт.
@@ -122,7 +128,7 @@
     outs.fooled = fooled;
     return outs;
   };
-  AI.ballOutcomes = function (W, S, c, a, restart, recvOf) {
+  AI.ballOutcomes = function (W, S, c, a, restart, recvOf, ts) {
     if (a.kind === 'shot') return Model.shotProbs(W, S, c, a.aimY, a.type);
     const r = a.to;
     let qx = a.qx != null ? a.qx : S.ex[r], qy = a.qy != null ? a.qy : S.ey[r];
@@ -146,7 +152,7 @@
       if (Math.hypot(gx - qx, W.Wd / 2 - qy) <= (W.m.sureD || 3) * 1.8) rv = { type: 'volley', aimY: W.Wd / 2 + (qy < W.Wd / 2 ? 1 : -1) * W.m.goalW * 0.36 };
     }
     const aerial = !!(rv && rv.type === 'volley' && T.loft && !free);
-    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free, aerial });
+    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free, aerial, t0: ts });
     if (T.oneTwo) { for (const o of outs) if (o.k === 'ok') o.ret = c; return outs; }
     return rv ? Model.receptionExpand(W, S, c, outs, a, rv, recvOf) : outs;
   };
@@ -575,7 +581,7 @@
           S.ex[a.to] = p[0]; S.ey[a.to] = p[1];
         }
         if (a.kind === 'dribble' || a.kind === 'hold') { S.ex[u] = a.tx; S.ey[u] = a.ty; }
-        if (a.kind === 'shot' && a.mx != null) { S.ex[u] = a.mx; S.ey[u] = a.my; }
+        if ((a.kind === 'shot' || a.kind === 'pass') && a.mx != null) { S.ex[u] = a.mx; S.ey[u] = a.my; }
         r = AI.outcomesEV(W, S, u, AI.actionOutcomes(W, S, u, a, restart, recvOf), tu, true, true);
       } else if (sit === 'support') {
         // если пас идёт на оцениваемого игрока — учитываем его приём (у альтернатив — обычный приём)
@@ -853,7 +859,8 @@
     if (b.kind === 'dribble') return FC.DRIBBLE_TYPES[b.dtype || 'carry'].name + ' ' + mv(b.tx, b.ty);
     if (b.kind === 'pass') {
       const T = FC.PASS_TYPES[b.type];
-      return T.name + ' на №' + W.num[b.to] + (b.free ? ' (в свободную зону)' : b.qx != null ? ' (в зону)' : '');
+      const pre = b.mx != null && !T.feint && Math.hypot(b.mx - px[u], b.my - py[u]) > 0.6 ? 'Ведение ' + mv(b.mx, b.my) + ', затем ' + T.name.toLowerCase() : T.name;
+      return pre + ' на №' + W.num[b.to] + (b.free ? ' (в свободную зону)' : b.qx != null ? ' (в зону)' : '');
     }
     if (b.kind === 'shot') {
       const T = FC.SHOT_TYPES[b.type];
@@ -1080,7 +1087,7 @@
   AI.tacticalState = function (W, px, py, acts, c, a) {
     const S = { sx: px, sy: py, ex: Float64Array.from(acts.map(x => x.tx)), ey: Float64Array.from(acts.map(x => x.ty)) };
     if (a.kind === 'dribble' || a.kind === 'hold') { S.ex[c] = a.tx; S.ey[c] = a.ty; }
-    if (a.kind === 'shot' && a.mx != null) { S.ex[c] = a.mx; S.ey[c] = a.my; }
+    if ((a.kind === 'shot' || a.kind === 'pass') && a.mx != null) { S.ex[c] = a.mx; S.ey[c] = a.my; }
     if (a.kind === 'pass' && a.qx != null) {
       const p = AI.clampTo(W, a.to, px, py, a.qx, a.qy, AI.radius(W, a.to));
       S.ex[a.to] = p[0]; S.ey[a.to] = p[1];

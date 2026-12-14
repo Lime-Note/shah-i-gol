@@ -366,7 +366,7 @@
       const b = UI.plan.ball;
       // удар: тянуть от игрока — сначала ведение, потом удар в конце хода
       if (b && b.kind === 'shot') return shotMoveR(w, u);
-      if (feintPass(b)) return shotMoveR(w, u);
+      if (feintPass(b) || movePass(b)) return shotMoveR(w, u);
       if (b && b.kind === 'pass') return FC.AI.radius(w, u, false, true);
       return FC.AI.radius(w, u, true, false, UI.plan.dtype);
     }
@@ -375,6 +375,22 @@
   }
   // «Финт + пас»: шаг с мячом перед пасом. Его направление можно задать, потянув от игрока.
   function feintPass(b) { return !!(b && b.kind === 'pass' && FC.PASS_TYPES[b.type] && FC.PASS_TYPES[b.type].feint && !(UI.match.restart && UI.match.restart.type)); }
+  // «Ведение → пас»: сначала игрок доводит мяч до точки (mx, my), потом пасует оттуда. Со стандарта — нельзя.
+  function movePass(b) { return !!(b && b.kind === 'pass' && b.mx != null && !feintPass(b) && !(UI.match.restart && UI.match.restart.type)); }
+  // Точка ведения, которую сохраняем при смене действия на пас: уже нарисованное ведение или прежняя точка.
+  function carryPre(prev) {
+    if (!prev || (UI.match.restart && UI.match.restart.type) || cu() < 0) return null;
+    const pu = UI.match.players[cu()];
+    if ((prev.kind === 'shot' || prev.kind === 'pass') && prev.mx != null) return [prev.mx, prev.my];
+    if (prev.kind === 'dribble' && Math.hypot(prev.tx - pu.x, prev.ty - pu.y) > 0.4) return clampU(prev.tx, prev.ty, shotMoveR(W(), cu()));
+    return null;
+  }
+  // Ведение перед пасом по кнопке: на 70% радиуса вперёд, к воротам соперника. Дальше точку можно тянуть.
+  function carryDefault() {
+    const m = UI.match, pu = m.players[cu()], R = shotMoveR(W(), cu());
+    const gx = pu.team === 0 ? m.m.L : 0, dx = gx - pu.x, dy = m.m.W / 2 - pu.y, l = Math.hypot(dx, dy) || 1;
+    return clampU(pu.x + dx / l * R * 0.7, pu.y + dy / l * R * 0.7, R);
+  }
   function dragKind() {
     if (cu() < 0) return 'none';
     if (!hasBall()) return 'move';
@@ -382,6 +398,7 @@
     const b = UI.plan.ball;
     if (b && b.kind === 'shot') return 'shotmove';
     if (feintPass(b)) return 'feintmove';
+    if (movePass(b)) return 'passmove';
     if (b && b.kind === 'pass') return 'run';
     if (passOnly()) return 'none';
     return 'dribble';
@@ -410,6 +427,12 @@
       const b = UI.plan.ball;
       if (!feintPass(b)) return;
       if (still) { delete b.mx; delete b.my; } else { b.mx = tx; b.my = ty; }
+      UI.plan.move = null;
+    } else if (kind === 'passmove') {
+      // точка, куда игрок доведёт мяч перед пасом; без стрелки — пас с места
+      const b = UI.plan.ball;
+      if (!movePass(b)) return;
+      if (still) { delete b.mx; delete b.my; renderActions(); } else { b.mx = tx; b.my = ty; }
       UI.plan.move = null;
     } else if (kind === 'shotmove') {
       // точка, куда игрок доведёт мяч перед ударом
@@ -533,13 +556,16 @@
     const m = UI.match, j = UI.plan.passTo, pj = m.players[j], pu = m.players[cu()];
     const w = W();
     const p = P();
+    const ob = UI.plan.ball, keep = ob && ob.kind === 'pass' && ob.mx != null ? [ob.mx, ob.my] : null;
+    const ox = keep ? keep[0] : pu.x, oy = keep ? keep[1] : pu.y;
     let [qx, qy] = FC.AI.clampTo(w, j, p.x, p.y, x, y, FC.AI.freeRadius(w, j));
     const maxD = passMaxD(UI.plan.passType);
-    const d = Math.hypot(qx - pu.x, qy - pu.y);
-    if (d > maxD) { qx = pu.x + (qx - pu.x) / d * maxD; qy = pu.y + (qy - pu.y) / d * maxD; }
+    const d = Math.hypot(qx - ox, qy - oy);
+    if (d > maxD) { qx = ox + (qx - ox) / d * maxD; qy = oy + (qy - oy) / d * maxD; }
     const wasFree = !!(UI.plan.ball && UI.plan.ball.free);
     const toFeet = Math.hypot(qx - pj.x, qy - pj.y) < 0.7 && UI.plan.passType !== 'through';
     UI.plan.ball = toFeet ? { kind: 'pass', type: UI.plan.passType, to: j } : { kind: 'pass', type: UI.plan.passType, to: j, qx, qy };
+    if (keep) { UI.plan.ball.mx = keep[0]; UI.plan.ball.my = keep[1]; }
     // дальше круга партнёр за ход не добежит: мяч ляжет в свободной зоне
     if (!toFeet && Math.hypot(qx - pj.x, qy - pj.y) > FC.AI.radius(w, j) + 0.05) UI.plan.ball.free = true;
     UI.plan.touched = true;
@@ -697,7 +723,9 @@
   function choosePass(j, k) {
     const m = UI.match, T = FC.PASS_TYPES[k], pj = m.players[j];
     closePassMenu();
+    const pre = carryPre(UI.plan.ball);
     UI.plan.passTo = j; UI.plan.passType = k; UI.plan.shotOpen = false;
+    UI.plan.ball = pre ? { kind: 'pass', type: k, to: j, mx: pre[0], my: pre[1] } : null;
     if (T.space) {
       UI.plan.mode = 'pickPassPoint';
       if (k === 'through') setPassPoint(pj.x + (pj.team === 0 ? 1 : -1) * m.m.moveR * 0.6, pj.y);
@@ -705,6 +733,7 @@
     } else {
       UI.plan.mode = 'idle';
       UI.plan.ball = { kind: 'pass', type: k, to: j };
+      if (pre) { UI.plan.ball.mx = pre[0]; UI.plan.ball.my = pre[1]; }
     }
     UI.plan.touched = true;
     UI.plan.move = null;
@@ -921,7 +950,7 @@
     if (UI.match.ball.owner === i) {
       const b = pl.ball;
       // удар после ведения: игрок заканчивает ход в точке удара, отдельного забега нет
-      if (b && (b.kind === 'shot' || feintPass(b)) && b.mx != null) return { tx: b.mx, ty: b.my, ball: Object.assign({}, b) };
+      if (b && (b.kind === 'shot' || feintPass(b) || movePass(b)) && b.mx != null) return { tx: b.mx, ty: b.my, ball: Object.assign({}, b) };
       if (b && (b.kind === 'pass' || b.kind === 'shot')) return { tx: pl.move ? pl.move.tx : p.x, ty: pl.move ? pl.move.ty : p.y, ball: Object.assign({}, b) };
       if (b && b.kind === 'dribble') {
         const bb = Object.assign({}, b);
@@ -1534,6 +1563,8 @@
   function drawPassPreview(px, py, u, b, tg) {
     const R = UI.R, g = R.ctx;
     let pv;
+    // ведение → пас: разброс считаем из точки, откуда уйдёт пас
+    if (movePass(b)) { px = Float64Array.from(px); py = Float64Array.from(py); px[u] = b.mx; py[u] = b.my; }
     try { pv = Model.passPreview(W(), px, py, u, tg[0], tg[1], b.type); } catch (e) { return; }
     const X = R.X(tg[0]), Y = R.Y(tg[1]);
     g.save();
@@ -1903,8 +1934,9 @@
         const tg = b.qx != null ? [b.qx, b.qy] : (tgt ? tgt(b.to) : [pos.x[b.to], pos.y[b.to]]);
         const qx = tg[0], qy = tg[1];
         // финт + пас: сначала шаг в сторону с мячом, пас — уже оттуда
-        const fp = feintPt(pos.x, pos.y, u, b);
-        if (fp) { R.arrow(x0, y0, fp[0], fp[1], cRun, { wavy: true, width: 3, alpha, trimStart: trim }); if (alpha > 0.5) lab('финт', fp[0], fp[1], cRun); }
+        // ведение → пас: сначала волнистая стрелка ведения, пас — из её конца
+        const ff = feintPt(pos.x, pos.y, u, b), cp = !ff && b.mx != null && !(m.restart && m.restart.type) && Math.hypot(b.mx - x0, b.my - y0) > 0.3 ? [b.mx, b.my] : null, fp = ff || cp;
+        if (fp) { R.arrow(x0, y0, fp[0], fp[1], cRun, { wavy: true, width: 3, alpha, trimStart: trim }); if (alpha > 0.5) lab(ff ? 'финт' : 'ведение → пас', fp[0], fp[1], cRun); }
         R.arrow(fp ? fp[0] : x0, fp ? fp[1] : y0, qx, qy, cPass, { width: 3, dash: T.loft ? [9, 6] : null, curve: T.loft ? 1 : 0, alpha, trimStart: fp ? 4 : trim });
         // в «Тренере» адресат паса в зону бежит к точке паса
         const rn = b.free ? FC.AI.clampTo(W(), b.to, pos.x, pos.y, qx, qy, FC.AI.radius(W(), b.to)) : tg;
@@ -1930,7 +1962,7 @@
     }
     // после финта игрок остаётся в точке финта — отдельного забега нет
     const feintB = b && (b.kind === 'pass' || b.kind === 'shot') && feintPt(pos.x, pos.y, u, b);
-    const showMove = !feintB && (!b || b.kind === 'pass' || (b.kind === 'shot' && b.mx == null));
+    const showMove = !feintB && (!b || (b.kind === 'pass' && b.mx == null) || (b.kind === 'shot' && b.mx == null));
     if (showMove && Math.hypot(act.tx - x0, act.ty - y0) > 0.4) {
       const mo = { width: 3, alpha, trimStart: trim, dash: b ? [6, 5] : (act.slide ? [3, 4] : act.dive ? [2, 3] : null) };
       if (!b && !act.dive && act.via && act.via.length) R.polyArrow(pathPts(u, act, pos), cRun, mo);
@@ -2117,6 +2149,11 @@
           h += '<div class="note">Сначала ведение, потом удар: тяните стрелку от игрока — он доведёт мяч и пробьёт в конце хода. Клик у ворот — прицел.</div>';
         }
       }
+      if (!po && pl.ball && pl.ball.kind === 'pass' && !feintPass(pl.ball)) {
+        const on = movePass(pl.ball);
+        h += `<div class="act-row"><span class="lbl">Перед пасом</span><button id="btnPassCarry" class="${on ? 'on' : ''}" title="Сначала игрок ведёт мяч до точки, потом отдаёт пас оттуда">↗ Сначала ведение</button></div>`;
+        if (on) h += '<div class="note">Ведение → пас: тяните стрелку от игрока — куда довести мяч. Пас уйдёт из этой точки, когда игрок до неё добежит; соперники за это время тоже сместятся.</div>';
+      }
       if (tm && pl.ball && pl.ball.kind === 'pass' && !pl.ball.free && !FC.PASS_TYPES[pl.ball.type].oneTwo && (ars.recv || []).length) {
         const j = pl.ball.to, oj = UI.orders[j], rv = oj && oj.recv;
         h += `<div class="act-row"><span class="lbl">Как №${m.players[j].num} примет пас</span><button data-rvj="" class="${!rv ? 'on' : ''}">Обычный</button>` +
@@ -2200,6 +2237,11 @@
       renderActions(); renderHint(); UI.dirty = true;
     }));
     const bs = $('btnShot'); if (bs) bs.onclick = () => { pl.shotOpen = !pl.shotOpen; renderActions(); };
+    const bpc = $('btnPassCarry'); if (bpc) bpc.onclick = () => {
+      const b = pl.ball; if (!b || b.kind !== 'pass') return;
+      if (b.mx != null) { delete b.mx; delete b.my; } else { const q = carryDefault(); b.mx = q[0]; b.my = q[1]; pl.move = null; }
+      pl.touched = true; renderActions(); renderHint(); UI.dirty = true;
+    };
     const bh = $('btnHold'); if (bh) bh.onclick = () => {
       const pu = m.players[cu()];
       pl.move = null; pl.mode = 'idle'; pl.touched = true; pl.stay = true;
@@ -2268,12 +2310,13 @@
       h = '<span>' + (pk === 'aim' ? 'Кликните или тяните к воротам соперника: куда бить с лёта (на пас верхом — головой). Целиться можно только в створ' : pk === 'point' ? 'Кликните или тяните: куда уйти с мячом первым касанием (фиолетовый круг)' : pk === 'mate' ? 'Кликните по партнёру — ему уйдёт мяч в одно касание' : 'Кликните по партнёру дальше по линии мяча — пропустить к нему, или в точку — убежать на мяч самому') + '</span><span>ПКМ/<kbd>Esc</kbd> — отмена</span>';
     }
     else if (pl.mode === 'pickPassPoint') h = '<span>Красный круг — партнёр успеет за этот ход. Белый пунктир — пас в свободную зону, мяч можно будет подобрать следующим ходом.</span><span>Клик по своему игроку — задать свой забег</span><span><kbd>Enter</kbd> — сделать ход</span>';
+    else if (hasBall() && movePass(pl.ball)) h = '<span>Ведение → пас: тяните от игрока — куда довести мяч перед пасом</span><span>Пас уйдёт из этой точки</span><span>Отмена — кнопка «Сначала ведение»</span><span><kbd>Enter</kbd> — сделать ход</span>';
     else if (hasBall() && feintPass(pl.ball)) h = '<span>Финт + пас: потяните от игрока — куда шагнуть с мячом перед пасом</span><span>Без стрелки шаг выбирается сам — в сторону от «купившегося» соперника</span>';
     else if (passOnly()) h = '<span>' + RESTART_NAMES[restartType()] + ': только пас — кликните по партнёру</span><span>Затем можно задать свой забег (клик по своему игроку)</span><span><kbd>Enter</kbd> — сделать ход</span>';
-    else if (team() && hasBall()) h = '<span>Стрелка от владельца — дриблинг</span><span>Клик по партнёру — пас (или «Выбрать»)</span><span><kbd>'+ (quick.enabled()?quick.key('shoot'):'S') +'</kbd> — удар (можно после ведения)</span><span><kbd>Tab</kbd> — следующий игрок</span><span><kbd>Enter</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
+    else if (team() && hasBall()) h = '<span>Стрелка от владельца — дриблинг</span><span>Клик по партнёру — пас (после стрелки — ведение, потом пас)</span><span><kbd>'+ (quick.enabled()?quick.key('shoot'):'S') +'</kbd> — удар (можно после ведения)</span><span><kbd>Tab</kbd> — следующий игрок</span><span><kbd>Enter</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
     else if (team() && UI.match.ball.owner >= 0 && UI.match.players[UI.match.ball.owner].team !== UI.match.userTeam) h = '<span>Клик по сопернику — прессинг / опека / перекрыть пас</span><span>Стрелка от своего игрока — приказ</span><span><kbd>Tab</kbd> — следующий</span><span><kbd>Enter</kbd> — ход</span>';
     else if (team()) h = '<span>Тяните стрелку от любого своего игрока — приказ</span><span>Клик — выбрать (<kbd>Tab</kbd> — следующий)</span><span><kbd>Shift</kbd>/<kbd>Ctrl</kbd>+тянуть — линия/команда</span><span><kbd>Enter</kbd> — ход</span><span><kbd>H</kbd> — лучшие ходы</span><span><kbd>Z</kbd> — зоны</span>';
-    else if (hasBall()) h = '<span>Тяните стрелку от своего игрока — дриблинг</span><span>Клик по партнёру — пас</span><span><kbd>'+ (quick.enabled()?quick.key('shoot'):'S') +'</kbd> — удар (можно после ведения)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
+    else if (hasBall()) h = '<span>Тяните стрелку от своего игрока — дриблинг</span><span>Клик по партнёру — пас (после стрелки — ведение, потом пас)</span><span><kbd>'+ (quick.enabled()?quick.key('shoot'):'S') +'</kbd> — удар (можно после ведения)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — ход</span><span><kbd>Z</kbd> — зоны</span>';
     else if (FC.AI.situation(UI.match) === 'defend') h = '<span>Клик по сопернику — прессинг / опека / подкат (в т. ч. в аут)</span><span>Или тяните стрелку сами</span><span><kbd>Enter</kbd> — ход</span><span><kbd>H</kbd> — лучший ход прошлого хода</span>';
     else h = '<span>Тяните стрелку от своего игрока (радиус ограничен кругом)</span><span><kbd>Enter</kbd>/<kbd>Пробел</kbd> — сделать ход</span><span><kbd>Esc</kbd> — сбросить</span><span><kbd>H</kbd> — показать лучший ход прошлого хода</span><span><kbd>Z</kbd> — зоны</span>';
     $('hintbar').innerHTML = h;
