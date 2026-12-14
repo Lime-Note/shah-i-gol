@@ -35,6 +35,7 @@
       r = await fetch(A.url + path, { method, signal: stop.signal, headers: Object.assign({}, data && { 'Content-Type': 'application/json' }, me && { Authorization: 'Bearer ' + me.token }), body: data ? JSON.stringify(data) : undefined });
       j = await r.json().catch(() => ({}));
     } catch (e) { throw new Error('Сервер не отвечает. Проверьте интернет'); } finally { clearTimeout(timer); }
+    if (r.status === 404 && !j.error) throw Object.assign(new Error('Сервер ещё не обновлён — раздел заработает чуть позже'), { code: 404 });
     if (!r.ok) throw Object.assign(new Error(j.error || 'Ошибка ' + r.status), { code: r.status });
     return j;
   }
@@ -118,7 +119,7 @@
       const rows = await api('GET', '/api/top');
       if (!el.isConnected) return;
       body.innerHTML = (rows.length ? `<table class="lb ml-top"><tr><th>#</th><th>Игрок</th><th>Рейтинг</th><th>Матчи</th><th>В/Н/П</th></tr>${rows.map((r, i) =>
-        `<tr class="${r.login === mine ? 'me' : ''}" data-player="${esc(r.login)}" tabindex="0"><td>${i + 1}</td><td class="ml-who">${S.ava(r.avatar, 26)} <b>${esc(r.login)}</b> ${tag(r)}</td><td><b>${r.elo}</b></td><td>${r.games}</td><td>${r.wins}/${r.draws}/${r.losses}</td></tr>`).join('')}</table>`
+        `<tr class="${r.login === mine ? 'me' : ''}" data-player="${esc(r.login)}" tabindex="0"><td>${i + 1}</td><td class="ml-who">${S.ava(r.avatar, 26)} <b>${esc(r.login)}</b> ${tag(r)}</td><td><b>${r.elo}</b></td><td>${r.games || 0}</td><td>${r.wins || 0}/${r.draws || 0}/${r.losses || 0}</td></tr>`).join('')}</table>`
         : '<p class="note">Пока в топе никого нет.</p>') +
         (mine ? '' : '<p class="note">Чтобы попасть в топ, войдите в аккаунт: меню → «Вход и регистрация». Рейтинг один на все режимы.</p>');
       body.querySelectorAll('[data-player]').forEach((tr) => { tr.onclick = () => S.showPlayer(tr.dataset.player); tr.onkeydown = (e) => { if (e.key === 'Enter') S.showPlayer(tr.dataset.player); }; });
@@ -145,7 +146,7 @@
       const { player: u, place } = await api('GET', '/api/player?login=' + encodeURIComponent(login));
       w.box.querySelector('.ml-modal-card').insertAdjacentHTML('beforeend', '');
       w.box.querySelector('.note').outerHTML = `<div class="ml-card-top">${S.ava(u.avatar, 64)}<div><h3 style="margin:0">${esc(u.login)}</h3>${tag(u)}${u.role ? ` <small>· ${esc((S.ROLES.find((r) => r[0] === u.role) || [])[1])}</small>` : ''}</div></div>
-        <div class="stat-big"><div><b>${u.elo}</b><span>рейтинг</span></div><div><b>${place}</b><span>место</span></div><div><b>${u.games}</b><span>матчей</span></div><div><b>${u.wins}/${u.draws}/${u.losses}</b><span>В/Н/П</span></div></div>
+        <div class="stat-big"><div><b>${u.elo}</b><span>рейтинг</span></div><div><b>${place}</b><span>место</span></div><div><b>${u.games || 0}</b><span>матчей</span></div><div><b>${u.wins || 0}/${u.draws || 0}/${u.losses || 0}</b><span>В/Н/П</span></div></div>
         ${u.about ? `<p>${esc(u.about)}</p>` : ''}`;
     } catch (e) { const n = w.box.querySelector('.note'); if (n) n.textContent = e.message; }
   };
@@ -255,13 +256,14 @@
   S.castStart = function () {
     S.castStop();
     const UI = FC.UI, m = UI.match, p = FC.Profile.cur();
-    if (!m || m.puzzle || !castable() || !FC.Friends || !FC.Friends.isUid(p.uid)) return;
+    if (!m || m.puzzle || !castable() || !FC.Friends || !FC.Friends.isUid(p.uid) || cast.fails >= 3) return;
     if (!p.castKey) { p.castKey = Array.from(G.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''); FC.Profile.save(); }
     try {
       const ws = new WebSocket(wsUrl('/watch/' + p.uid + '/host?k=' + p.castKey));
       cast.ws = ws; cast.match = m; cast.sent = 0;
       ws.onmessage = (e) => { let x; try { x = JSON.parse(e.data); } catch (err) { return; } if (x.t === 'hello') castFull(); };
       ws.onclose = () => { if (cast.ws === ws) cast.ws = null; };
+      ws.onerror = () => { cast.fails = (cast.fails || 0) + 1; };
     } catch (e) { cast.ws = null; }
   };
   // После каждого хода: зрителям уходит ход, сыгранный LAG ходов назад; в конце матча — всё оставшееся.
