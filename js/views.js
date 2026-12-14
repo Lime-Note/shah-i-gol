@@ -9,7 +9,7 @@
   const cost = (ev) => (ev.delta >= 0.95 ? 'цена ≈ целый гол' : ev.delta >= 0.002 ? 'цена ≈ ' + A.fmt(ev.delta * 100) + '% шанса гола' : '');
   V.delta = (e) => (e ? `<span class="${e.delta >= 0 ? 'delta-pos' : 'delta-neg'}">${e.delta > 0 ? '+' : e.delta < 0 ? '−' : '±'}${Math.abs(e.delta)}</span>` : '');
   V.date = (t) => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  V.result = (e) => (e.result === 1 ? (e.why === 'resign' ? 'Победа: соперник вышел' : e.why === 'flag' ? 'Победа по времени' : 'Победа') : e.result === 0.5 ? 'Ничья' : e.result === 0 ? (e.why === 'resign' ? 'Поражение: вы вышли' : e.why === 'flag' ? 'Поражение по времени' : 'Поражение') : 'Не доигран');
+  V.result = (e) => (e.result === 1 ? (e.why === 'resign' ? 'Победа: соперник вышел' : ['flag','clock'].includes(e.why) ? 'Победа по времени' : 'Победа') : e.result === 0.5 ? 'Ничья' : e.result === 0 ? (e.why === 'resign' ? 'Поражение: вы вышли' : ['flag','clock'].includes(e.why) ? 'Поражение по времени' : 'Поражение') : 'Не доигран');
   V.score = (e) => (e.side === 1 ? e.score[1] + ' : ' + e.score[0] : e.score[0] + ' : ' + e.score[1]);
   const pill = (r) => `<span class="res-pill ${r === 1 ? 'w' : r === 0 ? 'l' : 'd'}">${r === 1 ? 'В' : r === 0.5 ? 'Н' : r === 0 ? 'П' : '–'}</span>`;
 

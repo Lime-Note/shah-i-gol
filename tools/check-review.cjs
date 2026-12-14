@@ -43,6 +43,28 @@ async function main() {
   assert.equal(cfg.rated, true); assert.equal(D.cleanCfg(Object.assign({}, cfg, { rated: false })).rated, false);
   for (const side of [0, 1]) { const m = F.Engine.createMatch(Object.assign({}, cfg, { side })); m.score = [3, 0]; m.resign = 0; assert.equal(F.Engine.summary(m).result, side === 0 ? 0 : 1); }
 
+  // Match clocks are captured once, then shared through the turn and reconnect packets.
+  for (const [clock, ms, result] of [['rapid',[240000,60000],1], ['rapid',[59999,60000],0],
+      ['rapid',[60000,60000],.5], ['none',[240000,60000],.5]]) {
+    const make = side => F.Engine.createMatch({...cfg, side, rules:'cup', stage:'group', clock, idle:'stay'});
+    const host = make(0);
+    host.score = [2,2]; host.turn = host.maxTurns - 1;
+    const packets = D.resolve(host,[{},{}],[{},{}],{ms:ms.slice()});
+    const deltas = [];
+    for (const side of [0,1]) {
+      const m = make(side);
+      D.apply(m,D.cleanPacket(m,packets[side]).state);
+      D.apply(m,D.cleanState(m,D.snapshot(m)));
+      const summary = F.Engine.summary(m);
+      assert.equal(summary.result,side ? 1-result : result);
+      assert.deepEqual(summary.timeTie,clock==='none' ? null : ms);
+      deltas.push(D.eloDelta(side?1200:2027,side?2027:1200,summary.result));
+      m.flag = side; assert.equal(F.Engine.summary(m).result,0);
+      m.flag = -1; m.score = [1,2]; assert.equal(F.Engine.summary(m).result,side);
+    }
+    assert.equal(deltas[0]+deltas[1],0);
+  }
+
   // 5. Разбор соперника совпадает с тем, что он сам видит у себя, и не меняет матч.
   const ms = [0, 1].map((side) => F.Engine.createMatch(Object.assign({}, cfg, { side }))), logs = [[], []], adv = [[{ E: 0, goal: -1 }], [{ E: 0, goal: -1 }]];
   let rnd = F.rng(7); if (typeof rnd !== 'function') rnd = Math.random;

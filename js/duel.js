@@ -114,6 +114,8 @@
     return {
       players: s.players.map((p) => ({ x: M.clamp(num(p.x), 0, m.L), y: M.clamp(num(p.y), 0, m.W), down: p.down ? 1 : 0, stunned: p.stunned ? 1 : 0, stamina: 100, cd: FC.cleanCd(p.cd) })),
       ball: { owner: idx(s.ball.owner), ...(s.ball.hands === true && match.players[idx(s.ball.owner)]?.gk ? { hands: true } : {}), x: num(s.ball.x), y: num(s.ball.y) },
+      finalMs: s.over === true && FC.CLOCKS[match.cfg.clock]?.base && Array.isArray(s.finalMs) &&
+        s.finalMs.length === 2 && s.finalMs.every(isNum) ? K.clean({ms:s.finalMs}, 0).ms : null,
       score: pair(s.score), turn: Math.max(0, Math.floor(num(s.turn))), over: s.over === true,
       restart: s.restart && ['throw', 'goalkick', 'gk', 'corner', 'kick', 'free'].includes(s.restart.type) ? { type: s.restart.type, team: s.restart.team === 1 ? 1 : 0 } : null,
       pendingReturn: s.pendingReturn && idx(s.pendingReturn.from) >= 0 && idx(s.pendingReturn.to) >= 0 ? { from: s.pendingReturn.from, to: s.pendingReturn.to } : null,
@@ -166,13 +168,13 @@
   // ------------------------------------------------------------ розыгрыш
   D.snapshot = (match) => copy({
     players: match.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stunned: p.stunned ? 1 : 0, stamina: 100, cd: FC.cleanCd(p.cd) })),
-    ball: match.ball, score: match.score, turn: match.turn, over: match.over,
+    ball: match.ball, score: match.score, turn: match.turn, over: match.over, finalMs: match.finalMs,
     restart: match.restart, pendingReturn: match.pendingReturn, stats: match.stats,
     ...(match.cupS ? { cupS: match.cupS, maxTurns: match.maxTurns } : {})
   });
   D.apply = function (match, s) {
     s.players.forEach((p, i) => { Object.assign(match.players[i], p); match.players[i].cd = FC.cleanCd(p.cd); });
-    match.ball = Object.assign({}, s.ball); match.score = s.score.slice(); match.turn = s.turn; match.over = s.over;
+    match.ball = Object.assign({}, s.ball); match.score = s.score.slice(); match.turn = s.turn; match.over = s.over; match.finalMs = s.finalMs?.slice() || null;
     match.restart = s.restart ? Object.assign({}, s.restart) : null;
     match.pendingReturn = s.pendingReturn ? Object.assign({}, s.pendingReturn) : null;
     match.stats = copy(s.stats);
@@ -187,7 +189,7 @@
     });
   }
   // inputs и tactics — [белые, чёрные]. Возвращает результат для каждой стороны: отличаются только тексты событий.
-  D.resolve = function (match, inputs, tactics) {
+  D.resolve = function (match, inputs, tactics, clock) {
     const tc = [D.cleanTactics(tactics[0]), D.cleanTactics(tactics[1])];
     const white = viewFor(match, 0, tc), black = viewFor(match, 1, tc);
     const input = Object.assign({}, D.cleanInput(match, 0, inputs[0]), D.cleanInput(match, 1, inputs[1]));
@@ -197,6 +199,8 @@
     const res = FC.Engine.resolve(white, W, plan, orders);
     white.turn++;
     if (white.turn >= white.maxTurns) white.over = true;
+    // Both orders have stopped the host clock. No increment for a nonexistent next turn.
+    if (white.over && clock && FC.CLOCKS[match.cfg.clock]?.base) white.finalMs = clock.ms.slice();
     const arr = (v) => Array.from(v);
     const common = copy({
       orders, graded, acts: plan.acts.map((a) => [a.tx, a.ty]), tactics: tc, goalFor: res.goalFor,

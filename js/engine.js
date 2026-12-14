@@ -779,8 +779,12 @@
     const [a, b] = match.score;
     // просроченное время и сдача важнее счёта, как в шахматах
     const lost = match.resign >= 0 ? match.resign : match.flag;
-    const result = lost >= 0 ? (lost === match.userTeam ? 0 : 1) : a === b ? 0.5 : (a > b) === (match.userTeam === 0) ? 1 : 0;
-    return { counts, acc, graded: accN, result, score: [a, b], gameRating: Engine.ratingFromAcc(acc), stats: match.stats };
+    const timeTie = match.duel && match.over && match.turn >= match.maxTurns &&
+      !(lost >= 0) && a === b && match.finalMs ? match.finalMs : null;
+    const margin = timeTie ? timeTie[0] - timeTie[1] : a - b;
+    const result = lost >= 0 ? (lost === match.userTeam ? 0 : 1) :
+      margin === 0 ? 0.5 : (margin > 0) === (match.userTeam === 0) ? 1 : 0;
+    return { counts, acc, graded: accN, result, timeTie, score: [a, b], gameRating: Engine.ratingFromAcc(acc), stats: match.stats };
   };
   Engine.ratingFromAcc = function (acc) {
     const pts = [[0, 100], [40, 400], [50, 600], [60, 900], [70, 1200], [80, 1600], [88, 2000], [94, 2400], [98, 2800], [100, 3000]];

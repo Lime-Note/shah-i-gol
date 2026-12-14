@@ -2320,6 +2320,9 @@
         '<strong>'+n+' '+word+'</strong><small>Точных — '+ok+(n?' ('+Math.round(ok*100/n)+'%)':'')+'</small></div>';
     }).join('')+'</div>';
   }
+  function finalClock(ms) {
+    return Math.floor(ms/60000) + ':' + String(Math.floor(ms/1000)%60).padStart(2,'0') + ',' + String(ms%1000).padStart(3,'0');
+  }
   function ratingHtml(entry, m) {
     const elo = entry.elo;
     const label = {
@@ -2332,8 +2335,9 @@
       error: 'Сервер отклонил результат'
     }[entry.ratingState];
     if (!elo) return '<b>—</b><span>' + (label || (m.duel ? 'товарищеский матч' : m.train ? 'тренировка без рейтинга' : 'без рейтинга · откатов ' + m.undos)) + '</span>';
+    const pair = m.duel ? '<span>Сопернику по расчёту ' + (elo.delta <= 0 ? '+' : '') + (-elo.delta) + ' Эло</span>' : '';
     return '<b>' + elo.after + ' <span class="' + (elo.delta >= 0 ? 'delta-pos' : 'delta-neg') + '">' +
-      (elo.delta >= 0 ? '+' : '') + elo.delta + '</span></b><span>' + (label || 'Рейтинг') + ' (было ' + elo.before + ')</span>';
+      (elo.delta >= 0 ? '+' : '') + elo.delta + '</span></b><span>' + (label || 'Рейтинг') + ' (было ' + elo.before + ')</span>' + pair;
   }
   function showReview() {
     const m = UI.match;
@@ -2360,7 +2364,7 @@
       careerHtml += '<div class="ach-new">🎖 Новые достижения: ' + newAch.map((a) => '<b>' + esc(a.name) + '</b>' + (FC.Career.unlockText(a) ? ' (в карьере открыто: ' + esc(FC.Career.unlockText(a)) + ')' : '')).join('; ') + '</div>';
       setTimeout(() => FC.Sound.grade('brilliant'), 900);
     }
-    const resTxt = m.resign >= 0 ? 'Победа: соперник вышел из матча' : m.flag >= 0 ? (m.flag === m.userTeam ? 'Поражение: ваше время вышло' : 'Победа: у соперника вышло время') : sum.result === 1 ? 'Победа!' : sum.result === 0.5 ? 'Ничья' : 'Поражение';
+    const resTxt = sum.timeTie ? (sum.result === 1 ? 'Победа по запасу времени' : sum.result === 0 ? 'Поражение по запасу времени' : 'Ничья при равном времени') : m.resign >= 0 ? 'Победа: соперник вышел из матча' : m.flag >= 0 ? (m.flag === m.userTeam ? 'Поражение: ваше время вышло' : 'Победа: у соперника вышло время') : sum.result === 1 ? 'Победа!' : sum.result === 0.5 ? 'Ничья' : 'Поражение';
     const rows = FC.CLASS_ORDER.map((k) => {
       const c = FC.CLASSES[k];
       return `<tr><td><span class="cls-dot" style="background:${c.color}">${c.sym}</span></td><td>${c.name}</td><td>${sum.counts[k]}</td></tr>`;
@@ -2372,6 +2376,7 @@
       <div class="panel-head"><h2>Итоги матча</h2><span class="badge">${C0.career ? '🏆 Карьера · ' : ''}${tm ? '📋 Тренер · ' : ''}${FC.MODES[C0.mode].title} · ${duel ? '🤝 ' + esc(entry.foe) : FC.LEVELS[C0.level].icon + ' ' + FC.LEVELS[C0.level].name}</span></div>
       <div class="review-score"><span class="chip w"></span>${sum.score[0]} : ${sum.score[1]}<span class="chip b"></span></div>
       <div class="review-res">${resTxt}</div>
+      ${sum.timeTie ? '<p class="note" style="text-align:center">Осталось у вас ' + finalClock(sum.timeTie[m.userTeam]) + ' · у соперника ' + finalClock(sum.timeTie[1-m.userTeam]) + '</p>' : ''}
       ${passTotals(s,m.userTeam)}
       <div class="stat-big">
         <div><b>${sum.graded ? sum.acc.toFixed(1) + '%' : '—'}</b><span>точность решений</span></div>
@@ -2595,7 +2600,7 @@
       ratingState: duel && elo ? (FC.Account.me() ? 'queued' : 'local') : null,
       id, t: Date.now(), kind: duel ? 'duel' : C0.control === 'team' ? 'team' : 'single', rep: false,
       foe: duel ? d.foe : C0.career ? C0.oppName : 'ИИ «' + FC.LEVELS[C0.level].name + '»', uid: duel && d.card ? d.card.uid : '',
-      score: sum.score, side: m.userTeam, result: cut ? null : sum.result, why: m.resign >= 0 ? 'resign' : m.flag >= 0 ? 'flag' : '',
+      score: sum.score, side: m.userTeam, result: cut ? null : sum.result, why: m.resign >= 0 ? 'resign' : m.flag >= 0 ? 'flag' : sum.timeTie ? 'clock' : '', finalMs: sum.timeTie,
       acc: sum.graded ? Math.round(sum.acc * 10) / 10 : null, elo, mode: C0.mode, rules: C0.rules
     });
     if (entry.ratingState === 'queued') FC.Account.report(id, m.userTeam, sum.result);
@@ -3367,7 +3372,8 @@ ${remoteSettings()}
   const duelName = () => FC.Duel.cleanName(FC.Profile.settings().duelName || FC.Profile.cur().name);
   const optCards = (g, list, cur) => '<div class="opts">' + list.map(([k, t, s]) => `<button class="opt${cur === k ? ' sel' : ''}" data-dg="${g}" data-dk="${esc(k)}"><span class="t">${esc(t)}</span>${s ? `<span class="s">${esc(s)}</span>` : ''}</button>`).join('') + '</div>';
   const formCards = (mode, cur) => optCards('formation', Object.entries(FC.FORMATIONS[mode]).map(([k, f]) => [k, k, f.map((s) => FC.ROLES[s.r].short).join(' · ')]), cur);
-  const duelLength = c => c.rules === 'cup' ? FC.Engine.cupTurns(c.clock) + ' ходов основного времени' : !c.clock || c.clock === 'none' ? FC.LENGTHS[c.length].turns + ' ходов' : 'Без лимита ходов';
+  const duelLength = c => c.rules === 'cup' ? FC.Engine.cupTurns(c.clock) + ' ходов основного времени' +
+    (FC.CLOCKS[c.clock]?.base ? ' · при равном счёте после последнего хода побеждает тот, у кого больше времени' : '') : !c.clock || c.clock === 'none' ? FC.LENGTHS[c.length].turns + ' ходов' : 'Без лимита ходов';
   const duelDesc = (c) => `${FC.MODES[c.mode].title} · ${FC.RULES[c.rules].title} · ${duelLength(c)} · ${c.clock === 'none' ? 'без часов' : FC.CLOCKS[c.clock].desc} · без приказа ${c.idle === 'stay' ? 'стоят на месте' : 'держат позицию сами'} · ${c.rated === false ? 'товарищеский' : 'на Эло'}`;
 
   function renderDuel() {
@@ -3385,7 +3391,7 @@ ${remoteSettings()}
       <div class="setup-sec"><h3>Ваше имя</h3><div class="form-row duel-row"><input type="text" id="duelNameIn" maxlength="24" value="${esc(duelName())}" aria-label="Ваше имя"></div></div>
       <div class="setup-sec"><h3>Формат</h3>${optCards('mode', ['5v5', '11v11', '4v4'].map((k) => [k, FC.MODES[k].title, FC.MODES[k].sub]), c.mode)}</div>
       <div class="setup-sec"><h3>Правила</h3>${optCards('rules', Object.values(FC.RULES).filter((r) => !r.only || r.only === c.mode).map((r) => [r.id, r.title, r.desc]), c.rules)}</div>
-      ${c.rules === 'cup' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('stage', Object.values(FC.CUP_STAGES).map((g) => [g.id, g.title, g.desc]), c.stage === 'playoff' ? 'playoff' : 'group')}</div>`
+      ${c.rules === 'cup' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('stage', Object.values(FC.CUP_STAGES).map((g) => [g.id, g.title, FC.CLOCKS[c.clock]?.base && g.id === 'group' ? 'При равном счёте решает остаток времени.' : g.desc]), c.stage === 'playoff' ? 'playoff' : 'group')}</div>`
         : (c.clock || 'none') === 'none' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>` : ''}
       <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">${duelLength(c)}.${c.clock && c.clock !== 'none' ? ' Часы идут, пока вы думаете, и останавливаются после отправки приказов. У кого вышло время, тот проиграл при любом счёте.' : ''}</p></div>
       <div class="setup-sec"><h3>Рейтинг</h3>${optCards('rated', [['yes', 'На Эло', 'Победа прибавляет, поражение отнимает. Выход посреди матча — поражение.'], ['no', 'Товарищеский', 'Рейтинг не меняется.']], c.rated === false ? 'no' : 'yes')}${FC.Account.on() && !FC.Account.me() ? '<p class="note">Вы играете без аккаунта: Эло хранится только в этом браузере. <button data-go="account">Войти</button></p>' : ''}</div>
@@ -3631,7 +3637,7 @@ ${remoteSettings()}
     setTimeout(() => {
       if (UI.duel !== d || UI.match !== m) return;
       let pk;
-      try { pk = FC.Duel.resolve(m, [d.mine.input, d.foeTurn.input], [d.mine.tactics, d.foeTurn.tactics]); } catch (e) {
+      try { pk = FC.Duel.resolve(m, [d.mine.input, d.foeTurn.input], [d.mine.tactics, d.foeTurn.tactics], d.clock); } catch (e) {
         console.error(e); toast('Ход не удалось рассчитать, дайте приказы заново');
         Object.assign(d, { busy: false, mine: null, foeTurn: null, foeReady: false }); UI.state = 'play';
         d.net.send(duelStartMsg(d)); duelClockSync(d, true);
@@ -3642,7 +3648,7 @@ ${remoteSettings()}
       d.last = pk[1]; d.state = pk[0].state;
       d.net.send({ t: 'result', game: d.game, seq: d.seq, packet: pk[1] });
       Object.assign(d, { seq: d.seq + 1, mine: null, foeTurn: null, foeReady: false, busy: false, turnAt: Date.now() });
-      if (d.clock) { FC.Duel.Clock.add(d.clock, d.cfg.clock, Date.now()); duelClockSync(d, true); }
+      if (d.clock && !pk[0].state.over) { FC.Duel.Clock.add(d.clock, d.cfg.clock, Date.now()); duelClockSync(d, true); }
       duelPlay(FC.Duel.cleanPacket(m, pk[0]));
     }, 30);
   }
@@ -3690,7 +3696,14 @@ ${remoteSettings()}
   const duelThinking = () => ['play', 'waiting'].includes(UI.state) || (document.hidden && ['anim', 'goal'].includes(UI.state));
   function duelClockSync(d, force) {
     const c = d.clock, now = Date.now(); if (!c || d.role !== 'host' || !UI.match) return;
-    const live = d.phase === 'match' && d.flag < 0 && !d.busy && !UI.match.over && d.net.connected();
+    const fallen = FC.Duel.Clock.fallen(c, now);
+    if (fallen >= 0 && d.flag < 0 && !UI.match.over && d.net.connected() && !(fallen === 1 && d.net.quiet() > 5000)) {
+      if (d.state) d.state.over = true;
+      d.net.send({ t: 'flag', game: d.game, side: fallen });
+      duelFlag(d, fallen);
+      force = true;
+    }
+    const live = !d.state?.over && d.phase === 'match' && d.flag < 0 && !d.busy && !UI.match.over && d.net.connected();
     const go = [duelThinking(), d.goSeq === d.seq || now - d.turnAt > 60000];
     const run = [live && go[0] && !d.mine, live && go[1] && !d.foeTurn];
     if (!force && run[0] === c.run[0] && run[1] === c.run[1]) return;
@@ -3710,12 +3723,6 @@ ${remoteSettings()}
       if (duelThinking() && d.flag < 0 && d.goSent !== d.seq && d.net.send({ t: 'go', game: d.game, seq: d.seq })) d.goSent = d.seq;
     } else {
       duelClockSync(d);
-      const s = FC.Duel.Clock.fallen(d.clock, Date.now());
-      if (s >= 0 && d.flag < 0 && !(s === 1 && d.net.quiet() > 5000)) {
-        if (d.state) d.state.over = true;
-        d.net.send({ t: 'flag', game: d.game, side: s });
-        duelFlag(d, s); duelClockSync(d, true);
-      }
     }
     duelClockPaint();
   }
