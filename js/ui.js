@@ -2023,7 +2023,7 @@
       h += `<div class="act-row"><button id="btnResetAll">Сбросить все приказы</button><span class="lbl" style="width:auto;align-self:center">Приказы: ${nOrd}/${nOwn}</span></div>`;
     }
     if (UI.undo && !m.over) h += `<div class="act-row"><button id="btnUndo" title="Вернуть позицию до прошлого хода и ваши стрелки. Матч с откатами не меняет Эло.">↶ Отменить прошлый ход <kbd>Ctrl+Z</kbd></button></div>`;
-    h += `<button id="btnGo" class="primary">${UI.state === 'waiting' ? 'Изменить приказы' : (UI.comboDraft ? 'Сохранить комбинацию' : 'Сделать ход') + ' <kbd>Enter</kbd>'}</button>`;
+    h += `<button id="btnGo" class="primary">${UI.state === 'waiting' ? 'Изменить приказы' : (UI.comboDraft?.edit ? 'Сохранить дебют' : UI.comboDraft ? 'Сохранить комбинацию' : 'Сделать ход') + ' <kbd>Enter</kbd>'}</button>`;
     $('actions').innerHTML = h;
     bindCombo();bindTactics();
     FC.Presentation.actions(UI,cu(),passOnly(),select);
@@ -2882,8 +2882,16 @@ ${remoteSettings()}
   function comboPanel(){
     if(!team())return '';
     const d=UI.comboDraft,q=UI.comboQueue;
-    if(d)return `<div class="combo-panel"><b>Комбинация · фаза ${d.phases.length+1}/${FC.Combos.maxPhases}</b><p class="note">Задайте пас, приём и забеги на поле. Здесь показано ожидаемое продолжение при успешных передачах; соперник ещё не ответил.</p><div class="act-row"><button id="comboNext" ${d.phases.length>=FC.Combos.maxPhases-1?'disabled':''}>Следующая фаза →</button><button id="comboBack" ${!d.phases.length?'disabled':''}>← Назад</button></div><div class="act-row"><button id="comboSave">Сохранить комбинацию</button><button id="comboCancel">Отменить планирование</button></div></div>`;
-    if(q)return `<div class="combo-panel"><b>Комбинация · фаза ${q.index+1}/${q.phases.length}</b><p class="note">Приказы загружены. Можно изменить стрелки перед ходом. При срыве передачи цепочка остановится.</p><button id="comboStop">Отменить оставшиеся фазы</button></div>`;
+    if(d?.edit){
+      const i=d.phases.length,n=d.saved.length;
+      return '<div class="combo-panel debut-editor"><b>Изменить дебют · фаза '+(i+1)+' из '+n+'</b>'+
+        '<label>Название<input id="debutName" maxlength="32" value="'+esc(d.name)+'"></label>'+
+        '<p class="note">Поправьте приказы на поле. Сохранение обновит этот дебют и вернёт вас к матчу без выполнения хода.</p>'+
+        (n>1?'<div class="act-row"><button id="comboBack" '+(i?'':'disabled')+'>← Назад</button><button id="comboNext" '+(i+1<n?'':'disabled')+'>Дальше →</button></div>':'')+
+        '<div class="act-row"><button id="comboSave" class="primary">Сохранить</button><button id="comboCancel">Отмена</button></div></div>';
+    }
+    if(d)return `<div class="combo-panel"><b>Комбинация · фаза ${d.phases.length+1}/${FC.Combos.maxPhases}</b><p class="note">Задайте пас, приём и забеги на поле. Здесь показано ожидаемое продолжение при успешных передачах; соперник ещё не ответил.</p><div class="act-row"><button id="comboNext" ${d.phases.length>=FC.Combos.maxPhases-1?'disabled':''}>Следующая фаза →</button><button id="comboBack" ${!d.phases.length?'disabled':''}>← Назад</button></div><div class="act-row"><button id="comboSave">Сохранить комбинацию</button>${FC.Debuts.atKickoff(d.base)?'<button id="debutSave">⭐ Запомнить как дебют</button>':''}<button id="comboCancel">Отменить планирование</button></div></div>`;
+    if(q)return `<div class="combo-panel"><b>Комбинация · фаза ${q.index+1}/${q.phases.length}</b><p class="note">Приказы загружены. Можно изменить стрелки перед ходом. При срыве передачи цепочка остановится.</p>${q.index===0&&FC.Debuts.atKickoff(UI.match)?'<div class="act-row"><button id="debutSave" class="primary">⭐ Запомнить как дебют</button></div>':''}<button id="comboStop">Отменить оставшиеся фазы</button></div>`;
     return debutPanel()+'<div class="combo-panel"><button id="comboStart">📋 Спланировать комбинацию</button><p class="note">До 4 фаз: стенка, третий игрок, забегания, пас под удар.'+(FC.Debuts&&FC.Debuts.atKickoff(UI.match)?' Спланированную с центра комбинацию можно запомнить как дебют.':'')+'</p></div>';
   }
   // ---- дебюты: заготовленное начало с центра поля в один клик
@@ -2893,6 +2901,7 @@ ${remoteSettings()}
     let h='<div class="combo-panel debuts"><b>Дебют — '+(own?'начало с мячом':'начало без мяча')+'</b>';
     if(list.length) h+='<ul class="debut-list">'+list.map(d=>
       '<li><button data-debut="'+esc(d.id)+'" class="primary" title="Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами"><span aria-hidden="true">▶</span><span>'+esc(d.name)+'</span></button>'+
+      '<button data-debut-edit="'+esc(d.id)+'" aria-label="Изменить дебют '+esc(d.name)+'">Изменить</button>'+
       '<button data-debut-del="'+esc(d.id)+'" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button></li>'
     ).join('')+'</ul>';
     else h+='<p class="note">Задайте приказы на первый ход (или спланируйте комбинацию) и запомните их — в следующий раз это начало запустится одним кликом.</p>';
@@ -2900,14 +2909,50 @@ ${remoteSettings()}
     return h;
   }
   function debutSave(){
-    const m=UI.match;if(!FC.Debuts.atKickoff(m))return;
-    const q=UI.comboQueue,phases=q&&q.index===0?FC.Combos.copy(q.phases):[comboPhase()];
-    phases[0].orders=FC.Combos.copy(UI.orders);
-    if(!Object.keys(phases[0].orders).some(k=>planToUa(+k,phases[0].orders[k]))){toast('Сначала задайте приказы на первый ход');return;}
+    const d=UI.comboDraft,m=d?.base||UI.match;
+    if(!FC.Debuts.atKickoff(m)||d?.edit||UI.state!=='play')return;
+    const q=UI.comboQueue;
+    const phases=d?d.phases.concat([comboPhase()]):q&&q.index===0?FC.Combos.copy(q.phases):[comboPhase()];
+    if(!d)phases[0]=comboPhase();
+    if(!Object.values(phases[0].orders).some(o=>o.ball||o.move||o.touched)){toast('Сначала задайте приказы на первый ход');return;}
     const name=prompt('Название дебюта',(FC.Debuts.ownKick(m)?'Начало с мячом ':'Начало без мяча ')+(FC.Debuts.list(m).length+1));
     if(name==null)return;
-    const d=FC.Debuts.save(m,name.trim()||'Дебют',phases);
-    if(d){toast('Дебют «'+d.name+'» сохранён: фаз '+d.phases.length);renderActions();}
+    const saved=FC.Debuts.save(m,name.trim()||'Дебют',phases);
+    if(saved){toast('Дебют «'+saved.name+'» сохранён: фаз '+saved.phases.length);renderActions();}
+  }
+  function debutEdit(id){
+    const base=UI.match;
+    if(UI.state!=='play'||UI.viewPrev||UI.anim||UI.comboDraft||UI.comboQueue)return;
+    const entry=FC.Debuts.list(base).find(d=>d.id===id);
+    const saved=entry&&FC.Debuts.phases(base,id);
+    if(!saved?.length){toast('Этот дебют не подходит к текущей позиции');return;}
+    UI.comboDraft={edit:id,name:entry.name,base,original:FC.Combos.copy(UI.orders),selected:UI.sel,
+      phases:[],saved,states:[base]};
+    loadDebutPhase(saved[0]);
+  }
+  function loadDebutPhase(phase){
+    UI.orders=FC.Combos.copy(phase.orders);
+    UI.sel=phase.owner>=0&&mine(phase.owner)?phase.owner:defaultSel();
+    UI.plan=ensureOrder(UI.sel);comboRender();
+  }
+  function debutUpdate(d){
+    if(!d.name.trim()){toast('Введите название дебюта');$('debutName')?.focus();return;}
+    const i=d.phases.length;
+    const phases=d.phases.concat([comboPhase()],d.saved.slice(i+1));
+    if(!Object.values(phases[0].orders).some(o=>o.ball||o.move||o.touched)){
+      toast('Задайте хотя бы один приказ в первой фазе');return;
+    }
+    if(i+1<phases.length&&!checkNext(d))return;
+    if(!FC.Debuts.update(d.base,d.edit,d.name.trim(),phases)){toast('Не удалось обновить дебют');return;}
+    comboCancel();toast('Дебют «'+d.name.trim()+'» обновлён');
+  }
+  function checkNext(d){
+    try{
+      const next=FC.Combos.preview(UI.match,comboInput());
+      if(next.ball.owner===d.saved[d.phases.length+1].owner)return next;
+      toast('Следующая фаза начинается у другого игрока. Сохраните прежнего получателя паса.');
+    }catch(err){toast(err.message);}
+    return null;
   }
   function debutPlay(id){
     const m=UI.match,phases=FC.Debuts.phases(m,id);
@@ -2929,6 +2974,13 @@ ${remoteSettings()}
   function comboPhase(){return {owner:UI.match.ball.owner,orders:FC.Combos.copy(UI.orders)};}
   function comboNext(){
     const d=UI.comboDraft;if(!d||d.phases.length>=FC.Combos.maxPhases-1)return;
+    if(d.edit){
+      const i=d.phases.length;
+      if(i+1>=d.saved.length)return;
+      const next=checkNext(d);if(!next)return;
+      d.saved[i]=comboPhase();d.phases.push(d.saved[i]);d.states.push(next);
+      UI.match=next;loadDebutPhase(d.saved[i+1]);return;
+    }
     const input=comboInput(),c=UI.match.ball.owner;
     if(PASS_ONLY[restartType()]&&!(input[c]&&input[c].ball&&input[c].ball.kind==='pass')){toast('Для продолжения задайте пас со стандарта');return;}
     try{
@@ -2940,18 +2992,20 @@ ${remoteSettings()}
   }
   function comboBack(){
     const d=UI.comboDraft;if(!d||!d.phases.length)return;
+    if(d.edit)d.saved[d.phases.length]=comboPhase();
     const phase=d.phases.pop();d.states.pop();UI.match=d.states[d.states.length-1];
     UI.orders=FC.Combos.copy(phase.orders);UI.sel=phase.owner;UI.plan=ensureOrder(UI.sel);comboRender();
   }
   function comboSave(){
     const d=UI.comboDraft;if(!d)return;
+    if(d.edit){debutUpdate(d);return;}
     const phases=d.phases.concat([comboPhase()]);UI.match=d.base;UI.comboDraft=null;
     UI.comboQueue={phases,index:0};UI.orders=FC.Combos.copy(phases[0].orders);UI.sel=phases[0].owner;UI.plan=ensureOrder(UI.sel);
     comboRender();toast('Комбинация сохранена: фаз '+phases.length+'. Enter — выполнить текущую фазу');
   }
   function comboCancel(){
     const d=UI.comboDraft;if(!d)return;UI.match=d.base;UI.orders=d.original;UI.comboDraft=null;
-    UI.sel=defaultSel();UI.plan=ensureOrder(UI.sel);comboRender();
+    UI.sel=d.selected??defaultSel();UI.plan=ensureOrder(UI.sel);comboRender();
   }
   function comboAdvance(){
     const q=UI.comboQueue;if(!q)return;
@@ -2963,6 +3017,8 @@ ${remoteSettings()}
     if(q.auto){const m=UI.match;setTimeout(()=>{if(UI.match===m&&UI.comboQueue===q&&UI.state==='play'&&!UI.anim&&!UI.viewPrev)confirmTurn();},450);}
   }
   function bindCombo(){
+    if($('debutName'))$('debutName').oninput=e=>{UI.comboDraft.name=e.target.value;};
+    document.querySelectorAll('[data-debut-edit]').forEach(b=>b.onclick=()=>debutEdit(b.dataset.debutEdit));
     const handlers={comboStart,comboNext,comboBack,comboSave,comboCancel,debutSave,comboStop:()=>{UI.comboQueue=null;renderActions();}};
     for(const [id,fn]of Object.entries(handlers)){const b=$(id);if(b)b.onclick=fn;}
     document.querySelectorAll('[data-debut]').forEach(b=>b.onclick=()=>debutPlay(b.dataset.debut));
@@ -2998,7 +3054,7 @@ ${remoteSettings()}
     const m=UI.match,busy=UI.state!=='play';
     $('mobileControls').querySelectorAll('button').forEach(b=>b.disabled=(busy&&b.dataset.mobileWindow!=='review'&&UI.state!=='pick')||(!team()&&['roster','tactics','combos'].includes(b.dataset.mobileWindow)));
     $('mobileGo').disabled=!['play','pick','waiting'].includes(UI.state);
-    $('mobileGo').textContent=UI.state==='waiting'?'Изменить':UI.state==='thinking'?(m&&m.duel?'Розыгрыш…':'ИИ думает…'):UI.state==='anim'||UI.state==='goal'?'Розыгрыш…':UI.state==='pick'?'Начать матч':UI.comboDraft?'Сохранить план':'Сделать ход';
+    $('mobileGo').textContent=UI.state==='waiting'?'Изменить':UI.state==='thinking'?(m&&m.duel?'Розыгрыш…':'ИИ думает…'):UI.state==='anim'||UI.state==='goal'?'Розыгрыш…':UI.state==='pick'?'Начать матч':UI.comboDraft?.edit?'Сохранить дебют':UI.comboDraft?'Сохранить план':'Сделать ход';
     $('mobileCombo').textContent=UI.comboDraft?'Фаза '+(UI.comboDraft.phases.length+1)+'/4':UI.comboQueue?'Фаза '+(UI.comboQueue.index+1)+'/'+UI.comboQueue.phases.length:'Комбинация';
     const titles={roster:'Выбор игрока',pass:'Кому передать мяч?',defend:'Против кого защищаться?',actions:'Действия',tactics:'Тактика команды',combos:'Комбинация',review:'Обзор матча'};
     const p=m&&m.players[cu()];
