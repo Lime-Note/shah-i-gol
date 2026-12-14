@@ -105,7 +105,7 @@
     $('btnToPick').onclick = () => (UI.cfg.control === 'team' ? startMatch() : startPick());
     $('btnRestart').onclick = () => { UI.backStack = []; if (UI.match && UI.match.puzzle) startPuzzleMatch(UI.match.puzzle, true); else startMatch(UI.curCfg); };
     $('btnMenuPuzzles').onclick = () => nextPuzzle();
-    $('btnMenuTrain').onclick = () => { UI.cfg.train = 'train'; go('setup'); };
+    $('btnQuick').onclick = () => FC.Social.findMatch(quickStart);
     // Во весь экран на телефоне: без панелей браузера и сразу горизонтально. На iPhone вместо этого — «На экран Домой».
     const de = document.documentElement, ios = /iPhone|iPad|iPod/.test(navigator.userAgent), standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
     if (!standalone && (document.fullscreenEnabled || de.webkitRequestFullscreen || ios)) document.body.classList.add('can-full');
@@ -2836,6 +2836,7 @@
       <div class="form-row"><label for="selTheme">Тема</label><select id="selTheme"><option value="light">Светлая</option><option value="dark">Тёмная</option><option value="auto">Как в системе</option></select></div>
       ${chk('labels', 'Позиции игроков (GK, CB, ST…) над головой')}
       ${chk('cast', 'Друзья могут смотреть мои матчи (с задержкой 2 хода и без моих приказов)')}
+      ${chk('brill', 'Показывать мои гениальные ходы на главной у всех (нужен вход в аккаунт)')}
       ${chk('offside', 'Показывать линию офсайда (правила FIFA)')}
       ${chk('trails', 'Следы движения за прошлый ход')}
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
@@ -3345,6 +3346,7 @@ ${remoteSettings()}
     $('duelNameIn').onchange = (e) => { FC.Profile.settings().duelName = FC.Duel.cleanName(e.target.value); FC.Profile.save(); };
   }
   function renderDuelHost(el, d) {
+    if (d.quick) { el.innerHTML = quickWait(d, d.foe ? 'Соперник подключился, начинаем…' : 'Соединяемся с соперником…'); return; }
     const link = duelLink(d.room);
     el.innerHTML = `<p><b>Отправьте эту ссылку другу</b> в любом мессенджере. Матч начнётся, когда друг откроет её и выберет схему.</p>
       <div class="form-row duel-row"><input type="text" id="duelLinkOut" readonly value="${esc(link)}" aria-label="Ссылка на матч"><button class="primary" id="duelCopy">Скопировать</button>${navigator.share ? '<button id="duelShare">Поделиться</button>' : ''}</div>
@@ -3363,6 +3365,7 @@ ${remoteSettings()}
     blocked: 'Пока не соединяется. Обновите страницу у обоих и проверьте интернет. Пробуем снова…'
   };
   function renderDuelGuest(el, d) {
+    if (d.quick) { el.innerHTML = quickWait(d, d.cfg && d.net.connected() ? 'Соединение есть, начинаем…' : 'Соединяемся с соперником…'); return; }
     if (!d.cfg || !d.net.connected()) {
       el.innerHTML = `<p class="duel-status" role="status">${esc(JOIN_STATUS[d.status] || JOIN_STATUS.signal)}</p><div class="panel-foot"><button data-go="menu">Отмена</button></div>`;
       return;
@@ -3376,14 +3379,32 @@ ${remoteSettings()}
     $('duelReady').onclick = () => { d.sentReady = d.net.send({ t: 'ready', formation: d.formation, name: duelName(), card: FC.Friends.card() }); renderDuel(); };
   }
 
+  // ---- подбор соперника: сервер дал комнату, дальше обычный матч двоих (хозяин — кто ждал дольше)
+  const QUICK = { mode: '5v5', rules: 'cup', stage: 'group', length: 'normal', clock: 'blitz', rated: true, idle: 'auto' };
+  function quickWait(d, status) {
+    const f = d.quick.foe || {};
+    return `<p><b>Соперник найден: ${esc(f.name || 'игрок')}</b>${f.elo ? ' (рейтинг ' + f.elo + ')' : ''}.</p><p class="note">${esc(FC.Social.QUICK)}. Вы за ${d.role === 'host' ? 'белых' : 'чёрных'}, схема ${esc(d.role === 'host' ? d.cfg.formation : d.formation)}.</p>
+      <p class="duel-status" role="status">${esc(status)}</p>${duelRateNote(d)}<div class="panel-foot"><button data-go="menu">Отменить</button></div>`;
+  }
+  function quickStart(x) {
+    if (!x || !FC.DuelNet.roomFrom(x.room)) return;
+    const forms = FC.FORMATIONS['5v5'], last = duelCfg().formation, formation = forms[last] ? last : Object.keys(forms)[0];
+    const q = { foe: x.foe, formation };
+    if (x.role === 'host') duelHost(x.room, Object.assign({ formation }, QUICK), q); else duelJoin(x.room, q);
+    // соперник закрыл игру или не смог подключиться — не ждём вечно
+    setTimeout(() => { const d = UI.duel; if (d && d.quick === q && d.phase === 'lobby') duelEnd(d, 'Соперник не подключился. Запустите поиск ещё раз.'); }, 45000);
+  }
+
   // ---- комната
   function duelNew(role, room) {
     return { role, room, side: role === 'host' ? 0 : 1, phase: 'lobby', status: 'signal', foe: '', card: null, rate: null, calls: {}, cfg: null, formation: null, sentReady: false, game: 0, seq: 0, mine: null, foeTurn: null, foeReady: false, busy: false, last: null, state: null, again: false, foeAgain: false, left: false, note: '', clock: null, flag: -1, goSeq: -1, goSent: -1, turnAt: 0 };
   }
-  function duelHost() {
+  function duelHost(room, cfg, quick) {
     if (!FC.DuelNet.supported()) { toast('Этот браузер не умеет соединяться напрямую'); return; }
-    const d = UI.duel = duelNew('host', FC.DuelNet.random(16));
-    d.cfg = FC.Duel.cleanCfg(duelCfg());
+    if (quick) { duelLeave(); UI.match = null; UI.anim = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); }
+    const d = UI.duel = duelNew('host', typeof room === 'string' ? room : FC.DuelNet.random(16));
+    d.cfg = FC.Duel.cleanCfg(quick ? cfg : duelCfg());
+    d.quick = quick || null;
     const call = UI.inviteTo; UI.inviteTo = null;
     d.net = FC.DuelNet.host(d.room, {
       status: (s) => { if (UI.duel !== d) return; d.status = s; if (d.phase === 'lobby' && !d.foe) renderDuel(); },
@@ -3394,11 +3415,12 @@ ${remoteSettings()}
     UI.show('duel');
     if (call) duelInvite(d, call);
   }
-  function duelJoin(room) {
+  function duelJoin(room, quick) {
     if (!FC.DuelNet.supported()) { UI.show('duel'); toast('Этот браузер не умеет соединяться напрямую'); return; }
     duelLeave();
     UI.match = null; UI.anim = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden');
     const d = UI.duel = duelNew('guest', room);
+    if (quick) { d.quick = quick; d.formation = quick.formation; }
     d.net = FC.DuelNet.join(room, {
       hello: () => ({ name: duelName(), card: FC.Friends.card(), game: d.game, seq: d.seq }),
       status: (s) => { if (UI.duel !== d) return; d.status = s; if (d.phase === 'lobby') renderDuel(); else duelPaint(); },
@@ -3480,6 +3502,7 @@ ${remoteSettings()}
       d.foe = FC.Duel.cleanName(m.name); duelCard(d, m); d.cfg = FC.Duel.cleanCfg(m.cfg); d.sentReady = false;
       if (d.sentLogin == null) duelLobbyCard();
       if (!d.formation || !FC.FORMATIONS[d.cfg.mode][d.formation]) d.formation = Object.keys(FC.FORMATIONS[d.cfg.mode])[0];
+      if (d.quick && !d.sentReady) d.sentReady = d.net.send({ t: 'ready', formation: d.formation, name: duelName(), card: FC.Friends.card() });
       renderDuel();
     } else if (m.t === 'start') {
       d.foe = FC.Duel.cleanName(m.name); duelCard(d, m); d.cfg = FC.Duel.cleanCfg(m.cfg);

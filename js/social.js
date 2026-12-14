@@ -269,6 +269,7 @@
   // После каждого хода: зрителям уходит ход, сыгранный LAG ходов назад; в конце матча — всё оставшееся.
   S.castTurn = function () {
     const UI = FC.UI, m = UI.match;
+    try { S.shareBrilliant(m, UI.turnLog[UI.turnLog.length - 1]); } catch (e) { /* витрина не мешает матчу */ }
     if (!cast.ws || cast.match !== m) return;
     const upto = m.over ? UI.turnLog.length : UI.turnLog.length - S.LAG;
     for (let k = cast.sent; k < upto; k++) castSend({ t: 'turn', k, lt: Object.assign(slimTurn(UI.turnLog[k]), { h: histAt(m, k) }) });
@@ -364,9 +365,139 @@
     requestAnimationFrame(draw);
   };
 
+  // ------------------------------------------------------------ гениальные ходы игроков (витрина на главной)
+  const r2 = (v) => Math.round(v * 100) / 100;
+  // Ход с оценкой «!!» вошедшего игрока уходит на главную — один за матч. Не из тренировки, задач,
+  // матчей с откатами и не авто-ходы: там «!!» мог подсказать сам ИИ.
+  S.shareBrilliant = function (m, lt) {
+    const A = FC.Account, st = FC.Profile.settings();
+    if (st.brill === false || !A || !A.on() || !A.me() || !m || m.puzzle || m.train || m.undos || m.brillShared || !lt || !lt.eval || !lt.anim || /^⏩/.test(lt.desc || '')) return;
+    let u = -1, desc = '';
+    if (Array.isArray(lt.eval.items)) { const it = lt.eval.items.find((x) => x.ev && x.ev.cls === 'brilliant'); if (it) { u = it.i; desc = it.ev.desc || ''; } }
+    else if (lt.eval.cls === 'brilliant') { u = m.userIdx; desc = lt.desc || ''; }
+    if (u < 0 || !m.players[u]) return;
+    m.brillShared = true;
+    const a = lt.anim, arr = (v) => Array.from(v, r2);
+    const data = {
+      u, desc: String(desc).slice(0, 160), rules: m.rules, minute: lt.before ? lt.before.minute : 0, score: m.score.slice(), team: m.players[u].team,
+      vs: m.duel ? 'против игрока' : 'против ИИ «' + ((m.lvl && m.lvl.name) || 'ИИ') + '»',
+      pl: m.players.map((p) => [p.team, p.num, p.role]),
+      anim: { from: { x: arr(a.from.x), y: arr(a.from.y) }, to: { x: arr(a.to.x), y: arr(a.to.y) }, ball: (a.ball || []).slice(0, 12).map((k) => Object.assign(pick(k, ['att', 'loft', 'high']), { t: r2(k.t || 0), x: r2(k.x || 0), y: r2(k.y || 0) })) }
+    };
+    api('POST', '/api/brilliant', { mode: m.cfg.mode, data }, true).then(() => { S.brill = null; if (FC.UI.toast) FC.UI.toast('💎 Гениальный ход! Теперь его видят все на главной'); }).catch(() => { /* без сети — не страшно */ });
+  };
+  const kfBall = (kf, u, px, py) => {
+    if (!kf || !kf.length) return null;
+    const at = (k) => (k.att != null && px[k.att] != null ? [px[k.att], py[k.att]] : [k.x, k.y]);
+    if (u <= kf[0].t) { const p = at(kf[0]); return { x: p[0], y: p[1], lift: 0 }; }
+    for (let i = 1; i < kf.length; i++) if (u <= kf[i].t) {
+      const k0 = kf[i - 1], k1 = kf[i], p0 = at(k0), p1 = at(k1), v = (u - k0.t) / Math.max(1e-6, k1.t - k0.t), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      return { x: p0[0] + (p1[0] - p0[0]) * v, y: p0[1] + (p1[1] - p0[1]) * v, lift: k1.loft ? 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * v * (1 - v) : 0 };
+    }
+    const p = at(kf[kf.length - 1]); return { x: p[0], y: p[1], lift: 0 };
+  };
+  // Проверка чужих данных перед показом: только числа нужной длины.
+  function brillOf(r) {
+    const d = r && r.data, mode = FC.MODES[r && r.mode], n = d && Array.isArray(d.pl) ? d.pl.length : 0;
+    const arr = (a) => (Array.isArray(a) && a.length === n ? a.map(num) : null), a = d && d.anim;
+    if (!mode || !n || !a || !a.from || !a.to) return null;
+    const fx = arr(a.from.x), fy = arr(a.from.y), tx = arr(a.to.x), ty = arr(a.to.y);
+    if (!fx || !fy || !tx || !ty || !Number.isInteger(d.u) || d.u < 0 || d.u >= n) return null;
+    const pl = d.pl.map((p) => ({ team: p && p[0] === 1 ? 1 : 0, num: Math.max(0, Math.min(99, Math.round(num(p && p[1])))), role: FC.ROLES[p && p[2]] ? p[2] : 'CM', down: 0 }));
+    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high) }));
+    return { id: r.id, mode, rules: String(d.rules || ''), pl, u: d.u, fx, fy, tx, ty, ball, desc: String(d.desc || '').slice(0, 160), vs: String(d.vs || '').slice(0, 60), minute: Math.round(num(d.minute)),
+      login: String(r.login || '').slice(0, 24), elo: Math.round(num(r.elo)), avatar: r.avatar, country: r.country, t: num(r.t) };
+  }
+  S.showcase = function (box) {
+    box.innerHTML = `<div class="ml-caption"><strong>💎 Гениальные ходы игроков</strong><button id="mlPause">Пауза</button></div>
+      <div class="ml-bril-pitch"><canvas id="brilPitch" aria-label="Повтор гениального хода"></canvas></div>
+      <div id="brilWho" class="ml-bril-who"></div>
+      <p id="mlCopy" aria-live="polite"></p>
+      <div class="ml-bril-nav"><button id="brilPrev" aria-label="Предыдущий ход">←</button><span id="brilN"></span><button id="brilNext" aria-label="Следующий ход">→</button></div>
+      <button data-go="help">Все правила и управление →</button>`;
+    const R = new FC.Renderer($('brilPitch')), still = matchMedia('(prefers-reduced-motion: reduce)');
+    let list = [], idx = 0, t0 = performance.now(), paused = false, mode = null, width = 0, fetched = 0;
+    const HOLD = 900, MOVE = 1900, END = 1700, CYCLE = HOLD + MOVE + END;
+    const cur = () => list[idx];
+    const paint = () => {
+      const b = cur();
+      $('brilN').textContent = list.length ? idx + 1 + ' / ' + list.length : '';
+      $('brilPrev').disabled = $('brilNext').disabled = list.length < 2;
+      $('mlPause').hidden = !list.length || still.matches; $('mlPause').textContent = paused ? 'Смотреть' : 'Пауза';
+      if (!b) {
+        $('brilWho').innerHTML = '';
+        $('mlCopy').textContent = 'Здесь появляются ходы с оценкой «!! Гениальный ход». Войдите в аккаунт и сыграйте такой ход в матче — его увидят все, кто откроет игру.';
+        return;
+      }
+      $('brilWho').innerHTML = `${S.ava(b.avatar, 30)}<span><b>${esc(b.login)}</b> ${b.country ? `<span class="ml-cc">${esc(b.country)}</span>` : ''}<small>Рейтинг ${b.elo} · ${esc(b.vs)} · ${b.minute}'</small></span>`;
+      $('mlCopy').innerHTML = '<b class="ml-bril-tag">!! Гениальный ход</b> №' + b.pl[b.u].num + (b.desc ? ': ' + esc(b.desc) : '');
+    };
+    const show = (i) => { if (!list.length) return; idx = (i + list.length) % list.length; t0 = performance.now(); paint(); };
+    $('brilPrev').onclick = () => show(idx - 1);
+    $('brilNext').onclick = () => show(idx + 1);
+    $('mlPause').onclick = () => { paused = !paused; if (!paused) t0 = performance.now(); paint(); };
+    const load = async () => {
+      fetched = Date.now();
+      try { const r = await api('GET', '/api/brilliant'); list = (r.list || []).map(brillOf).filter(Boolean); } catch (e) { list = []; }
+      idx = 0; t0 = performance.now(); paint();
+    };
+    const frame = (now) => {
+      requestAnimationFrame(frame);
+      if (!box.isConnected || box.offsetParent === null || document.hidden) return;
+      if (Date.now() - fetched > 180000) load();
+      const host = R.cv.parentElement, w = Math.round(host.getBoundingClientRect().width), b = cur();
+      const m = b ? b.mode : FC.MODES['5v5'];
+      if (w !== width || m !== mode) { width = w; mode = m; R.walls = !!b && (b.rules === 'street' || b.rules === 'cup'); R.setMode(m); }
+      R.begin(); R.drawPitch();
+      if (!b) return;
+      let k = paused || still.matches ? CYCLE - 1 : now - t0;
+      if (k >= CYCLE) { if (list.length > 1) { show(idx + 1); return; } t0 = now; k = 0; }
+      const u = Math.max(0, Math.min(1, (k - HOLD) / MOVE)), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      const px = b.fx.map((x, i) => x + (b.tx[i] - x) * e), py = b.fy.map((y, i) => y + (b.ty[i] - y) * e);
+      b.pl.forEach((p, i) => R.player(p, px[i], py[i], { labels: false, alpha: i === b.u || p.team !== b.pl[b.u].team ? 1 : 0.75, sel: i === b.u }));
+      R.label('!!', R.X(px[b.u]), R.Y(py[b.u]) - R.pr - 12, { size: 14, color: '#1baca6', bold: true });
+      const ball = kfBall(b.ball, u, px, py); if (ball) R.ball(ball.x, ball.y, ball.lift);
+    };
+    paint(); load(); requestAnimationFrame(frame);
+  };
+
+  // ------------------------------------------------------------ подбор соперника
+  S.QUICK = 'Формат: 5×5, турнирные правила, часы 5+5';
+  S.findMatch = function (found) {
+    const A = FC.Account;
+    if (!A || !A.on() || typeof WebSocket === 'undefined') { modal('<h3 style="margin:0 0 6px">🔎 Подбор соперника</h3><p>Для поиска нужен интернет и сервер игры. Пока можно сыграть с другом по ссылке или с ИИ.</p>'); return; }
+    const card = FC.Friends.card(), me = A.me();
+    let done = false, n = 0, span = 100, t0 = Date.now(), tick = 0, ws = null;
+    const w = modal(`<h3 style="margin:0 0 6px">🔎 Ищем соперника</h3>
+      <p class="ml-find"><span class="ml-spin" aria-hidden="true"></span><b id="mmState" role="status">Подключаемся…</b></p>
+      <p class="note" id="mmInfo"></p>
+      <p class="note">${S.QUICK}${me ? ', на рейтинг' : ''}. ${me ? '' : 'Вы не вошли в аккаунт: на рейтинг сыграете только с таким же гостем.'}</p>
+      <div class="act-row"><button id="mmCancel">Отменить поиск</button></div>`, () => { done = true; clearInterval(tick); try { ws && ws.close(1000); } catch (e) { /* закрыт */ } });
+    const paint = () => {
+      if (done || !$('mmState')) return;
+      const sec = Math.round((Date.now() - t0) / 1000);
+      $('mmState').textContent = 'Ищем… ' + sec + ' с';
+      $('mmInfo').textContent = 'Ваш рейтинг ' + card.elo + ' · подходит соперник от ' + Math.max(100, card.elo - span) + ' до ' + (card.elo + span) + (n ? ' · в поиске сейчас: ' + n : '') + (n === 1 ? '. Пока только вы — подождите или позовите друзей' : '');
+    };
+    $('mmCancel').onclick = w.close;
+    try { ws = new WebSocket(wsUrl('/match')); } catch (e) { $('mmState').textContent = 'Не удалось подключиться к серверу'; return; }
+    ws.onopen = () => { t0 = Date.now(); ws.send(JSON.stringify({ t: 'join', elo: card.elo, name: card.name, uid: card.uid, token: me ? me.token : undefined })); paint(); tick = setInterval(paint, 1000); };
+    ws.onmessage = (ev) => {
+      let x; try { x = JSON.parse(ev.data); } catch (e) { return; }
+      if (x.t === 'wait') { n = Math.max(0, Math.round(num(x.n))); span = Math.max(100, Math.round(num(x.span))); paint(); }
+      if (x.t === 'match' && !done && typeof x.room === 'string') {
+        done = true; clearInterval(tick);
+        const foe = { name: String((x.foe && x.foe.name) || 'Соперник').slice(0, 24), elo: Math.round(num(x.foe && x.foe.elo)) };
+        $('mmState').textContent = 'Соперник найден: ' + foe.name + ' (рейтинг ' + foe.elo + ')';
+        setTimeout(() => { w.close(); found({ room: x.room, role: x.role === 'host' ? 'host' : 'guest', foe }); }, 900);
+      }
+    };
+    ws.onclose = () => { if (!done && $('mmState')) { clearInterval(tick); $('mmState').textContent = 'Связь с сервером прервалась. Попробуйте ещё раз'; } };
+  };
+
   // После запуска игры (профиль уже загружен): трансляция по умолчанию включена, карточка — с сервера.
   if (typeof document !== 'undefined') setTimeout(() => {
-    try { const st = FC.Profile.settings(); if (st.cast === undefined) st.cast = true; } catch (e) { return; }
+    try { const st = FC.Profile.settings(); if (st.cast === undefined) st.cast = true; if (st.brill === undefined) st.brill = true; } catch (e) { return; }
     S.pull();
   }, 1500);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -6,10 +6,10 @@
   <title>MatchLab — пошаговый футбольный тренажёр</title>
   <link rel="icon" href="icon.png">
   <script>try { var d = JSON.parse(localStorage.getItem('matchlab.v2') || localStorage.getItem('shahigol.v1') || 'null'), t = d && d.settings && d.settings.theme; if (t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'; } catch (e) { /* первый запуск */ }</script>
-  <link rel="stylesheet" href="css/style.css?v=20261214-social3">
-  <link rel="stylesheet" href="css/mobile.css?v=20261214-social3">
-  <link rel="stylesheet" href="css/presentation.css?v=20261214-social3">
-  <link rel="stylesheet" href="css/social.css?v=20261214-social3">
+  <link rel="stylesheet" href="css/style.css?v=20261214-social4">
+  <link rel="stylesheet" href="css/mobile.css?v=20261214-social4">
+  <link rel="stylesheet" href="css/presentation.css?v=20261214-social4">
+  <link rel="stylesheet" href="css/social.css?v=20261214-social4">
   <meta name="theme-color" content="#237a34">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -85,28 +85,15 @@
     <div class="menu-card">
       <div class="title"><span class="logo big"><svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4" d="M7 30L12 12L19 24L31 12L26 30"/></svg></span><h1>MatchLab</h1></div>
       <div id="menuProfile" class="menu-profile"></div>
-      <section id="mlGuide" aria-label="Примеры управления">
-        <div class="ml-caption"><strong>Как играть</strong><button id="mlPause"></button></div>
-        <svg viewBox="0 0 300 154" role="img" aria-label="Пример на поле. Вы играете за белых">
-          <g stroke="#ffffff55" fill="none" stroke-width="1.4">
-            <rect x="8" y="8" width="284" height="138"/><circle cx="150" cy="77" r="25"/>
-            <path d="M150 8V146M8 36H42V118H8M292 36H258V118H292"/>
-          </g>
-          <g fill="#13243a" stroke="#90b5c3"><circle cx="158" cy="56" r="12"/><circle cx="204" cy="132" r="12"/></g>
-          <g id="mlMoves"></g>
-        </svg>
-        <div id="mlLessons"></div>
-        <p id="mlCopy" aria-live="polite"></p>
-        <button data-go="help">Все правила и управление →</button>
-      </section>
+      <section id="mlGuide" aria-label="Гениальные ходы игроков"></section>
             <div class="menu-buttons">
-        <button id="mlLearn">Как играть · 4 примера ↓</button><h2>Играть</h2><button class="primary big" data-go="setup">Матч с ИИ <small>Выбрать формат, сложность и команду →</small></button>
+        <button id="mlLearn">💎 Гениальные ходы игроков ↓</button><h2>Играть</h2><button class="primary big" id="btnQuick">Играть <small>Найти соперника примерно вашего рейтинга →</small></button>
         <button data-go="duel">Матч с другом <small>Создать комнату или войти по ссылке →</small></button>
+        <h2>Тренировка</h2><button data-go="setup">Матч с ИИ <small>Формат, сложность, подсказки и отмена ходов →</small></button>
         <div class="menu-row"><button id="btnMenuCareer">Карьера</button><button id="btnMenuPuzzles">Задачи</button></div>
-        <div class="menu-row"><button id="btnMenuTrain" title="Матч с ИИ без рейтинга: подсказки, замыслы соперника, отмена ходов">🎓 Тренировка</button><button data-go="debuts" title="Дебюты игроков: делитесь и обсуждайте">📚 Дебюты</button></div>
         <h2>Мой раздел</h2><div class="menu-row"><button data-go="friends" id="btnMenuFriends">👥 Друзья</button><button data-go="matches">Мои матчи</button></div>
+        <div class="menu-row"><button data-go="debuts">📚 Дебюты</button><button data-go="profile">Профиль и рейтинг</button></div>
         <button data-go="account" id="btnMenuAccount" class="hidden">🔑 Вход и регистрация</button>
-        <button data-go="profile">Профиль и рейтинг</button>
 
         <div class="menu-row"><button data-go="settings">Настройки</button><button data-theme-toggle data-long></button></div>
       </div>
@@ -215,35 +202,35 @@
     </div>
   </div>
 
-  <script src="js/core.js?v=20261214-social3"></script>
-  <script src="js/tactics.js?v=20261214-social3"></script>
-  <script src="js/model.js?v=20261214-social3"></script>
-  <script src="js/evalfn.js?v=20261214-social3"></script>
-  <script src="js/rules.js?v=20261214-social3"></script>
-  <script src="js/ai.js?v=20261214-social3"></script>
-  <script src="js/engine.js?v=20261214-social3"></script>
-  <script src="js/duel.js?v=20261214-social3"></script>
-  <script src="js/duel-net.js?v=20261214-social3"></script>
-  <script src="js/friends.js?v=20261214-social3"></script>
-  <script src="js/account.js?v=20261214-social3"></script>
-  <script src="js/worker-client.js?v=20261214-social3"></script>
-  <script src="js/remote-ai.js?v=20261214-social3"></script>
-  <script src="js/profile.js?v=20261214-social3"></script>
-  <script src="js/sound.js?v=20261214-social3"></script>
-  <script src="js/career.js?v=20261214-social3"></script>
-  <script src="js/puzzles-data.js?v=20261214-social3"></script>
-  <script src="js/puzzles.js?v=20261214-social3"></script>
-  <script src="js/render.js?v=20261214-social3"></script>
-  <script src="js/marks.js?v=20261214-social3"></script>
-  <script src="js/combos.js?v=20261214-social3"></script>
-  <script src="js/debuts.js?v=20261214-social3"></script>
-  <script src="js/social.js?v=20261214-social3"></script>
-  <script src="js/analysis.js?v=20261214-social3"></script>
-  <script src="js/archive.js?v=20261214-social3"></script>
-  <script src="js/views.js?v=20261214-social3"></script>
-  <script src="js/presentation.js?v=20261214-social3"></script>
-  <script src="js/quick.js?v=20261214-social3"></script>
-  <script src="js/ui.js?v=20261214-social3"></script>
+  <script src="js/core.js?v=20261214-social4"></script>
+  <script src="js/tactics.js?v=20261214-social4"></script>
+  <script src="js/model.js?v=20261214-social4"></script>
+  <script src="js/evalfn.js?v=20261214-social4"></script>
+  <script src="js/rules.js?v=20261214-social4"></script>
+  <script src="js/ai.js?v=20261214-social4"></script>
+  <script src="js/engine.js?v=20261214-social4"></script>
+  <script src="js/duel.js?v=20261214-social4"></script>
+  <script src="js/duel-net.js?v=20261214-social4"></script>
+  <script src="js/friends.js?v=20261214-social4"></script>
+  <script src="js/account.js?v=20261214-social4"></script>
+  <script src="js/worker-client.js?v=20261214-social4"></script>
+  <script src="js/remote-ai.js?v=20261214-social4"></script>
+  <script src="js/profile.js?v=20261214-social4"></script>
+  <script src="js/sound.js?v=20261214-social4"></script>
+  <script src="js/career.js?v=20261214-social4"></script>
+  <script src="js/puzzles-data.js?v=20261214-social4"></script>
+  <script src="js/puzzles.js?v=20261214-social4"></script>
+  <script src="js/render.js?v=20261214-social4"></script>
+  <script src="js/marks.js?v=20261214-social4"></script>
+  <script src="js/combos.js?v=20261214-social4"></script>
+  <script src="js/debuts.js?v=20261214-social4"></script>
+  <script src="js/social.js?v=20261214-social4"></script>
+  <script src="js/analysis.js?v=20261214-social4"></script>
+  <script src="js/archive.js?v=20261214-social4"></script>
+  <script src="js/views.js?v=20261214-social4"></script>
+  <script src="js/presentation.js?v=20261214-social4"></script>
+  <script src="js/quick.js?v=20261214-social4"></script>
+  <script src="js/ui.js?v=20261214-social4"></script>
   <script>FC.UI.init();</script>
 </body>
 </html>

@@ -4,40 +4,11 @@
   const $ = id => document.getElementById(id);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const view = FC.Presentation = {};
-  const lessons = [
-    ['Пас', 'Выберите игрока с мячом, затем партнёра и тип передачи. Нажмите «Сделать ход».', 'M52 112 L237 48', 'M237 48h0', 'M52 112h0'],
-    ['Забег', 'В режиме тренера потяните от партнёра в свободную зону. Пас в ноги пойдёт туда, где он окажется.', 'M52 112 L242 112', 'M237 48L242 112', 'M52 112h0'],
-    ['Ведение', 'Выберите вид дриблинга и потяните от владельца мяча в пределах круга. Для удара откройте «Удар».', 'M52 112 L134 89', 'M237 48h0', 'M52 112 L134 89'],
-    ['Защита', 'Выберите защитника и нажмите на соперника с мячом. «Сдерживать» помогает закрыть путь к воротам.', 'M158 56h0', 'M237 48h0', 'M52 112 L110 63']
-  ];
+  // Блок слева в главном меню — витрина гениальных ходов игроков (js/social.js).
   view.guide = function () {
     const box = $('mlGuide');
-    let index = 0, paused = false;
-    function show(i) {
-      index = i;
-      const [, copy, ball, mate, actor] = lessons[i];
-      $('mlCopy').textContent = copy;
-      box.querySelectorAll('[data-lesson]').forEach((b,k) => b.setAttribute('aria-pressed', String(i === k)));
-      const still = path => paused || reduced.matches || path.endsWith('h0');
-      const move = path => still(path) ? '' :
-        '<animateMotion dur="3.6s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.2;0.73;1" keyPoints="0;0;1;1" path="'+path+'"/>';
-      const chip = (path, number, x, y) => '<g '+(still(path) ? 'transform="translate('+x+' '+y+')"':'')+'>'+move(path)+'<circle r="13" fill="#fff"/><text y="4" text-anchor="middle" fill="#092b2b" font-size="12" font-weight="800">'+number+'</text></g>';
-      $('mlMoves').innerHTML = '<path d="'+(i===3?actor:ball)+'" stroke="#dcff77" stroke-dasharray="5 4" stroke-width="2"/>'+
-        (i===1?'<path d="'+mate+'" stroke="white" stroke-dasharray="3 4" stroke-width="2"/>':'')+
-        chip(actor,7,52,112)+chip(mate,9,237,48)+
-        '<g '+(still(ball) ? 'transform="translate('+(i===3?'158 56':'52 112')+')"':'')+'>'+move(ball)+'<circle cx="12" cy="8" r="6" fill="#dcff77" stroke="#0a2226" stroke-width="2"/></g>';
-      $('mlPause').hidden = reduced.matches;
-      $('mlPause').textContent = paused ? 'Воспроизвести' : 'Пауза';
-    }
-    $('mlLearn').onclick = () => { box.scrollIntoView({block:'nearest'}); box.querySelector('[aria-pressed=true]').focus({preventScroll:true}); };
-    lessons.forEach(([name],i) => {
-      const b = document.createElement('button');
-      b.dataset.lesson = i; b.textContent = name; b.onclick = () => show(i);
-      $('mlLessons').append(b);
-    });
-    $('mlPause').onclick = () => { paused = !paused; show(index); };
-    reduced.addEventListener('change', () => show(index));
-    show(0);
+    $('mlLearn').onclick = () => box.scrollIntoView({block:'nearest'});
+    if (FC.Social && FC.Social.showcase) FC.Social.showcase(box);
   };
 
   const expanded = new Set([0]);
