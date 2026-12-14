@@ -1351,7 +1351,7 @@
       animPos(a, t, e, px, py);
       fxs = animFx(a, t, now);
       ballPos = ballAt(a, e, px, py);
-      hidden = FC.Presentation.motion(UI,R,a,e,px,py,ballPos) ?? -1;
+      hidden = FC.Presentation.motion(UI,R,a,e,px,py,ballPos,fxs.pl,ballAt) ?? -1;
       // ваш ход — полупрозрачной стрелкой (в повторе и «Матче целиком» — без стрелок)
       if (!UI.rpCinema && !UI.anim.replay && hidden < 0) drawTurnActs(UI.lastTurn, 0.35, false);
     } else if (UI.state === 'goal' || UI.rpHold) {
@@ -1472,7 +1472,7 @@
     if (fxs) drawWorldFx(fxs.world.filter(f => f.i !== hidden), px, py);
     if (ballPos) {
       R.ctx.save();
-      R.ball(ballPos.x, ballPos.y, ballPos.lift || 0);
+      R.ball(ballPos.x, ballPos.y, ballPos.lift || 0, ballPos.spin);
       R.ctx.restore();
     }
     if (UI.lastTurn && !UI.anim?.replay && (live || UI.viewPrev)) {

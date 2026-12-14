@@ -422,7 +422,7 @@
       }
       if (p.user) this.label('ВЫ', X, top - 3, { bold: true, size: 12, color: '#000', halo: C.user });
     }
-    ball(x, y, lift) {
+    ball(x, y, lift, spin = 0) {
       const g = this.ctx, r = Math.max(5, this.pr * 0.42);
       const X = this.X(x), Y = this.Y(y);
       const h = (lift || 0) * this.s;
@@ -432,6 +432,7 @@
       }
       const by = Y - h;
       g.save();
+      if (spin) { g.translate(X, by); g.rotate(spin); g.translate(-X, -by); }
       g.beginPath(); g.arc(X, by, r, 0, Math.PI * 2);
       g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#111'; g.stroke();
       g.fillStyle = '#111';

@@ -421,7 +421,8 @@
     const i=defensive||f.kind==='header'||f.kind==='volley'?f.i:ui.lastTurn?.before?.ball?.owner;
     if(!(i>=0)) return false;
     const fx=effect(ui,i);
-    return !!fx && fx.style!=='clean' && (fx.level>=1300||['header','volley','post','net'].includes(f.kind));
+    if (!fx) return classicOn() && ['slide','dive','header','volley','stun','feint'].includes(f.kind);
+    return fx.style!=='clean' && (fx.level>=1300||['header','volley','post','net'].includes(f.kind));
   };
   function illusion(kind) {
     return ['feint','roulette','longFeint','elastico'].includes(kind);
@@ -430,7 +431,9 @@
   view.stylePicker = function() {
     const p=FC.Profile.cur(), level=peak(p);
     const row=document.createElement('div');
-    row.innerHTML='<div class="form-row"><label><input id="mlEnable" type="checkbox"> Эффекты на ходах ! и !!</label></div>'+
+    row.innerHTML='<div class="form-row"><label><input id="mlClassic" type="checkbox"> Анимации обычных ходов</label></div>'+
+      '<small class="note">Бег, ведение, передачи, удары и игра в защите. Видны на этом устройстве, в том числе в повторе.</small>'+
+      '<div class="form-row"><label><input id="mlEnable" type="checkbox"> Эффекты на ходах ! и !!</label></div>'+
       '<div class="form-row"><label><input id="mlPrivate" type="checkbox"> Показывать только мне</label></div>'+
       '<small class="note">В дуэли соперник видит ваши эффекты, если эта галочка снята.</small>'+
       '<p class="note">Рекорд Эло · '+level+'<br>'+rewards.map(([n,name])=>(level>=n?'✓ ':'🔒 ')+n+' · '+name).join('<br>')+'</p>'+
@@ -440,6 +443,9 @@
       '<div class="form-row"><small class="note">Открытые эффекты остаются при снижении Эло.</small><button id="mlDemo">Повторить</button></div>';
     $('mlRewards').replaceChildren(row);
     const master=$('mlEnable'),select=$('mlStyle'),move=$('mlMove'),canvas=row.querySelector('canvas'),g=canvas.getContext('2d');
+    $('mlClassic').checked=classicOn();
+    $('mlClassic').disabled=reduced.matches;
+    $('mlClassic').onchange=e=>{FC.Profile.settings().classicMotion=e.target.checked; FC.Profile.save();};
     $('mlPrivate').checked=!!p.fxPrivate;
     $('mlPrivate').onchange=e=>{p.fxPrivate=e.target.checked; FC.Profile.save();};
     master.disabled=level<1250;
@@ -500,11 +506,109 @@
     $('mlDemo').onclick=()=>preview(true);
     preview(false);
   };
-view.motion = function (ui,R,a,t,x,y,pos) {
+  // Обычные движения используют только экранные координаты текущего кадра.
+  const classicOn = () => !reduced.matches && FC.Profile.settings().classicMotion !== false;
+  function classic(ui, R, a, t, x, y, pos, pl, c, act, premium, sample) {
+    const g=R.ctx, r=R.pr, frames=a.ball || [];
+    const pose=i=>pl[i] || (pl[i]={});
+    g.save();
+    g.lineCap='round';
+    for(let i=0;i<x.length;i++) {
+      if(pl[i]?.sx || pl[i]?.rot || (i===c && premium)) continue;
+      const dx=x[i]-a.from.x[i], dy=y[i]-a.from.y[i];
+      const dist=Math.hypot(dx,dy)*R.s/r;
+      const left=Math.hypot(a.to.x[i]-x[i],a.to.y[i]-y[i])*R.s/r;
+      const run=smooth(dist/.6)*smooth(left/.7);
+      if(run<.01) continue;
+      const angle=Math.atan2(dy,dx), phase=dist*2.7+i*1.73;
+      const stride=Math.sin(phase), f=pose(i);
+      f.ang=angle; f.sx=1+.046*run; f.sy=1-.025*run;
+      f.ox=(f.ox||0)-Math.sin(angle)*r*.065*stride*run;
+      f.oy=(f.oy||0)+Math.cos(angle)*r*.065*stride*run;
+      f.scale=(f.scale||1)*(1+.035*Math.abs(stride)*run);
+      // Поочерёдные касания газона под левую и правую ногу.
+      g.save(); g.translate(R.X(x[i]),R.Y(y[i]));
+      g.globalAlpha=.24*run; g.fillStyle='#132620';
+      g.beginPath(); g.ellipse(0,r*.32,r*.94,r*.86,0,0,tau); g.fill();
+      g.rotate(angle);
+      for(const foot of [-1,1]) {
+        const push=.5+.5*foot*stride;
+        g.globalAlpha=run*(.12+.32*push);
+        g.strokeStyle='#e2f5af'; g.lineWidth=Math.max(1,r*.105);
+        g.beginPath(); g.moveTo(-r*.82,r*.49*foot);
+        g.lineTo(-r*(.94+.72*push),r*.57*foot); g.stroke();
+      }
+      g.restore();
+    }
+    g.restore();
+    if(premium || !frames.length) return;
+    const j=frames.findIndex(k=>k.t>=t);
+    if(j<1) return;
+    const from=frames[j-1], to=frames[j], span=to.t-from.t;
+    if(span<=0) return;
+    const u=(t-from.t)/span, dx=to.x-from.x,dy=to.y-from.y;
+    const len=Math.hypot(dx,dy);
+    if(len<.02) return;
+    const angle=Math.atan2(dy,dx), unit=r/R.s;
+    const sign=dx<0?-1:1;
+    pos.spin=sign*(len/unit)*u*1.65;
+    if(from.att!=null && to.att===from.att) {
+      const i=from.att, p=ui.match.players[i];
+      if(!p) return;
+      if(p.gk && ui.lastTurn.before.ball.hands) {
+        pos.x+=Math.cos(angle)*unit*.8; pos.y+=Math.sin(angle)*unit*.8;
+      } else if(act?.dtype!=='rainbow') {
+        dribble(R,p,i,act?.dtype||'carry','clean',u,x[i],y[i],dx,dy,pos,true);
+        const f=pose(i), lean=illusion(act?.dtype)? .21 : .08;
+        f.rot=(f.rot||0)+lean*Math.sin(u*tau)*Math.sin(u*Math.PI);
+      }
+      return;
+    }
+    if(from.att!=null || to.att!=null) return;
+    const strike=act?.kind==='shot'||a.fx?.some(f=>['volley','header'].includes(f.kind)&&Math.abs(f.t-from.t)<.03);
+    const loft=!!to.loft;
+    const speed=strike?1.5:act?.type==='driven'?1.25:1;
+    const power=u<.28 ? Math.sin(Math.PI*u/.28) : 0;
+    if(c>=0 && power>0 && Math.hypot(from.x-x[c],from.y-y[c])<unit*2) {
+      const f=pose(c), recoil=r*(strike ? .34:.17)*power;
+      f.ox=-Math.cos(angle)*recoil; f.oy=-Math.sin(angle)*recoil;
+      f.ang=angle; f.sx=1-.11*power; f.sy=1+.08*power;
+    }
+    // Короткий след повторяет дугу мяча, включая навесы и передачи в касание.
+    const tail=Math.min(.27,unit*3.2*speed/len,u);
+    g.save();
+    const fade=smooth(u/.1)*smooth((1-u)/.15);
+    g.strokeStyle=strike?'#fff1c2':loft?'#dcf8ff':'#fff';
+    let prev=pos;
+    for(let k=1;k<=8;k++) {
+      const q=sample(a,t-span*tail*k/8,x,y);
+      if(!q) break;
+      g.lineWidth=r*(strike ? .42 : .29)*(1-k/10);
+      g.globalAlpha=fade*(1-k/9)*.74;
+      g.beginPath(); g.moveTo(R.X(prev.x),R.Y(prev.y)-(prev.lift||0)*R.s);
+      g.lineTo(R.X(q.x),R.Y(q.y)-(q.lift||0)*R.s); g.stroke(); prev=q;
+    }
+    if(power>.01) {
+      g.translate(R.X(from.x),R.Y(from.y)); g.rotate(angle);
+      g.globalAlpha=.72*power; g.lineWidth=r*.11;
+      g.beginPath(); g.arc(0,0,r*(1+u*3*speed),-.85,.85); g.stroke();
+    }
+    g.restore();
+    if(a.owner>=0 && j===frames.length-1 && u>.77 && Math.hypot(to.x-a.to.x[a.owner],to.y-a.to.y[a.owner])<unit*1.6) {
+      const f=pose(a.owner), touch=Math.sin(Math.PI*(u-.77)/.23);
+      f.scale=(f.scale||1)*(1+.105*touch);
+      f.ox=(f.ox||0)+Math.cos(angle)*r*.15*touch;
+      f.oy=(f.oy||0)+Math.sin(angle)*r*.15*touch;
+    }
+  }
+  view.motion = function (ui,R,a,t,x,y,pos,pl,sample) {
     if(reduced.matches || !pos || t<=0 || t>=1) return;
     const turn=ui.lastTurn, c=turn?.before?.ball?.owner;
     const orders=turn?.team ? {...turn.foe?.orders,...turn.other,...turn.orders} : {[ui.match.userIdx]:turn?.ua};
-    const ball=turn?.motion || ui.anim?.act || orders[c]?.ball, g=R.ctx, r=R.pr;
+    const action=turn?.motion || ui.anim?.act;
+    const ball=action?.kind ? action : orders[c]?.ball, g=R.ctx, r=R.pr;
+    const carrierFx=c>=0?effect(ui,c):null;
+    if(classicOn() && pl && sample) classic(ui,R,a,t,x,y,pos,pl,c,ball,carrierFx,sample);
     for(const [key,order] of Object.entries(orders)) {
       if(!order?.slide && !order?.dive) continue;
       const fx=effect(ui,+key);
@@ -522,7 +626,7 @@ view.motion = function (ui,R,a,t,x,y,pos) {
       g.restore();
     }
     if(!(c>=0) || !ball) return;
-    const fx=effect(ui,c);
+    const fx=carrierFx;
     if(!fx) return;
     const {style,level}=fx;
     const pass=ball.kind==='pass';
