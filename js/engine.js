@@ -159,9 +159,10 @@
     const px = plan.px, py = plan.py, c = match.ball.owner;
     // база для оценки владельца мяча: только приказы на движение
     const mvX = Float64Array.from(plan.acts.map((a) => a.tx)), mvY = Float64Array.from(plan.acts.map((a) => a.ty));
+    const paths = {};
     for (const k of Object.keys(orders)) {
       const i = +k, ua = orders[i];
-      const p = Engine.clampOrder(W, i, px, py, ua, c === i);
+      const p = Engine.clampOrder(W, i, px, py, ua, c === i, paths);
       mvX[i] = p[0]; mvY[i] = p[1];
     }
     // база для остальных: плюс эффект паса «в зону» (адресат бежит к точке паса)
@@ -176,13 +177,13 @@
     // адресат паса в зону не оценивается: его забег задаёт сам пас
     const queue = graded.filter((i) => i !== spaceTo);
     const recvOf = (j) => (orders[j] && orders[j].recv) || null;
-    return { match, W, plan, orders, c, mvX, mvY, jX, jY, cBall, queue, items: [], recvOf };
+    return { match, W, plan, orders, c, mvX, mvY, jX, jY, cBall, queue, items: [], recvOf, paths };
   };
   Engine.teamEvalStep = function (st) {
     const i = st.queue[st.items.length];
     if (i == null) return false;
     const isC = i === st.c;
-    const ev = FC.AI.evaluatePlayer(st.match, st.W, st.plan, i, st.orders[i], { baseEx: isC ? st.mvX : st.jX, baseEy: isC ? st.mvY : st.jY, cBall: st.cBall, team: true, recvOf: st.recvOf });
+    const ev = FC.AI.evaluatePlayer(st.match, st.W, st.plan, i, st.orders[i], { baseEx: isC ? st.mvX : st.jX, baseEy: isC ? st.mvY : st.jY, cBall: st.cBall, team: true, recvOf: st.recvOf, paths: st.paths });
     ev.desc = FC.AI.describe(st.match, st.W, st.plan.px, st.plan.py, st.orders[i], i);
     st.items.push({ i, num: st.W.num[i], role: st.W.role[i], carrier: isC, ev });
     return st.items.length < st.queue.length;
@@ -261,14 +262,23 @@
     const LS = FC.LINE_SKILLS[W.line[i]];
     if (!b || !LS) return b;
     if ((b.kind === 'dribble' || b.kind === 'hold') && b.dtype && !LS.dribble.includes(b.dtype)) b.dtype = 'carry';
-    const DT = b.dtype && FC.DRIBBLE_TYPES[b.dtype];
-    // MatchLab does not model stamina as a Rematch mechanic. Every unlocked
-    // dribble remains available for the whole match.
     if (b.kind === 'shot' && !LS.shot.includes(b.type)) b.type = LS.shot.includes('placed') ? 'placed' : LS.shot[0];
     return b;
   };
-  Engine.clampOrder = function (W, i, px, py, ua, hasB) {
+  // paths — куда записать изогнутый путь игрока (если он задан точками via)
+  Engine.clampOrder = function (W, i, px, py, ua, hasB, paths) {
     const b = hasB ? Engine.sanitizeBall(W, i, ua.ball) : null;
+    const bend = (via, tx, ty, R) => {
+      const pc = FC.AI.pathClamp(W, i, px, py, [[px[i], py[i]], ...via.slice(0, 2).map((q) => [q.x, q.y]), [tx, ty]], R);
+      if (paths && pc.pts.length > 2) paths[i] = pc.pts;
+      return pc.end;
+    };
+    if (b && b.kind === 'dribble' && Array.isArray(b.via) && b.via.length) {
+      const p = bend(b.via, b.tx, b.ty, FC.AI.radius(W, i, true, false, b.dtype) + 0.01);
+      b.tx = p[0]; b.ty = p[1];
+      return p;
+    }
+    if (!hasB && !ua.dive && Array.isArray(ua.via) && ua.via.length) return bend(ua.via, ua.tx, ua.ty, FC.AI.radius(W, i, false, false) + 0.01);
     if (b && (b.kind === 'dribble' || b.kind === 'hold')) {
       const p = FC.AI.clampTo(W, i, px, py, b.tx, b.ty, FC.AI.radius(W, i, true, false, b.dtype) + 0.01);
       b.tx = p[0]; b.ty = p[1];
@@ -294,7 +304,7 @@
   Engine.resolve = function (match, W, plan, orders) {
     const n = W.n, u = match.userIdx, m = W.m;
     const px = plan.px, py = plan.py;
-    const S = { sx: px, sy: py, ex: new Float64Array(n), ey: new Float64Array(n) };
+    const S = { sx: px, sy: py, ex: new Float64Array(n), ey: new Float64Array(n), path: {} };
     for (let i = 0; i < n; i++) { S.ex[i] = plan.acts[i].tx; S.ey[i] = plan.acts[i].ty; }
     const ball = match.ball, c = ball.owner, restart = match.restart ? match.restart.type : null;
     const ordered = Object.keys(orders).map(Number);
@@ -308,7 +318,7 @@
     for (const i of ordered) {
       const ua = orders[i], hasB = c === i;
       if (hasB && !ua.ball) ua.ball = { kind: 'hold', dtype: 'carry', tx: px[i], ty: py[i] };
-      const p = Engine.clampOrder(W, i, px, py, ua, hasB);
+      const p = Engine.clampOrder(W, i, px, py, ua, hasB, S.path);
       S.ex[i] = p[0]; S.ey[i] = p[1];
       W.slide[i] = tackle({ slide: ua.slide, slideOut: ua.slideOut, i }, hasB);
       W.dive[i] = ua.dive && W.gk[i] && !hasB && !W.down[i] ? 1 : 0;
@@ -350,8 +360,10 @@
     if (step && (o.k === 'tkl' || o.k === 'foul' || o.k === 'clear' || o.tackler != null)) act = Object.assign({}, act, { kind: 'dribble', dtype: 'carry', tx: step.x, ty: step.y, wasShot: act.kind });
     // для удара — реальная точка, куда полетел мяч (по модели разброса), а не «точно в прицел»
     let shotPt = null;
-    if (act && act.kind === 'shot' && outs.meta && (o.k === 'goal' || o.k === 'held' || o.k === 'parry' || o.k === 'miss')) {
-      shotPt = Model.shotSample(W, outs.meta, o.k, null);
+    const volley = act && act.kind === 'pass' && o.via && o.via.shot && SHOT_K[o.k] ? o.via : null;
+    const shotMeta = volley ? volley.meta : outs.meta;
+    if (act && (act.kind === 'shot' || volley) && shotMeta && (o.k === 'goal' || o.k === 'held' || o.k === 'parry' || o.k === 'miss')) {
+      shotPt = Model.shotSample(W, shotMeta, o.k, rng);
     }
     const r = R.applyOutcome(W, S, c, o, null);
     const events = [];
@@ -366,6 +378,14 @@
 
     // --------- анимация мяча
     const bp = [];
+    // эффекты анимации для интерфейса: подкат, прыжок, финты, удар головой, штанга, сетка…
+    const fx = [];
+    const dirOf = (i) => { const dx = S.ex[i] - px[i], dy = S.ey[i] - py[i], l = Math.hypot(dx, dy) || 1; return { dx: dx / l, dy: dy / l }; };
+    for (let i = 0; i < n; i++) {
+      if (W.slide[i]) fx.push(Object.assign({ t: 0.35, kind: 'slide', i, x: S.ex[i], y: S.ey[i] }, dirOf(i)));
+      if (W.dive[i]) fx.push(Object.assign({ t: 0.3, kind: 'dive', i, x: S.ex[i], y: S.ey[i] }, dirOf(i)));
+    }
+    if (outs && outs.fooled >= 0) fx.push({ t: 0.1, kind: 'feint', i: outs.fooled, x: px[outs.fooled], y: py[outs.fooled] });
     const bstart = c >= 0 ? { x: px[c], y: py[c] } : { x: ball.x, y: ball.y };
     let goalFor = r.goalFor;
     if (act && act.kind === 'pass') {
@@ -378,7 +398,30 @@
       if (t0) bp.push({ t: t0, x: bstart.x, y: bstart.y });
       const fin = () => (r.ball.owner >= 0 ? { x: r.px[r.ball.owner], y: r.py[r.ball.owner] } : { x: r.ball.x, y: r.ball.y });
       const m1 = (x) => (Math.round(x * 10) / 10).toString().replace('.', ',');
-      if (o.via) {
+      if (volley) {
+        // пас и сразу удар головой / с лёта
+        const ST = FC.SHOT_TYPES[volley.shot], who = name(volley.r), head = T.name + ': ' + name(c) + ' → ' + who;
+        st.passesOk[tc]++; st.shots[tc]++;
+        bp.push({ t: 0.55, x: volley.x, y: volley.y, loft: !!T.loft });
+        fx.push({ t: 0.55, kind: volley.shot === 'header' ? 'header' : 'volley', i: volley.r, x: volley.x, y: volley.y });
+        const gxv = tc === 0 ? m.L + 0.8 : -0.8, sy0 = shotPt ? shotPt.y : volley.aimY;
+        if (o.k === 'goal') { st.onTarget[tc]++; bp.push({ t: 0.85, x: gxv, y: sy0, loft: volley.shot === 'header' }); events.push({ type: 'goal', text: 'ГОЛ! ' + who + ' — ' + ST.name.toLowerCase() + ' (' + head + ')', team: tc }); }
+        else if (o.k === 'held' || o.k === 'parry') {
+          st.onTarget[tc]++;
+          const gi = W.gkIdx[1 - tc];
+          bp.push({ t: 0.8, x: gi >= 0 ? S.ex[gi] : gxv, y: gi >= 0 ? (S.ey[gi] + sy0) / 2 : sy0 });
+          if (o.k === 'parry') bp.push({ t: 0.95, x: r.ball.owner >= 0 ? r.px[r.ball.owner] : r.ball.x, y: r.ball.owner >= 0 ? r.py[r.ball.owner] : r.ball.y });
+          events.push({ type: 'save', text: ST.name + ': ' + who + ' — ' + (o.k === 'held' ? 'вратарь забирает' : 'вратарь отбивает') });
+        } else if (o.k === 'block') {
+          bp.push({ t: 0.7, x: o.x, y: o.y }); bp.push({ t: 0.95, x: r.ball.owner >= 0 ? r.px[r.ball.owner] : r.ball.x, y: r.ball.owner >= 0 ? r.py[r.ball.owner] : r.ball.y });
+          events.push({ type: 'block', text: ST.name + ': ' + who + ' — удар заблокирован: ' + name(o.by) });
+        } else {
+          const sp = shotPt || { y: sy0, high: false, side: '', off: 1 };
+          bp.push({ t: 0.9, x: tc === 0 ? m.L + 2.2 : -2.2, y: M.clamp(sp.y, -1, m.W + 1), loft: sp.high, high: sp.high });
+          events.push({ type: 'miss', text: ST.name + ': ' + who + ' — мимо' + (sp.high ? ', выше ворот' : sp.side ? ', ' + sp.side + ' штанги' : '') });
+          if (!sp.high && sp.off != null && sp.off < 0.35) fx.push({ t: 0.9, kind: 'post', x: tc === 0 ? m.L : 0, y: sp.y });
+        }
+      } else if (o.via) {
         // пас + приём мяча адресатом
         const RT = FC.RECV_TYPES[o.via.kind] || { name: 'Приём', done: 'приём' };
         st.passesOk[tc]++;
@@ -446,6 +489,7 @@
         bp.push({ t: 0.55, x: gx2, y: M.clamp(sp.y, -1, m.W + 1), loft: sp.high, high: sp.high });
         const how = sp.high ? 'выше ворот' : sp.side ? sp.side + ' штанги' + (sp.off >= 0.5 ? ' на ' + (Math.round(sp.off * 10) / 10).toString().replace('.', ',') + ' м' : '') : '';
         events.push({ type: 'miss', text: 'Мимо' + (how ? ': ' + how : ' ворот') });
+        if (!sp.high && sp.off != null && sp.off < 0.35) { fx.push({ t: 0.5, kind: 'post', x: tc === 0 ? m.L : 0, y: M.clamp(sp.y, m.W / 2 - m.goalW / 2, m.W / 2 + m.goalW / 2) }); events.push({ type: 'post', text: 'Штанга!' }); }
       }
       // кадры удара идут после ведения / шага финта
       if (moveShot) remap(from0);
@@ -468,9 +512,16 @@
         events.push({ type: 'loose', text: 'Подкат' + fifty + ': ' + name(o.by) + ' выбил мяч — он отлетел в сторону' });
       } else if (o.k === 'loose') { bp.push({ t: 0.85, x: S.ex[c], y: S.ey[c] }); const f = fin(); bp.push({ t: 1, x: f.x, y: f.y }); events.push({ type: 'loose', text: o.rainbow ? 'Радуга: мяч приземлился ничейным' : 'Мяч отскочил от ноги' }); }
       else {
+        if (act.dtype === 'rainbow') {
+          // радуга: мяч взлетает над головой и опускается впереди
+          const q = (k) => ({ x: px[c] + (S.ex[c] - px[c]) * k, y: py[c] + (S.ey[c] - py[c]) * k });
+          bp.push({ t: 0.2, x: q(0.2).x, y: q(0.2).y, att: c });
+          bp.push({ t: 0.65, x: q(0.75).x, y: q(0.75).y, loft: true, high: true });
+        }
         bp.push({ t: 1, x: S.ex[c], y: S.ey[c], att: c });
         if (outs.chance) events.push({ type: 'beat', text: 'Единоборство 50 на 50 — мяч остался у ' + name(c) });
       }
+      if (act.dtype === 'roulette' || act.dtype === 'elastico' || act.dtype === 'rainbow') fx.push(Object.assign({ t: 0.2, kind: act.dtype, i: c, x: px[c], y: py[c] }, dirOf(c)));
     } else {
       bp.push({ t: 0, x: bstart.x, y: bstart.y });
       if (o.k === 'gain') {
@@ -492,19 +543,20 @@
       const gk = W.gkIdx[1 - r.penFor];
       const pGoal = M.clamp(0.78 - ((gk >= 0 ? W.skill[1 - r.penFor].gk : 0.8) - 1) * 0.6 - (W.skill[r.penFor].shot - 1) * 0.3, 0.6, 0.9);
       st.shots[r.penFor]++;
-      if (pGoal >= 0.5) { goalFor = r.penFor; st.onTarget[r.penFor]++; events.push({ type: 'goal', text: 'ГОЛ с пенальти!', team: r.penFor }); }
+      if (rng() < pGoal) { goalFor = r.penFor; st.onTarget[r.penFor]++; events.push({ type: 'goal', text: 'ГОЛ с пенальти!', team: r.penFor }); }
       else {
         events.push({ type: 'save', text: 'Пенальти не забит!' });
         if (gk >= 0) { r.ball = { owner: gk, x: r.px[gk], y: r.py[gk] }; } else { r.ball = { owner: -1, x: r.penFor === 0 ? m.L - 3 : 3, y: m.W / 2 }; }
       }
     }
     // --------- применяем
-    for (let i = 0; i < n; i++) { match.players[i].x = r.px[i]; match.players[i].y = r.py[i]; match.players[i].down = 0; }
+    for (let i = 0; i < n; i++) { match.players[i].x = r.px[i]; match.players[i].y = r.py[i]; match.players[i].down = 0; match.players[i].stunned = 0; }
     if(FC.Tactics)FC.Tactics.afterTurn(match,W,S);
-    // Длинный финт завершает ход состоянием оглушения на один ход.
-    if (act && act.kind === 'dribble' && FC.DRIBBLE_TYPES[act.dtype] && FC.DRIBBLE_TYPES[act.dtype].tire) {
-      match.players[c].down = 1;
-      events.push({ type: 'down', text: name(c) + ' оглушён после длинного финта — следующий ход движение ограничено' });
+    // длинный финт: игрок оглушён на один ход
+    if (act && act.kind === 'dribble' && FC.DRIBBLE_TYPES[act.dtype] && FC.DRIBBLE_TYPES[act.dtype].stun) {
+      match.players[c].down = 1; match.players[c].stunned = 1;
+      fx.push({ t: 0.8, kind: 'stun', i: c, x: r.px[c], y: r.py[c] });
+      events.push({ type: 'tired', text: name(c) + ' выдохся после длинного финта — следующий ход почти не двигается' });
     }
     const finalPos = { x: Float64Array.from(r.px), y: Float64Array.from(r.py) };
     // подкат мимо и прыжок вратаря: следующий ход игрок почти не двигается
@@ -529,11 +581,18 @@
       if (o.k === 'ok' && o.ret >= 0) match.pendingReturn = { from: o.by, to: o.ret };
     }
     if (match.ball.owner >= 0) st.poss[W.team[match.ball.owner]]++;
+    // мяч в сетке
+    if (goalFor >= 0 && r.penFor < 0) {
+      const gxL = goalFor === 0 ? m.L : 0, kf = bp.filter((k) => k.att == null && Math.abs(k.x - gxL) < 1.7).pop();
+      if (kf) fx.push({ t: kf.t, kind: 'net', x: gxL, y: kf.y });
+    }
     const anim = {
       from: { x: Float64Array.from(px), y: Float64Array.from(py) },
       to: finalPos, ball: bp, owner: goalFor >= 0 ? -1 : match.ball.owner,
       // бьющий после ведения добегает до точки удара к моменту удара
-      arrive: step && (moveShot || movePass) ? { [c]: shotTs } : null
+      arrive: step && (moveShot || movePass) ? { [c]: shotTs } : null,
+      fx: fx.length ? fx : null,
+      paths: Object.keys(S.path).length ? Object.fromEntries(Object.entries(S.path).map(([k, v]) => [k, v.map((q) => [q[0], q[1]])])) : null
     };
     if (kickoffFor >= 0) Engine.kickoff(match, kickoffFor);
     return { o, events, anim, goalFor, kickoffFor, act };

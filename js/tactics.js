@@ -3,7 +3,8 @@
   const F=G.FC,M=F.M,T=F.Tactics={};
   T.styles={adaptive:'Адаптивный',press:'Высокий прессинг',counter:'Контратаки',compact:'Низкий блок'};
   T.scenarios={match:'Полный матч',comeback:'Камбэк: 0:1, 16 ходов',siege:'Выход из-под прессинга',breakthrough:'Вскрыть низкий блок'};
-  T.tempo={patient:{name:'Экономно',speed:0.9,cost:0.7},balanced:{name:'Баланс',speed:1,cost:1},burst:{name:'Рывок',speed:1.13,cost:1.8}};
+  // Выносливости и темпа в игре нет: это шахматы в стиле футбола. Объект оставлен для совместимости приказов.
+  T.tempo={balanced:{name:'Баланс',speed:1,cost:0}};
   // ---- Разметка зон из пользовательской схемы.
   // Координаты сняты со схемы в пикселях: линия ворот x=22, линия штрафной x=165, ось ворот y=249,
   // полуширина штрафной 79 px. Зона хранится относительно штрафной: u — глубина от линии ворот
@@ -93,12 +94,7 @@
     }
     return style;
   };
-  T.teamTempo=function(match,t){
-    if(t===match.userTeam)return match.tactics?.tempo||'balanced';
-    if(match.duel)return match.oppTactics?.tempo||'balanced';
-    const style=T.activeStyle(match,t);
-    return style==='press'?'burst':'balanced';
-  };
+  T.teamTempo=function(){return 'balanced';};
   T.initialize=function(match){
     match.tactics={tempo:'balanced',defense:'balanced'};
     match.players.forEach(p=>p.stamina=100);
@@ -122,9 +118,8 @@
     W.styles=[T.activeStyle(match,0),T.activeStyle(match,1)];
     return W;
   };
-  T.afterTurn=function(match,W,S){
-    // Stamina is kept at a neutral compatibility value. It is not a gameplay system.
-    for(const p of match.players) p.stamina=100;
+  T.afterTurn=function(match){
+    for(const p of match.players)p.stamina=100;
   };
   T.position=function(W,i,x,y,attacking){
     if(W.gk[i])return [x,y];

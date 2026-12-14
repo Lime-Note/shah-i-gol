@@ -15,10 +15,11 @@ async function main(){
  assert.equal(F.Model.decide([{k:'ok',p:.4},{k:'int',by:2,p:.3},{k:'int',by:3,p:.3}]).k,'int');
  const m=fixture(),W=F.Model.makeWorld(m),p=stationary(m);
  const pass={tx:35,ty:6,ball:{kind:'pass',type:'backheel',to:3}};
- const grade=F.AI.evaluatePlayer(m,W,p,4,pass,{team:true});assert.ok(!['blunder','mistake'].includes(grade.cls));
+ // A walking defender can't tackle, so a dribble round the keeper is now the best move here; the pass is still no blunder.
+ const grade=F.AI.evaluatePlayer(m,W,p,4,pass,{team:true});assert.ok(grade.cls!=='blunder');
  F.Engine.resolve(m,W,p,{4:pass});assert.equal(m.ball.owner,3);
  const shot=F.Eval.shotOptionEV(F.Model.makeWorld(m),Float64Array.from(m.players.map(p=>p.x)),Float64Array.from(m.players.map(p=>p.y)),3);
- assert.equal(shot.pGoal,1);
+ assert.ok(shot.pGoal>0.6); // shots are a coin toss now: expected goal chance against a reacting keeper, not a sure thing
  // Geometry: defender directly on the passing lane can stop the ball.
  const d=fixture();d.players[6].x=34;d.players[6].y=7;
  const pd=stationary(d),wd=F.Model.makeWorld(d),out=F.AI.actionOutcomes(wd,{sx:pd.px,sy:pd.py,ex:pd.px,ey:pd.py},4,pass.ball,null);
@@ -26,13 +27,11 @@ async function main(){
  const defensive=F.Tactics.defensiveOrders({...d,userTeam:1,ctrl:d.players.map(p=>p.team===1?1:0)},'press');
  assert.ok(Object.keys(defensive).length>=4);
  for(const [i,o]of Object.entries(defensive))assert.ok(Math.hypot(o.tx-d.players[i].x,o.ty-d.players[i].y)<=F.AI.radius(wd,+i)+1e-8);
- // Stamina is a neutral compatibility field and does not alter gameplay.
+ // No stamina or tempo: a run never changes the next turn's radius (chess in football style).
  const fresh=F.Engine.createMatch(config),w0=F.Model.makeWorld(fresh),radius=F.AI.radius(w0,1);
  fresh.players[1].stamina=20;assert.equal(F.AI.radius(F.Model.makeWorld(fresh),1),radius);
- fresh.players[1].stamina=100;fresh.tactics.tempo='burst';assert.ok(F.AI.radius(F.Model.makeWorld(fresh),1)>radius);
  const sx=Float64Array.from(fresh.players.map(p=>p.x)),sy=Float64Array.from(fresh.players.map(p=>p.y)),ex=Float64Array.from(sx);ex[1]+=radius;
- F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex,ey:sy});assert.equal(fresh.players[1].stamina,100);
- F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex:sx,ey:sy});assert.equal(fresh.players[1].stamina,100);
+ F.Tactics.afterTurn(fresh,F.Model.makeWorld(fresh),{sx,sy,ex,ey:sy});assert.equal(F.AI.radius(F.Model.makeWorld(fresh),1),radius);
  for(const scenario of Object.keys(F.Tactics.scenarios)){
   const game=F.Engine.createMatch({...config,scenario});for(const p of game.players)assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.y));
   if(scenario==='comeback'){assert.deepEqual(game.score,[0,1]);assert.equal(game.maxTurns,16);}
@@ -63,6 +62,6 @@ async function main(){
    for(let i=0;i<3;i++){F.Engine.playTeamTurn(left,{});F.Engine.playTeamTurn(right,{});assert.deepEqual(left.players,right.players);assert.deepEqual(left.score,right.score);}
    console.log('PASS match',mode);
  }
- console.log('PASS defence, combination grading, neutral stamina compatibility, scenarios, API constraints/errors and deterministic matches');
+ console.log('PASS defence, combination grading, no stamina, scenarios, API constraints/errors and deterministic matches');
 }
 main().catch(e=>{console.error(e);process.exit(1)});

@@ -33,7 +33,6 @@
     let r = m.moveR;
     if (hasBall) r = m.dribR * (dtype ? FC.DRIBBLE_TYPES[dtype].rK : 1);
     else if (after) r = m.moveR * 0.7;
-    if (FC.Tactics && W.tempo) r *= (FC.Tactics.tempo[W.tempo[W.team[i]]]?.speed || 1);
     if (W.down[i]) r *= 0.35;
     return r;
   };
@@ -41,6 +40,24 @@
   AI.shotMoveR = (W, i) => AI.radius(W, i, true, false, 'carry') * 0.6;
   // Прыжок вратаря: короткий рывок в сторону, лёжа на газоне прыгнуть нельзя.
   AI.diveR = (W, i) => (W.gk[i] && !W.down[i] ? W.m.gkDive || 0 : 0);
+  // Изогнутый путь: pts = [[x,y] старт, …точки изгиба, цель]. Общая длина не больше R — конец «подтягивается».
+  AI.pathClamp = function (W, i, px, py, pts, R) {
+    const out = [[px[i], py[i]]];
+    let len = 0;
+    for (let k = 1; k < pts.length; k++) {
+      const a = out[out.length - 1];
+      const bx = M.clamp(pts[k][0], 0.3, W.L - 0.3), by = M.clamp(pts[k][1], 0.3, W.Wd - 0.3);
+      const l = Math.hypot(bx - a[0], by - a[1]);
+      if (l < 1e-6) continue;
+      if (len + l >= R) { const f = (R - len) / l; out.push([a[0] + (bx - a[0]) * f, a[1] + (by - a[1]) * f]); len = R; break; }
+      out.push([bx, by]); len += l;
+    }
+    const end = out[out.length - 1];
+    // вратарь не уходит из своей зоны, как и при прямом ходе
+    const cl = AI.clampTo(W, i, px, py, end[0], end[1], R);
+    if (Math.abs(cl[0] - end[0]) > 1e-6 || Math.abs(cl[1] - end[1]) > 1e-6) return { pts: [[px[i], py[i]], cl], end: cl, len: Math.hypot(cl[0] - px[i], cl[1] - py[i]) };
+    return { pts: out, end: [end[0], end[1]], len };
+  };
   AI.clampTo = function (W, i, px, py, x, y, Rr) {
     const dx = x - px[i], dy = y - py[i], d = Math.hypot(dx, dy);
     if (d > Rr) { x = px[i] + dx / d * Rr; y = py[i] + dy / d * Rr; }
@@ -82,14 +99,14 @@
   // Состояние с учётом финта: купившийся стоит, игрок с финтом заканчивает ход в точке финта.
   AI.feintState = function (S, c, outs) {
     if (!(outs.fooled >= 0) && !outs.step) return S;
-    const S2 = { sx: S.sx, sy: S.sy, ex: Float64Array.from(S.ex), ey: Float64Array.from(S.ey) };
+    const S2 = { sx: S.sx, sy: S.sy, ex: Float64Array.from(S.ex), ey: Float64Array.from(S.ey), path: S.path };
     if (outs.fooled >= 0) { S2.ex[outs.fooled] = S.sx[outs.fooled]; S2.ey[outs.fooled] = S.sy[outs.fooled]; }
     if (outs.step) { S2.ex[c] = outs.step.x; S2.ey[c] = outs.step.y; }
     return S2;
   };
   AI.feintOutcomes = function (W, S, c, a, restart, recvOf) {
     const fooled = Model.feintVictim(W, S, c);
-    const SF = { sx: S.sx, sy: S.sy, ex: Float64Array.from(S.ex), ey: Float64Array.from(S.ey) };
+    const SF = { sx: S.sx, sy: S.sy, ex: Float64Array.from(S.ex), ey: Float64Array.from(S.ey), path: S.path };
     if (fooled >= 0) { SF.ex[fooled] = SF.sx[fooled]; SF.ey[fooled] = SF.sy[fooled]; }
     const p = AI.feintStep(W, SF, c, a, fooled);
     W.bought = fooled;
@@ -113,7 +130,12 @@
     const notBack = T.backheel ? !(Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], S.sx[c]) - 1) : false;
     const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free: !!a.free });
     if (T.oneTwo) { for (const o of outs) if (o.k === 'ok') o.ret = c; return outs; }
-    const rv = a.recv !== undefined ? a.recv : (recvOf ? recvOf(r) : null);
+    let rv = a.recv !== undefined ? a.recv : (recvOf ? recvOf(r) : null);
+    // навес на игрока у самых ворот: без другого приказа он сразу бьёт головой в дальний угол (так у всех — людей и ИИ)
+    if (rv == null && !a.free && r >= 0 && T.loft && (!restart || restart === 'corner' || restart === 'free')) {
+      const t = W.team[c], gx = t === 0 ? W.L : 0;
+      if (Math.hypot(gx - qx, W.Wd / 2 - qy) <= (W.m.sureD || 3) * 1.8) rv = { type: 'volley', aimY: W.Wd / 2 + (qy < W.Wd / 2 ? 1 : -1) * W.m.goalW * 0.36 };
+    }
     return rv ? Model.receptionExpand(W, S, c, outs, a, rv) : outs;
   };
 
@@ -472,8 +494,17 @@
     const vNow = E.value(W, px, py, { owner: c, x: ball.x, y: ball.y, restart, forcedTo: match.pendingReturn && match.pendingReturn.from === c ? match.pendingReturn.to : -1 }, tu);
 
     const evalAct = (act) => {
-      const S = { sx: px, sy: py, ex: Float64Array.from(baseEx), ey: Float64Array.from(baseEy) };
+      const S = { sx: px, sy: py, ex: Float64Array.from(baseEx), ey: Float64Array.from(baseEy), path: ctx.paths || null };
       S.ex[u] = act.tx; S.ey[u] = act.ty;
+      const bentVia = act.ball && act.ball.kind === 'dribble' ? act.ball.via : act.via;
+      if (bentVia && bentVia.length) {
+        const isB = !!(act.ball && act.ball.kind === 'dribble');
+        const tx0 = isB ? act.ball.tx : act.tx, ty0 = isB ? act.ball.ty : act.ty;
+        const pc = AI.pathClamp(W, u, px, py, [[px[u], py[u]], ...bentVia.map((q) => [q.x, q.y]), [tx0, ty0]], isB ? AI.radius(W, u, true, false, act.ball.dtype) : AI.radius(W, u));
+        S.path = Object.assign({}, S.path, { [u]: pc.pts });
+        S.ex[u] = pc.end[0]; S.ey[u] = pc.end[1];
+        if (isB) act = Object.assign({}, act, { ball: Object.assign({}, act.ball, { tx: pc.end[0], ty: pc.end[1] }) });
+      }
       W.slide[u] = act.slide ? (act.slideOut ? 2 : 1) : 0;
       W.dive[u] = act.dive && W.gk[u] ? 1 : 0;
       let r;

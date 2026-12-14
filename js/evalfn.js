@@ -63,10 +63,11 @@
       if (!FC.SHOT_TYPES[tk]) continue;
       for (const a of aims) {
         const aimY = W.Wd / 2 + a * m.goalW;
-        const outs = [Object.assign({}, Model.decide(Model.shotProbs(W, S, c, aimY, tk)), { p: 1 })];
+        // удар решает монетка — считаем по матожиданию
+        const outs = Model.leaves(Model.shotProbs(W, S, c, aimY, tk)).map((l) => Object.assign({}, l.o, { p: l.p }));
         let ev = 0, pg = 0;
         for (const o of outs) {
-          if (o.k === 'goal') { ev += o.p; pg = o.p; }
+          if (o.k === 'goal') { ev += o.p; pg += o.p; }
           else if (o.k === 'held') ev -= o.p * 0.005;
           else if (o.k === 'parry') ev += o.p * 0.01;
           else if (o.k === 'block' || o.k === 'lost') ev += o.p * 0.5 * E.lossValue(W, px, py, t, o.x, o.y);

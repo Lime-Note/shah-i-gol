@@ -109,7 +109,7 @@
     const c = UI.cfg;
     const card = (group, key, sel, inner) => `<button class="opt${sel ? ' sel' : ''}" data-g="${group}" data-k="${key}">${inner}</button>`;
     let h = '';
-    h += '<div class="setup-sec"><p><b>Почти без случайности:</b> выбирается наиболее вероятный исход по позиции. Монетка бросается только в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга, мяч после подката), и она одинакова для обеих команд. Проценты и цветные зоны показывают оценки модели.</p><h3>Управление</h3><div class="opts">' +
+    h += '<div class="setup-sec"><p><b>Почти без случайности:</b> пасы, обводка и движение решаются по позиции — выбирается наиболее вероятный исход. Монетка бросается в ударах (гол, сейв или мимо — по показанным шансам) и в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга, мяч после подката). Она одна и та же для обеих команд.</p><h3>Управление</h3><div class="opts">' +
       card('control', 'single', c.control !== 'team', '<span class="t"><span class="icon">⚽</span>Один игрок</span><span class="s">Вы — один футболист на выбранной позиции, остальными играет ИИ. Оценивается каждый ваш ход.</span>') +
       card('control', 'team', c.control === 'team', '<span class="t"><span class="icon">📋</span>Тренер: вся команда</span><span class="s">Вы командуете всеми своими игроками, ИИ играет только за соперника. Оценивается приказ каждому игроку.</span>') +
       '</div></div>';
@@ -366,6 +366,81 @@
     }
     UI.dirty = true;
   }
+  // ---- изогнутый путь: до двух точек изгиба (via). Общая длина ломаной — в пределах круга,
+  // лишнее подрезается с конца (FC.AI.pathClamp). Белые точки на середине отрезков — добавить изгиб,
+  // залитые — двигать; двойной клик / двойной тап / ПКМ по изгибу — убрать его.
+  const BEND_MAX = 2;
+  function bendObj() {
+    const u = cu(), pl = UI.plan;
+    if (u < 0 || !pl || pl.mode !== 'idle' || UI.state !== 'play' || UI.viewPrev) return null;
+    if (hasBall()) { const b = pl.ball; return b && b.kind === 'dribble' && forcedCarrier() !== u ? b : null; }
+    if (UI.match.ball.owner === u) return null;
+    return pl.move && !(pl.dive && isGK(u)) ? pl.move : null;
+  }
+  function pathPts(i, o, pos) {
+    const x0 = pos ? pos.x[i] : UI.match.players[i].x, y0 = pos ? pos.y[i] : UI.match.players[i].y;
+    return [[x0, y0]].concat((o.via || []).map((q) => [q.x, q.y]), [[o.tx, o.ty]]);
+  }
+  // raw — желаемые точки (старт, изгибы, цель); путь подрезается по длине радиуса
+  function setPath(o, raw) {
+    const u = cu(), p = P();
+    const pc = FC.AI.pathClamp(W(), u, p.x, p.y, raw, toolRadius());
+    const via = pc.pts.slice(1, -1).slice(0, BEND_MAX).map((q) => ({ x: q[0], y: q[1] }));
+    o.tx = pc.end[0]; o.ty = pc.end[1];
+    if (via.length) o.via = via; else delete o.via;
+    UI.plan.touched = true; UI.dirty = true;
+  }
+  // изгибы почти на прямой (клик по ручке без перетаскивания) убираем
+  function tidyPath(o) {
+    if (!o || !o.via || !o.via.length) return;
+    const pts = pathPts(cu(), o), keep = [];
+    for (let k = 1; k < pts.length - 1; k++) {
+      const a = pts[k - 1], b = pts[k + 1], q = pts[k];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const dev = Math.abs((b[0] - a[0]) * (a[1] - q[1]) - (a[0] - q[0]) * (b[1] - a[1])) / L;
+      if (dev > 0.3) keep.push({ x: q[0], y: q[1] });
+    }
+    if (keep.length) o.via = keep; else delete o.via;
+  }
+  function bendHandles() {
+    const o = bendObj(); if (!o) return null;
+    const R = UI.R, pts = pathPts(cu(), o), nv = (o.via || []).length, mids = [];
+    if (nv < BEND_MAX) for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k], b = pts[k + 1];
+      if (Math.hypot(R.X(b[0]) - R.X(a[0]), R.Y(b[1]) - R.Y(a[1])) < R.pr * 2 + 26) continue;
+      mids.push({ k, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 });
+    }
+    return { o, pts, nv, mids };
+  }
+  function bendHit(X, Y) {
+    const h = bendHandles(); if (!h) return null;
+    const R = UI.R, tol = window.matchMedia('(pointer:coarse)').matches ? 18 : 10;
+    const near = (q) => Math.hypot(R.X(q[0]) - X, R.Y(q[1]) - Y) <= tol;
+    for (let k = 1; k <= h.nv; k++) if (near(h.pts[k])) return { h, type: 'bend', k };
+    for (const md of h.mids) if (near([md.x, md.y])) return { h, type: 'mid', k: md.k };
+    // конец изогнутой стрелки тоже можно тянуть, изгибы при этом сохраняются
+    if (h.nv && near(h.pts[h.pts.length - 1])) return { h, type: 'end', k: h.pts.length - 1 };
+    return null;
+  }
+  function startBend(bh, x, y) {
+    const raw = bh.h.pts.map((q) => q.slice());
+    let k = bh.k;
+    if (bh.type === 'mid') { k = bh.k + 1; raw.splice(k, 0, [x, y]); }
+    UI.drag = { kind: 'bend', k, raw, o: bh.h.o };
+    setPath(bh.h.o, raw);
+  }
+  function dragBend(x, y) {
+    const d = UI.drag;
+    d.raw[d.k] = [x, y];
+    setPath(d.o, d.raw);
+  }
+  function removeBend(bh) {
+    const raw = bh.h.pts.map((q) => q.slice());
+    raw.splice(bh.k, 1);
+    setPath(bh.h.o, raw);
+    UI.bendDelT = performance.now();
+    renderActions(); UI.dirty = true;
+  }
   function setAim(x, y) {
     const m = UI.match, pu = m.players[cu()], mm = m.m;
     const prev = UI.plan.ball && UI.plan.ball.kind === 'shot' ? UI.plan.ball : null;
@@ -603,9 +678,9 @@
         setAim(x, y); UI.drag = { kind: 'aim' }; renderHint(); return;
       }
       if (pl.mode === 'recv' && pl.recvPick) {
-        const pt = FC.RECV_TYPES[pl.recvPick].pick === 'point';
+        const pk = FC.RECV_TYPES[pl.recvPick].pick;
         recvClick(X, Y, x, y);
-        UI.drag = pt ? { kind: 'recvpt' } : null;
+        UI.drag = pk === 'point' ? { kind: 'recvpt' } : pk === 'aim' ? { kind: 'recvaim' } : null;
         return;
       }
       if (pl.mode === 'pickPassPoint') {
@@ -614,6 +689,15 @@
         setPassPoint(x, y); UI.drag = { kind: 'passpt' }; return;
       }
       closePassMenu();
+      // ручки изгиба стрелки — раньше игроков: середина отрезка добавляет изгиб, точка изгиба двигается
+      const bh = bendHit(X, Y);
+      if (bh) {
+        const now = performance.now(), tap = UI.bendTap;
+        if (bh.type === 'bend' && tap && now - tap.t < 380 && tap.k === bh.k) { UI.bendTap = null; removeBend(bh); return; }
+        UI.bendTap = { t: now, k: bh.type === 'mid' ? bh.k + 1 : bh.k };
+        startBend(bh, x, y);
+        return;
+      }
       const hit = hitPlayer(X, Y), u = cu();
       if (team() && hit >= 0 && mine(hit) && hit !== u) {
         // клик — выбрать игрока (или пас, если выбран владелец мяча), тянуть — сразу приказ ему
@@ -647,6 +731,8 @@
         if (UI.drag.kind === 'aim') setAim(x, y);
         else if (UI.drag.kind === 'passpt') setPassPoint(x, y);
         else if (UI.drag.kind === 'recvpt') setRecvPoint(x, y);
+        else if (UI.drag.kind === 'recvaim') setRecvAim(x, y);
+        else if (UI.drag.kind === 'bend') dragBend(x, y);
         else applyDrag(UI.drag.kind, x, y, UI.drag.group);
         return;
       }
@@ -660,6 +746,7 @@
         else if (oppMenuOk(h)) cur = 'pointer';
         else if (h >= 0 && hasBall() && UI.match.players[h].team === UI.match.userTeam) cur = 'pointer';
         else cur = cu() >= 0 && dragKind() !== 'none' && insideReach(x, y) ? 'crosshair' : 'default';
+        if (bendHit(X, Y)) cur = 'move';
       }
       cv.style.cursor = cur;
     });
@@ -672,18 +759,28 @@
         return;
       }
       if (UI.drag) {
-        if (UI.drag.kind === 'recvpt') { UI.plan.mode = 'idle'; UI.plan.recvPick = null; }
-        UI.drag = null; renderActions(); renderHint();
+        if (UI.drag.kind === 'recvpt' || UI.drag.kind === 'recvaim') { UI.plan.mode = 'idle'; UI.plan.recvPick = null; }
+        if (UI.drag.kind === 'bend') tidyPath(UI.drag.o);
+        UI.drag = null; renderActions(); renderHint(); UI.dirty = true;
       }
     };
     cv.addEventListener('pointerup', end);
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('dblclick', (e) => {
       if (UI.drawOn || UI.state !== 'play' || !hasBall() || UI.viewPrev) return;
+      if (UI.bendDelT && performance.now() - UI.bendDelT < 500) return;
+      if (bendHit(e.offsetX, e.offsetY)) return;
       const hit = hitPlayer(e.offsetX, e.offsetY);
       if (hit >= 0 && hit !== cu() && forcedCarrier() !== cu() && UI.match.players[hit].team === UI.match.userTeam && !passAvail(hit, 'ground')) choosePass(hit, 'ground');
     });
-    cv.addEventListener('contextmenu', (e) => { e.preventDefault(); if (UI.drewRight) { UI.drewRight = false; return; } if (!UI.drawOn) cancelMode(); });
+    cv.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      if (UI.drewRight) { UI.drewRight = false; return; }
+      if (UI.drawOn) return;
+      const bh = UI.state === 'play' ? bendHit(e.offsetX, e.offsetY) : null;
+      if (bh && bh.type === 'bend') { removeBend(bh); return; }
+      cancelMode();
+    });
     cv.addEventListener('mouseleave', () => { if (UI.hover !== -1) { UI.hover = -1; UI.dirty = true; } });
   }
   function cancelMode() {
@@ -744,14 +841,19 @@
       // удар после ведения: игрок заканчивает ход в точке удара, отдельного забега нет
       if (b && b.kind === 'shot' && b.mx != null) return { tx: b.mx, ty: b.my, ball: Object.assign({}, b) };
       if (b && (b.kind === 'pass' || b.kind === 'shot')) return { tx: pl.move ? pl.move.tx : p.x, ty: pl.move ? pl.move.ty : p.y, ball: Object.assign({}, b) };
-      if (b && b.kind === 'dribble') return { tx: b.tx, ty: b.ty, ball: Object.assign({}, b) };
+      if (b && b.kind === 'dribble') {
+        const bb = Object.assign({}, b);
+        if (b.via && b.via.length) bb.via = b.via.map((q) => ({ x: q.x, y: q.y })); else delete bb.via;
+        return { tx: b.tx, ty: b.ty, ball: bb };
+      }
       return { tx: p.x, ty: p.y, ball: { kind: 'hold', dtype: 'carry', tx: p.x, ty: p.y } };
     }
     if (!pl.move && !pl.touched) return null;
     if (!pl.move && !pl.stay && pl.recv && team() && UI.match.idle === 'auto') return { tx: p.x, ty: p.y, recv: Object.assign({}, pl.recv), autoMove: true };
     const ua = { tx: pl.move ? pl.move.tx : p.x, ty: pl.move ? pl.move.ty : p.y, slide: !!(pl.slide && pl.move), recv: pl.recv ? Object.assign({}, pl.recv) : null };
     if (ua.slide && pl.slideOut) ua.slideOut = true;
-    if (pl.dive && pl.move && p.gk) { ua.dive = true; ua.slide = false; }
+    if (pl.move && pl.move.via && pl.move.via.length) ua.via = pl.move.via.map((q) => ({ x: q.x, y: q.y }));
+    if (pl.dive && pl.move && p.gk) { ua.dive = true; ua.slide = false; delete ua.via; }
     return ua;
   }
   async function confirmTurn() {
@@ -818,7 +920,7 @@
     return {
       comboQueue: UI.comboQueue ? FC.Combos.copy(UI.comboQueue) : null,
       tactics: m.tactics ? FC.Combos.copy(m.tactics) : null,
-      players: m.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stamina:p.stamina })),
+      players: m.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stunned: p.stunned || 0, stamina:p.stamina })),
       ball: Object.assign({}, m.ball), score: m.score.slice(), turn: m.turn,
       restart: m.restart ? Object.assign({}, m.restart) : null,
       pendingReturn: m.pendingReturn ? Object.assign({}, m.pendingReturn) : null,
@@ -959,7 +1061,7 @@
       UI.dirty = true;
       if (UI.anim.replay) replayAnimEnd(); else finishAnim();
     }
-    const fxOn = !!UI.fx || (UI.popT && now - UI.popT < 650);
+    const fxOn = !!UI.fx || !!UI.netFx || (UI.popT && now - UI.popT < 650);
     if (UI.dirty || UI.anim || fxOn) { draw(now); UI.dirty = false; }
     if (UI.gifs && UI.gifs.length && !UI.anim && now - (UI.gifT || 0) > 66) {
       UI.gifT = now;
@@ -992,6 +1094,144 @@
     const k = kf[kf.length - 1];
     return { x: k.x, y: k.y, lift: 0 };
   }
+  // ---- позиции игроков в анимации: изогнутые пути — по длине дуги; короткие пробежки
+  // заканчиваются раньше (скорость у всех похожая), владелец мяча — в обычном темпе.
+  const animCache = new WeakMap();
+  function animPrep(a) {
+    let pr = animCache.get(a);
+    if (pr) return pr;
+    const n = a.from.x.length, carry = new Set(), len = new Float64Array(n), segs = {};
+    for (const k of a.ball || []) if (k.att != null) carry.add(k.att);
+    let maxD = 0;
+    for (let i = 0; i < n; i++) {
+      const pts = a.paths && a.paths[i];
+      if (pts && pts.length > 2) {
+        const cum = [0]; let L = 0;
+        for (let k = 1; k < pts.length; k++) { L += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); cum.push(L); }
+        segs[i] = { pts, cum, L }; len[i] = L;
+      } else len[i] = Math.hypot(a.to.x[i] - a.from.x[i], a.to.y[i] - a.from.y[i]);
+      if (len[i] > maxD) maxD = len[i];
+    }
+    const sc = new Float64Array(n);
+    for (let i = 0; i < n; i++) sc[i] = carry.has(i) || maxD < 0.05 ? 1 : M.clamp(len[i] / maxD, 0.45, 1);
+    pr = { carry, segs, sc };
+    animCache.set(a, pr);
+    return pr;
+  }
+  function alongPath(sg, f) {
+    const d = M.clamp(f, 0, 1) * sg.L, P0 = sg.pts, cum = sg.cum;
+    for (let k = 1; k < P0.length; k++) {
+      if (d <= cum[k] || k === P0.length - 1) {
+        const l = cum[k] - cum[k - 1] || 1, u = M.clamp((d - cum[k - 1]) / l, 0, 1);
+        return [P0[k - 1][0] + (P0[k][0] - P0[k - 1][0]) * u, P0[k - 1][1] + (P0[k][1] - P0[k - 1][1]) * u];
+      }
+    }
+    return P0[P0.length - 1];
+  }
+  function animPos(a, t, e, px, py) {
+    const pr = animPrep(a), n = px.length;
+    for (let i = 0; i < n; i++) {
+      let ek;
+      // игрок с ведением перед ударом/пасом добегает до точки к моменту удара
+      if (a.arrive && a.arrive[i]) ek = Math.min(1, e / a.arrive[i]);
+      else if (pr.sc[i] < 1) ek = ease(Math.min(1, t / pr.sc[i]));
+      else ek = e;
+      const sg = pr.segs[i];
+      if (sg) {
+        const q = alongPath(sg, ek), s0 = sg.pts[0], s1 = sg.pts[sg.pts.length - 1];
+        // если итоговая точка отличается от конца пути (отбор, остановка), плавно сводим
+        px[i] = q[0] + (a.from.x[i] - s0[0]) * (1 - ek) + (a.to.x[i] - s1[0]) * ek;
+        py[i] = q[1] + (a.from.y[i] - s0[1]) * (1 - ek) + (a.to.y[i] - s1[1]) * ek;
+      } else {
+        px[i] = a.from.x[i] + (a.to.x[i] - a.from.x[i]) * ek; py[i] = a.from.y[i] + (a.to.y[i] - a.from.y[i]) * ek;
+      }
+    }
+  }
+  // ---- эффекты действий из anim.fx: подкат, прыжок, финты, удар головой / с лёта, штанга, сетка, оглушение
+  const FX_DUR = { slide: 0.35, dive: 0.35, feint: 0.5, roulette: 0.35, elastico: 0.32, rainbow: 0.3, header: 0.22, volley: 0.22, post: 0.28 };
+  function fxStart(f) {
+    if (f.kind === 'post') { if (FC.Sound.post) FC.Sound.post(); else FC.Sound.tackle(); }
+    if (f.kind === 'net' && FC.Profile.settings().fx !== false) UI.netFx = { t0: performance.now(), x: f.x, y: f.y };
+  }
+  function animFx(a, t, now) {
+    const out = { pl: {}, world: [] };
+    if (!a.fx || !UI.anim) return out;
+    const on = FC.Profile.settings().fx !== false, r = UI.R.pr;
+    const fired = UI.anim.fired || (UI.anim.fired = {});
+    const pf = (i) => out.pl[i] || (out.pl[i] = {});
+    a.fx.forEach((f, idx) => {
+      if (t >= f.t && !fired[idx]) { fired[idx] = 1; fxStart(f); }
+      if (!on || f.kind === 'net') return;
+      if (f.kind === 'stun') { if (t >= f.t && f.i != null) pf(f.i).stars = (now / 900) % 1; return; }
+      const t0 = f.kind === 'header' ? f.t - 0.06 : f.t, dur = FX_DUR[f.kind] || 0.3;
+      if (t < t0 || t > t0 + dur) return;
+      const k = (t - t0) / dur, bell = Math.sin(Math.PI * k);
+      const dx = f.dx || 0, dy = f.dy || 0, ang = Math.atan2(dy, dx);
+      if (f.kind === 'slide') {
+        const o = pf(f.i); o.ang = ang; o.sx = 1 + 0.55 * bell; o.sy = 1 - 0.18 * bell;
+        o.ox = Math.cos(ang) * r * 0.3 * bell; o.oy = Math.sin(ang) * r * 0.3 * bell; o.dust = 1 - k;
+      } else if (f.kind === 'dive') {
+        const o = pf(f.i); o.ang = ang; o.sx = 1 + 0.8 * bell; o.sy = 1 - 0.22 * bell;
+        o.rot = 0.35 * bell * (dx >= 0 ? 1 : -1); o.gloves = k > 0.08 && k < 0.95;
+        o.ox = Math.cos(ang) * r * 0.45 * bell; o.oy = Math.sin(ang) * r * 0.45 * bell;
+      } else if (f.kind === 'feint') {
+        // соперник «купился»: дёргается не туда, над головой — жёлтый вопрос
+        const o = pf(f.i); o.q = k < 0.2 ? k / 0.2 : k > 0.8 ? (1 - k) / 0.2 : 1;
+        let c = -1; for (const kf of a.ball || []) if (kf.att != null) { c = kf.att; break; }
+        if (c < 0 && a.owner >= 0) c = a.owner;
+        if (c >= 0) {
+          const vx = a.to.x[c] - a.from.x[c], vy = a.to.y[c] - a.from.y[c], vl = Math.hypot(vx, vy);
+          const lk = k < 0.6 ? Math.sin(Math.PI * k / 0.6) : 0;
+          if (vl > 0.1) { o.ox = -vx / vl * r * 0.6 * lk; o.oy = -vy / vl * r * 0.6 * lk; }
+        }
+      } else if (f.kind === 'roulette') {
+        const o = pf(f.i); o.rot = Math.PI * 2 * ease(k); o.scale = 1 + 0.08 * bell;
+        out.world.push({ kind: 'swirl', i: f.i, k, a: bell });
+      } else if (f.kind === 'elastico') {
+        const o = pf(f.i), w = Math.sin(Math.PI * 4 * k) * (1 - k) * r * 0.55;
+        o.ox = -dy * w; o.oy = dx * w;
+      } else if (f.kind === 'rainbow') {
+        pf(f.i).scale = 1 + 0.06 * bell;
+      } else if (f.kind === 'header') {
+        pf(f.i).scale = 1 + 0.25 * bell;
+      } else if (f.kind === 'volley') {
+        if (f.i != null) pf(f.i).scale = 1 + 0.1 * bell;
+        out.world.push({ kind: 'burst', x: f.x, y: f.y, k });
+      } else if (f.kind === 'post') {
+        out.world.push({ kind: 'flash', x: f.x, y: f.y, k });
+      }
+    });
+    return out;
+  }
+  function drawWorldFx(list, px, py) {
+    if (!list.length) return;
+    const R = UI.R, g = R.ctx, r = R.pr;
+    g.save();
+    for (const w of list) {
+      if (w.kind === 'swirl') {
+        const X = R.X(px[w.i]), Y = R.Y(py[w.i]), a0 = Math.PI * 2 * w.k;
+        g.globalAlpha = 0.8 * w.a; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.lineCap = 'round';
+        g.beginPath(); g.arc(X, Y, r + 6, a0 - 1.8, a0); g.stroke();
+        g.beginPath(); g.arc(X, Y, r + 6, a0 + Math.PI - 1.8, a0 + Math.PI); g.stroke();
+      } else if (w.kind === 'burst') {
+        const X = R.X(w.x), Y = R.Y(w.y), rr = r * (0.4 + 1.3 * w.k);
+        g.globalAlpha = 1 - w.k; g.strokeStyle = '#ffe066'; g.lineWidth = 2.5; g.lineCap = 'round';
+        g.beginPath();
+        for (let k = 0; k < 8; k++) { const b = k * Math.PI / 4 + 0.3; g.moveTo(X + Math.cos(b) * rr * 0.55, Y + Math.sin(b) * rr * 0.55); g.lineTo(X + Math.cos(b) * rr, Y + Math.sin(b) * rr); }
+        g.stroke();
+      } else if (w.kind === 'flash') {
+        const X = R.X(w.x), Y = R.Y(w.y), rr = r * (0.6 + 1.8 * w.k);
+        const gr = g.createRadialGradient(X, Y, 0, X, Y, rr);
+        gr.addColorStop(0, 'rgba(255,255,255,' + (0.95 * (1 - w.k)).toFixed(2) + ')'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.globalAlpha = 1; g.fillStyle = gr; g.beginPath(); g.arc(X, Y, rr, 0, Math.PI * 2); g.fill();
+        g.globalAlpha = 1 - w.k; g.strokeStyle = '#fff'; g.lineWidth = 2;
+        g.beginPath();
+        for (let k = 0; k < 6; k++) { const b = k * Math.PI / 3; g.moveTo(X + Math.cos(b) * rr * 0.7, Y + Math.sin(b) * rr * 0.7); g.lineTo(X + Math.cos(b) * rr * 1.15, Y + Math.sin(b) * rr * 1.15); }
+        g.stroke();
+      }
+    }
+    g.restore();
+  }
   function ballOffset(m, i, px, py) {
     const p = m.players[i];
     const dir = p.team === 0 ? 1 : -1;
@@ -1013,16 +1253,13 @@
     const m = UI.match; if (!m) return;
     R.defer = []; // подсказки (тип удара, «в створ», «точный пас»…) рисуем поверх игроков
     const n = m.players.length;
-    let px, py, ballPos = null;
+    let px, py, ballPos = null, fxs = null;
     if (UI.anim) {
       const a = UI.anim.a;
       const t = M.clamp((now - UI.anim.t0) / UI.anim.dur, 0, 1), e = ease(t);
       px = new Float64Array(n); py = new Float64Array(n);
-      for (let i = 0; i < n; i++) {
-        // игрок с ведением перед ударом/пасом добегает до точки к моменту удара
-        const ek = a.arrive && a.arrive[i] ? Math.min(1, e / a.arrive[i]) : e;
-        px[i] = a.from.x[i] + (a.to.x[i] - a.from.x[i]) * ek; py[i] = a.from.y[i] + (a.to.y[i] - a.from.y[i]) * ek;
-      }
+      animPos(a, t, e, px, py);
+      fxs = animFx(a, t, now);
       ballPos = ballAt(a, e, px, py);
       if (ballPos && FC.Profile.settings().fx !== false) {
         const tr = UI.trail || (UI.trail = []);
@@ -1065,7 +1302,10 @@
       g.save(); g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2; g.setLineDash([2, 5]);
       for (let i = 0; i < n; i++) {
         if (Math.hypot(a.to.x[i] - a.from.x[i], a.to.y[i] - a.from.y[i]) < 0.8) continue;
-        g.beginPath(); g.moveTo(R.X(a.from.x[i]), R.Y(a.from.y[i])); g.lineTo(R.X(a.to.x[i]), R.Y(a.to.y[i])); g.stroke();
+        const pth = a.paths && a.paths[i];
+        g.beginPath(); g.moveTo(R.X(a.from.x[i]), R.Y(a.from.y[i]));
+        if (pth && pth.length > 2) for (let k = 1; k < pth.length - 1; k++) g.lineTo(R.X(pth[k][0]), R.Y(pth[k][1]));
+        g.lineTo(R.X(a.to.x[i]), R.Y(a.to.y[i])); g.stroke();
       }
       g.restore();
     }
@@ -1090,7 +1330,13 @@
         const tg = b.qx != null ? [b.qx, b.qy] : (team() ? liveTgt({ x: px, y: py })(b.to) : [px[b.to], py[b.to]]);
         drawPassPreview(px, py, u, b, tg);
       }
-      if (UI.plan.mode === 'recv' && UI.plan.recvPick && FC.RECV_TYPES[UI.plan.recvPick].pick !== 'mate') {
+      const rpk = UI.plan.mode === 'recv' && UI.plan.recvPick ? FC.RECV_TYPES[UI.plan.recvPick].pick : null;
+      if (rpk === 'aim') {
+        // удар с лёта: подсвечиваем створ чужих ворот, как при прицеле удара
+        const mm = m.m, gx = m.players[u].team === 0 ? mm.L : 0, g = R.ctx;
+        g.save(); g.strokeStyle = 'rgba(229,83,26,0.9)'; g.lineWidth = 3; g.setLineDash([4, 4]);
+        g.beginPath(); g.moveTo(R.X(gx), R.Y(mm.W / 2 - mm.goalW / 2)); g.lineTo(R.X(gx), R.Y(mm.W / 2 + mm.goalW / 2)); g.stroke(); g.restore();
+      } else if (rpk && rpk !== 'mate') {
         const sp = recvSpot(u);
         R.circleW(sp[0], sp[1], recvR(UI.plan.recvPick), 'rgba(123,44,191,0.85)', 'rgba(123,44,191,0.08)', [5, 4]);
       }
@@ -1110,6 +1356,11 @@
         drawAct(pos, planActOf(i, pos), i === UI.sel ? 1 : 0.8, false, i, tgt);
       }
     }
+    if (live) {
+      // ручки изгиба у стрелки выбранного игрока
+      const bh = bendHandles();
+      if (bh) R.pathHandles(bh.mids.map((q) => [q.x, q.y]), bh.pts.slice(1, 1 + bh.nv), C().run);
+    }
     if (UI.viewPrev && UI.lastTurn) {
       if (UI.lastTurn.other) drawTurnActs({ team: true, before: UI.lastTurn.before, orders: UI.lastTurn.other }, 0.35, false);
       drawTurnActs(UI.lastTurn, 1, false);
@@ -1120,13 +1371,21 @@
     }
     const late = R.defer || [];
     R.defer = null;
-    // игроки
+    // колыхание сетки после гола (идёт и после конца анимации, пока горит «ГОЛ!»)
+    if (UI.netFx) {
+      const k = (now - UI.netFx.t0) / 1000;
+      if (k >= 1) UI.netFx = null;
+      else R.netRipple(UI.netFx.x, UI.netFx.y, (1 - k) * (0.6 + 0.4 * Math.cos(k * 16)));
+    }
+    // игроки; оглушённый после длинного финта — со звёздочками (в анимации — с момента финта)
+    const fxOn = st.fx !== false;
     for (let i = 0; i < n; i++) {
       const p = m.players[i];
       const hl = live && UI.hover === i && i !== cu() && (team() ? mine(i) : hasBall() && p.team === m.userTeam);
-      const pp = UI.viewPrev ? Object.assign({}, p, { down: UI.lastTurn.before.down[i] }) : p;
-      R.player(pp, px[i], py[i], { labels: st.labels, highlight: hl, sel: live && team() && i === UI.sel });
+      const pp = UI.viewPrev ? Object.assign({}, p, { down: UI.lastTurn.before.down[i], stunned: 0 }) : p;
+      R.player(pp, px[i], py[i], { labels: st.labels, highlight: hl, sel: live && team() && i === UI.sel, stun: !!pp.stunned, stars: !(UI.anim && fxOn), fx: fxs ? fxs.pl[i] : null });
     }
+    if (fxs) drawWorldFx(fxs.world, px, py);
     if (ballPos) R.ball(ballPos.x, ballPos.y, ballPos.lift || 0);
     if (UI.lastTurn && (live || UI.viewPrev)) {
       const pk = UI.popT && live ? M.clamp((now - UI.popT) / 450, 0, 1) : 1;
@@ -1201,9 +1460,36 @@
     if (l > Rr) { dx *= Rr / l; dy *= Rr / l; }
     UI.plan.recv = { type: k, dx, dy }; UI.plan.touched = true; UI.dirty = true;
   }
+  // удар с лёта / головой: точка в створе чужих ворот (как прицел удара — только в створ)
+  function volleyAim(i, x, y) {
+    const m = UI.match, mm = m.m, [sx, sy] = recvSpot(i);
+    const dir = m.players[i].team === 0 ? 1 : -1, gx = dir > 0 ? mm.L : 0;
+    let aimY = (x - sx) * dir > 0.5 ? sy + (y - sy) * (gx - sx) / (x - sx) : y;
+    const inner = Math.max(0.1, mm.goalW / 2 - Math.min(0.15, mm.goalW * 0.05));
+    return M.clamp(aimY, mm.W / 2 - inner, mm.W / 2 + inner);
+  }
+  function volleyDefault(i) {
+    const m = UI.match, mm = m.m, sy = recvSpot(i)[1];
+    return mm.W / 2 + (sy < mm.W / 2 ? 1 : -1) * mm.goalW * 0.3;
+  }
+  function setRecvAim(x, y) {
+    const k = UI.plan.recvPick; if (!k) return;
+    UI.plan.recv = { type: k, aimY: volleyAim(cu(), x, y) }; UI.plan.touched = true; UI.dirty = true;
+  }
+  // каким пасом придёт мяч к игроку i: true — верхом (удар головой), false — низом, null — неизвестно
+  function incomingLoft(i) {
+    const ords = UI.anim || UI.viewPrev ? (UI.lastTurn && UI.lastTurn.orders) : (team() ? UI.orders : null);
+    if (!ords) return null;
+    for (const k of Object.keys(ords)) {
+      const b = ords[k] && ords[k].ball;
+      if (b && b.kind === 'pass' && b.to === i && FC.PASS_TYPES[b.type]) return !!FC.PASS_TYPES[b.type].loft;
+    }
+    return null;
+  }
   function recvClick(X, Y, x, y) {
     const m = UI.match, pl = UI.plan, k = pl.recvPick, RT = FC.RECV_TYPES[k];
     if (RT.pick === 'point') { setRecvPoint(x, y); return; }
+    if (RT.pick === 'aim') { setRecvAim(x, y); return; }
     const hit = hitPlayer(X, Y);
     const mate = hit >= 0 && hit !== cu() && m.players[hit].team === m.userTeam;
     const c = m.ball.owner, [sx, sy] = recvSpot(cu());
@@ -1223,10 +1509,19 @@
     pl.mode = 'idle'; pl.recvPick = null; pl.touched = true;
     renderActions(); renderHint(); UI.dirty = true;
   }
-  function drawRecv(pos, act, alpha, tgt, Rd) {
+  function drawRecv(pos, act, alpha, tgt, Rd, u) {
     const R = Rd || UI.R, rv = act.recv, col = '#7b2cbf';
     const RT = FC.RECV_TYPES[rv.type]; if (!RT) return;
     const sp = act.spot || [act.tx, act.ty];
+    if (RT.pick === 'aim' || rv.aimY != null) {
+      // удар с лёта / головой: короткая стрелка удара от точки приёма в створ
+      const m = UI.match, i = u != null ? u : m.userIdx, gx = m.players[i].team === 0 ? m.m.L + 0.3 : -0.3;
+      const ay = rv.aimY != null ? rv.aimY : m.m.W / 2, lf = incomingLoft(i);
+      const cs = C().shot;
+      R.arrow(sp[0], sp[1], gx, ay, cs, { width: 2.5, dash: [5, 4], alpha, trimStart: R.pr * 0.6 });
+      if (alpha > 0.5) R.label(lf === true ? 'головой' : lf === false ? 'с лёта' : 'с лёта / головой', (R.X(sp[0]) + R.X(gx)) / 2, (R.Y(sp[1]) + R.Y(ay)) / 2 - 11, { size: 11, bold: true, color: cs });
+      return;
+    }
     let ex, ey;
     if (rv.to != null) { const t = tgt ? tgt(rv.to) : [pos.x[rv.to], pos.y[rv.to]]; ex = t[0]; ey = t[1]; } else { ex = sp[0] + (rv.dx || 0); ey = sp[1] + (rv.dy || 0); }
     R.arrow(sp[0], sp[1], ex, ey, col, { width: 2.5, dash: [5, 4], alpha, trimStart: rv.to != null ? R.pr * 0.6 : 0 });
@@ -1462,14 +1757,14 @@
     const pl = UI.orders[i]; if (!pl) return null;
     const mv = pl.move || { tx: pos.x[i], ty: pos.y[i] };
     const isC = UI.match.ball.owner === i;
-    return { tx: mv.tx, ty: mv.ty, ball: isC ? pl.ball : null, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !isC && pl.dive && !!pl.move, recv: isC ? null : pl.recv, spot: isC ? null : recvSpot(i) };
+    return { tx: mv.tx, ty: mv.ty, via: !isC && pl.move ? pl.move.via : null, ball: isC ? pl.ball : null, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !isC && pl.dive && !!pl.move, recv: isC ? null : pl.recv, spot: isC ? null : recvSpot(i) };
   }
   const C = () => FC.COLORS;
 
   function planAct() {
     const pl = UI.plan, pu = UI.match.players[cu()];
     const mv = pl.move || { tx: pu.x, ty: pu.y };
-    return { tx: mv.tx, ty: mv.ty, ball: pl.ball, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !hasBall() && pl.dive && !!pl.move, recv: hasBall() ? null : pl.recv, spot: hasBall() ? null : recvSpot(cu()) };
+    return { tx: mv.tx, ty: mv.ty, via: !hasBall() && pl.move ? pl.move.via : null, ball: pl.ball, slide: pl.slide && !!pl.move, slideOut: pl.slide && pl.slideOut && !!pl.move, dive: !hasBall() && pl.dive && !!pl.move, recv: hasBall() ? null : pl.recv, spot: hasBall() ? null : recvSpot(cu()) };
   }
   function drawAct(pos, act, alpha, ghost, u, tgt, Rd) {
     if (!act) return;
@@ -1482,7 +1777,8 @@
     const lab = (t, x1, y1, col) => R.label(t, (R.X(x0) + R.X(x1)) / 2, (R.Y(y0) + R.Y(y1)) / 2 - 12, { size: 11, color: col, bold: true });
     if (b) {
       if (b.kind === 'dribble') {
-        R.arrow(x0, y0, b.tx, b.ty, cRun, { wavy: true, width: 3, alpha, trimStart: trim });
+        if (b.via && b.via.length) R.polyArrow(pathPts(u, b, pos), cRun, { wavy: true, width: 3, alpha, trimStart: trim });
+        else R.arrow(x0, y0, b.tx, b.ty, cRun, { wavy: true, width: 3, alpha, trimStart: trim });
         if (b.dtype && b.dtype !== 'carry' && alpha > 0.5) lab(FC.DRIBBLE_TYPES[b.dtype].name, b.tx, b.ty, cRun);
       } else if (b.kind === 'hold') {
         R.circleW(x0, y0, (R.pr + 6) / R.s, cRun, null, [3, 3]);
@@ -1521,14 +1817,16 @@
     const feintB = b && (b.kind === 'pass' || b.kind === 'shot') && feintPt(pos.x, pos.y, u, b);
     const showMove = !feintB && (!b || b.kind === 'pass' || (b.kind === 'shot' && b.mx == null));
     if (showMove && Math.hypot(act.tx - x0, act.ty - y0) > 0.4) {
-      R.arrow(x0, y0, act.tx, act.ty, cRun, { width: 3, alpha, trimStart: trim, dash: b ? [6, 5] : (act.slide ? [3, 4] : act.dive ? [2, 3] : null) });
+      const mo = { width: 3, alpha, trimStart: trim, dash: b ? [6, 5] : (act.slide ? [3, 4] : act.dive ? [2, 3] : null) };
+      if (!b && !act.dive && act.via && act.via.length) R.polyArrow(pathPts(u, act, pos), cRun, mo);
+      else R.arrow(x0, y0, act.tx, act.ty, cRun, mo);
       if (act.slide && alpha > 0.5) lab(act.slideOut ? 'подкат в аут' : 'подкат', act.tx, act.ty, cRun);
       if (act.dive && alpha > 0.5) lab('прыжок', act.tx, act.ty, cRun);
       if (ghost && !b && alpha > 0.5) lab('★ лучший', act.tx, act.ty, cRun);
     } else if (ghost && !b) {
       R.label('★ остаться на месте', R.X(x0), R.Y(y0) + R.pr + 22, { size: 11, color: cRun, bold: true });
     }
-    if (!b && act.recv) drawRecv(pos, act, alpha, tgt, R);
+    if (!b && act.recv) drawRecv(pos, act, alpha, tgt, R, u);
   }
 
   // ============================================================ panels
@@ -1634,7 +1932,6 @@
     // навыки по линии: защитник — минимум финтов, нападающий — всё и точнее бьёт
     if (pl && cu() >= 0) {
       if (pl.dtype && ars.dribble.indexOf(pl.dtype) < 0) pl.dtype = 'carry';
-      const DT0 = pl.dtype && FC.DRIBBLE_TYPES[pl.dtype];
       if (pl.shotType && ars.shot.indexOf(pl.shotType) < 0) { pl.shotType = null; if (pl.ball && pl.ball.kind === 'shot') { pl.ball = null; pl.mode = 'idle'; } }
     }
     const LS = cu() >= 0 && FC.LINE_SKILLS && FC.lineOf ? FC.LINE_SKILLS[FC.lineOf(m.players[cu()].role)] : null;
@@ -1722,7 +2019,13 @@
     const gkToggle = $('btnGkAI'); if (gkToggle) gkToggle.onclick = () => { m.gkAI = m.gkAI === false; resetPlan(); renderActions(); renderSit(); UI.dirty = true; };
     $('actions').querySelectorAll('[data-dt]').forEach((b) => (b.onclick = () => {
       pl.dtype = b.dataset.dt;
-      if (pl.ball && pl.ball.kind === 'dribble') { const [tx, ty] = clampU(pl.ball.tx, pl.ball.ty, toolRadius()); pl.ball = { kind: 'dribble', dtype: pl.dtype, tx, ty }; }
+      if (pl.ball && pl.ball.kind === 'dribble') {
+        // радиус меняется вместе с приёмом: изогнутый путь подрезаем под новый круг
+        const ob = pl.ball;
+        pl.ball = { kind: 'dribble', dtype: pl.dtype, tx: ob.tx, ty: ob.ty };
+        if (ob.via && ob.via.length) { pl.ball.via = ob.via; setPath(pl.ball, pathPts(cu(), pl.ball)); }
+        else { const [tx, ty] = clampU(ob.tx, ob.ty, toolRadius()); pl.ball.tx = tx; pl.ball.ty = ty; }
+      }
       renderActions(); UI.dirty = true;
     }));
     $('actions').querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => {
@@ -1765,13 +2068,13 @@
       if (!k) { oj.recv = null; oj.recvPick = null; renderActions(); UI.dirty = true; return; }
       const RT = FC.RECV_TYPES[k];
       oj.touched = true;
-      oj.recv = RT.pick === 'point' ? { type: k, dx: (m.userTeam === 0 ? 1 : -1) * recvR(k) * 0.7, dy: 0 } : null;
+      oj.recv = RT.pick === 'point' ? { type: k, dx: (m.userTeam === 0 ? 1 : -1) * recvR(k) * 0.7, dy: 0 } : RT.pick === 'aim' ? { type: k, aimY: volleyDefault(j) } : null;
       // переключаемся на адресата: точку или партнёра для приёма указывают на поле
       select(j);
       UI.plan.recvPick = k; UI.plan.mode = 'recv';
       renderActions(); renderHint(); UI.dirty = true;
       const who = '№' + m.players[j].num;
-      toast(RT.pick === 'point' ? 'Кликните, куда ' + who + ' уйдёт с мячом первым касанием' : RT.pick === 'mate' ? 'Кликните по партнёру, которому ' + who + ' отдаст в одно касание' : 'Кликните по партнёру дальше по линии мяча (или в точку), куда ' + who + ' пропустит мяч');
+      toast(RT.pick === 'aim' ? 'Кликните точку в воротах — куда ' + who + ' пробьёт с лёта / головой' : RT.pick === 'point' ? 'Кликните, куда ' + who + ' уйдёт с мячом первым касанием' : RT.pick === 'mate' ? 'Кликните по партнёру, которому ' + who + ' отдаст в одно касание' : 'Кликните по партнёру дальше по линии мяча (или в точку), куда ' + who + ' пропустит мяч');
     }));
     $('actions').querySelectorAll('[data-rv]').forEach((b) => (b.onclick = () => {
       const k = b.dataset.rv;
@@ -1780,7 +2083,9 @@
       else {
         pl.recvPick = k; pl.mode = 'recv'; pl.touched = true;
         // приём на ход / переброс сразу «вперёд» — точку можно поправить кликом
-        pl.recv = FC.RECV_TYPES[k].pick === 'point' ? { type: k, dx: (m.userTeam === 0 ? 1 : -1) * recvR(k) * 0.7, dy: 0 } : null;
+        const pk = FC.RECV_TYPES[k].pick;
+        pl.recv = pk === 'point' ? { type: k, dx: (m.userTeam === 0 ? 1 : -1) * recvR(k) * 0.7, dy: 0 } : pk === 'aim' ? { type: k, aimY: volleyDefault(cu()) } : null;
+        if (pk === 'aim') toast('Кликните точку в воротах соперника — туда будет удар с лёта / головой');
       }
       renderActions(); renderHint(); UI.dirty = true;
     }));
@@ -1799,7 +2104,7 @@
     else if (pl.mode === 'aimShot') h = '<span>Прицел: кликните или тяните к воротам. Оранжевый конус — разброс удара; вблизи ворот (меньше половины штрафной) мяч всегда летит в створ — решает только вратарь.</span><span>Тяните от игрока — сначала ведение, потом удар</span><span><kbd>Enter</kbd> — удар</span><span>ПКМ/<kbd>Esc</kbd> — отмена прицела</span>';
     else if (pl.mode === 'recv' && pl.recvPick) {
       const pk = FC.RECV_TYPES[pl.recvPick].pick;
-      h = '<span>' + (pk === 'point' ? 'Кликните или тяните: куда уйти с мячом первым касанием (фиолетовый круг)' : pk === 'mate' ? 'Кликните по партнёру — ему уйдёт мяч в одно касание' : 'Кликните по партнёру дальше по линии мяча — пропустить к нему, или в точку — убежать на мяч самому') + '</span><span>ПКМ/<kbd>Esc</kbd> — отмена</span>';
+      h = '<span>' + (pk === 'aim' ? 'Кликните или тяните к воротам соперника: куда бить с лёта (на пас верхом — головой). Целиться можно только в створ' : pk === 'point' ? 'Кликните или тяните: куда уйти с мячом первым касанием (фиолетовый круг)' : pk === 'mate' ? 'Кликните по партнёру — ему уйдёт мяч в одно касание' : 'Кликните по партнёру дальше по линии мяча — пропустить к нему, или в точку — убежать на мяч самому') + '</span><span>ПКМ/<kbd>Esc</kbd> — отмена</span>';
     }
     else if (pl.mode === 'pickPassPoint') h = '<span>Красный круг — партнёр успеет за этот ход. Белый пунктир — пас в свободную зону, мяч можно будет подобрать следующим ходом.</span><span>Клик по своему игроку — задать свой забег</span><span><kbd>Enter</kbd> — сделать ход</span>';
     else if (passOnly()) h = '<span>' + RESTART_NAMES[restartType()] + ': только пас — кликните по партнёру</span><span>Затем можно задать свой забег (клик по своему игроку)</span><span><kbd>Enter</kbd> — сделать ход</span>';
@@ -2010,7 +2315,7 @@
       const card = (g, k, sel, t, s) => `<button class="opt${sel ? ' sel' : ''}" data-cg="${g}" data-ck="${k}"><span class="t">${t}</span><span class="s">${s}</span></button>`;
       body.innerHTML = `<p class="note">Начните в «Дворовой лиге» и поднимитесь до «Лиги Оракула». Сезон — 5 туров против 5 клубов: двое лучших повышаются, последний вылетает. В карьере у вас сначала базовый набор приёмов, остальные открываются за достижения.</p>
         <div class="setup-sec"><h3>Формат</h3><div class="opts">${['5v5', '11v11', '4v4'].map((k) => card('mode', k, opt.mode === k, FC.MODES[k].title, FC.MODES[k].sub)).join('')}</div></div>
-        <div class="setup-sec"><p><b>Почти без случайности:</b> выбирается наиболее вероятный исход по позиции. Монетка бросается только в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга, мяч после подката), и она одинакова для обеих команд. Проценты и цветные зоны показывают оценки модели.</p><h3>Управление</h3><div class="opts">${card('control', 'single', opt.control === 'single', '⚽ Один игрок', 'Вы — один футболист')}${card('control', 'team', opt.control === 'team', '📋 Тренер', 'Вы командуете всеми')}</div></div>
+        <div class="setup-sec"><p><b>Почти без случайности:</b> пасы, обводка и движение решаются по позиции — выбирается наиболее вероятный исход. Монетка бросается в ударах (гол, сейв или мимо — по показанным шансам) и в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга, мяч после подката). Она одна и та же для обеих команд.</p><h3>Управление</h3><div class="opts">${card('control', 'single', opt.control === 'single', '⚽ Один игрок', 'Вы — один футболист')}${card('control', 'team', opt.control === 'team', '📋 Тренер', 'Вы командуете всеми')}</div></div>
         <div class="setup-sec"><h3>Правила</h3><div class="opts">${Object.values(FC.RULES).map((r) => card('rules', r.id, opt.rules === r.id, r.title, r.desc)).join('')}</div></div>
         <div class="form-row"><label>Название вашего клуба<br><input type="text" id="inTeam" maxlength="24" value="${esc(opt.team || 'ФК ' + prof.name)}"></label></div>
         <div class="panel-foot"><button data-go="menu">Назад</button><button class="primary" id="btnCareerStart">Начать карьеру</button></div>`;
@@ -2449,12 +2754,12 @@ ${remoteSettings()}
     }).join('');
     $('helpBody').innerHTML = `
       <p>Вы управляете <b>одним</b> футболистом, остальными 21 (или 9, 7) играет ИИ. Игра пошаговая, как шахматы: пока вы не сделали ход, все стоят. Когда ход сделан — все игроки двигаются <b>одновременно</b>.</p>
-      <p><b>Почти без случайности:</b> сначала сравниваются суммарные веса успеха атаки и её остановки; затем выбирается конкретный исход. Монетка бросается только в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга) — одинаково для обеих команд. Ход ИИ и оценка вашего хода считаются по матожиданию. Проценты и цветные зоны показывают оценки модели, а не случайный бросок.</p><h3>Управление</h3>
+      <p><b>Почти без случайности:</b> пасы, обводка и движение решаются по позиции: сначала сравниваются суммарные веса успеха атаки и её остановки, затем выбирается конкретный исход. Монетка бросается в ударах (гол, сейв или мимо — по показанным шансам: 30% — это примерно каждый третий удар) и в единоборствах 50 на 50 (подкат, второй соперник на пути, радуга) — одна и та же для обеих команд. Ход ИИ и оценка вашего хода считаются по матожиданию.</p><h3>Управление</h3>
       <ul>
-        <li><b>Движение:</b> тяните стрелку от своего игрока (жёлтое кольцо) или кликните внутри пунктирного круга — это предел, куда можно добежать за ход.</li>
-        <li><b>С мячом:</b> стрелка от игрока — дриблинг (круг меньше). Клик по партнёру — меню пасов: низом, разрез, короткий и длинный навес, пас + финт и др. Для пасов «в зону» выберите точку: в красном круге партнёр примет мяч сразу, а между красным кругом и белым пунктиром мяч ляжет в свободной зоне. Партнёр побежит к нему и сможет подобрать следующим ходом, но соперник тоже может успеть. Двойной клик по партнёру — быстрый пас низом.</li>
-        <li><b>Удар:</b> кнопка «Удар» (<kbd>S</kbd>) → тип удара → тяните прицел к воротам. Оранжевый конус показывает точность модели. Игра выбирает наиболее вероятный исход без случайного разброса. Чем дальше, острее угол и сильнее давление защитника, тем шире конус. Прицел у штанги с дальней дистанции может привести к предсказуемому промаху.</li>
-        <li><b>Приём мяча:</b> если мяч у партнёра, в панели действий выберите, что сделать, когда пас придёт к вам: <b>приём на ход</b> (первым касанием уйти в выбранную точку), <b>в одно касание</b> (сразу отдать партнёру), <b>пропустить мяч</b> (к партнёру за спиной или в зону, куда вы убегаете — опекун «покупается»), <b>перебросить</b> (через плотного защитника). Фиолетовая стрелка показывает приём. Чем выше уровень, тем больше приёмов.</li>
+        <li><b>Движение:</b> тяните стрелку от своего игрока (жёлтое кольцо) или кликните внутри пунктирного круга — это предел, куда можно добежать за ход. Стрелку (и стрелку дриблинга) можно изогнуть: потяните за белую точку на её середине — до двух изгибов, путь в обход соперника. Изгиб тратит часть дистанции. Двойной клик или ПКМ по точке изгиба убирает её.</li>
+        <li><b>С мячом:</b> стрелка от игрока — дриблинг (круг меньше). Клик по партнёру — меню пасов: низом, разрез, короткий и длинный навес, пас + финт и др. Для пасов «в зону» выберите точку: в красном круге партнёр примет мяч сразу, а между красным кругом и белым пунктиром мяч ляжет в свободной зоне. Партнёр побежит к нему и сможет подобрать следующим ходом, но соперник тоже может успеть. Двойной клик по партнёру — быстрый пас низом. Выносливости нет: после длинного финта игрок оглушён и следующий ход почти не двигается.</li>
+        <li><b>Удар:</b> кнопка «Удар» (<kbd>S</kbd>) → тип удара → тяните прицел к воротам. Оранжевый конус показывает точность модели. Исход удара разыгрывается по показанным шансам: гол, сейв или мимо. Вблизи ворот (меньше половины штрафной) мяч всегда летит в створ — решает только вратарь. Чем дальше, острее угол и сильнее давление защитника, тем шире конус. Тяните от игрока — сначала ведение, потом удар.</li>
+        <li><b>Приём мяча:</b> если мяч у партнёра, в панели действий выберите, что сделать, когда пас придёт к вам: <b>приём на ход</b> (первым касанием уйти в выбранную точку), <b>в одно касание</b> (сразу отдать партнёру), <b>пропустить мяч</b> (к партнёру за спиной или в зону, куда вы убегаете — опекун «покупается»), <b>перебросить</b> (через плотного защитника), <b>удар с лёта / головой</b> (сразу пробить по воротам: кликните точку в створе; если пас верхом — головой). Фиолетовая стрелка показывает приём. Чем выше уровень, тем больше приёмов.</li>
         <li><b>Пас:</b> красное пятно у адресата — куда может прийти мяч, белый пунктир — где партнёр с ним справится. Если пятно больше круга, модель оценивает пас как менее точный: мяч пройдёт мимо игрока.</li>
         <li><b>После хода</b> справа сверху на поле появляется панель «Как можно было лучше»: ваш ход, лучший вариант, цена ошибки и главная причина оценки. Её можно свернуть.</li>
         <li><b>Оборона:</b> кликните по сопернику — меню: <b>прессинг</b> (вплотную к владельцу мяча), <b>сдерживать</b> (между ним и воротами на дистанции), <b>подкат</b>, <b>опека</b> (рядом с соперником со стороны своих ворот), <b>перекрыть пас</b> (встать на линию от владельца мяча к нему). Красный пунктир показывает самые опасные варианты паса соперника.</li>
@@ -2464,7 +2769,7 @@ ${remoteSettings()}
       <h3>Режим «Тренер»</h3>
       <p>Вы командуете <b>всеми</b> своими игроками, ИИ играет только за соперника. Тяните стрелку от любого своего игрока — это приказ ему. Клик по игроку — выбрать его (<kbd>Tab</kbd> — следующий), выбранный обведён жёлтым. Когда выбран владелец мяча, клик по партнёру открывает меню пасов (там же кнопка «Выбрать», чтобы дать партнёру забег). Пас «в ноги» идёт туда, куда бежит партнёр по вашему приказу, — так строятся комбинации. <kbd>Shift</kbd>+стрелка двигает всю линию игрока (защиту, полузащиту, атаку), <kbd>Ctrl</kbd>+стрелка — всех полевых.</p>
       <p>Перед матчем выберите, что делают игроки без приказа: <b>стоят на месте</b> (полный контроль, оценивается каждый) или <b>держат позицию сами</b> (играют как ИИ и не оцениваются). Каждый приказ оценивается так же, как в обычном режиме, — относительно лучшего хода этого игрока при ваших приказах остальным. Ход команды — средняя точность (владелец мяча считается дважды). Все рейтинговые режимы используют единый рейтинг.</p>
-<h3>Новая тактика и защита</h3><p>Панель «Тактика» задаёт темп и общую оборону. Рывки и темп влияют только на тренировочную модель движения. Турнирная система выносливости отключена. «Сдерживать и страховать» распределяет опеку, «Прессинг и опека» посылает ближних к мячу. Любую стрелку можно поправить. Переключатель групп заменяет Shift/Ctrl на телефоне. Зоны с вашей схемы зеркально показаны у чужих ворот.</p><h3>Комбинации тренера</h3><p>Кнопка «Спланировать комбинацию» позволяет задать до четырёх фаз на поле. В каждой фазе задайте пас, приём и забеги игроков, затем нажмите «Следующая фаза». Это схема успешного исполнения, а не прогноз действий соперника. Сохраните комбинацию и выполняйте фазы клавишей Enter. Между ходами приказы можно менять; при потере мяча, другом получателе или стандарте цепочка прекращается. «Назад» возвращает к предыдущей фазе для исправлений.</p>
+<h3>Новая тактика и защита</h3><p>Панель «Тактика» задаёт общую оборону. Выносливости и темпа в игре нет — это шахматы в стиле футбола. «Сдерживать и страховать» распределяет опеку, «Прессинг и опека» посылает ближних к мячу. Любую стрелку можно поправить. Переключатель групп заменяет Shift/Ctrl на телефоне. Зоны с вашей схемы зеркально показаны у чужих ворот.</p><h3>Комбинации тренера</h3><p>Кнопка «Спланировать комбинацию» позволяет задать до четырёх фаз на поле. В каждой фазе задайте пас, приём и забеги игроков, затем нажмите «Следующая фаза». Это схема успешного исполнения, а не прогноз действий соперника. Сохраните комбинацию и выполняйте фазы клавишей Enter. Между ходами приказы можно менять; при потере мяча, другом получателе или стандарте цепочка прекращается. «Назад» возвращает к предыдущей фазе для исправлений.</p>
       <h3>Задачи, карьера, разбор</h3>
       <ul>
         <li><b>🧩 Задачи</b> — позиции из матчей, где есть один явно сильный ход. Один ход — решено, если он оценён как «Лучший» или выше. У задач свой рейтинг и серии; подбираются под ваш уровень.</li>
@@ -2484,7 +2789,7 @@ ${remoteSettings()}
       <h3>Откат хода</h3>
       <p>Кнопка «↶ Отменить прошлый ход» (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) или «↶ Переходить» в панели «Как можно было лучше» возвращает позицию до последнего хода вместе с вашими стрелками — можно сыграть иначе. Откатить можно только один, последний ход. При повторении того же хода результат будет тем же, а матч с откатами не меняет рейтинг Эло.</p>
       <h3>Как оценивается ход</h3>
-      <p>ИИ-движок перебирает все доступные вам варианты (десятки точек на поле, все пасы, удары и финты) и считает для каждого <b>результат наиболее вероятного исхода</b> — с учётом позиции, перехвата, отбора и сейва. Ваш ход сравнивается с лучшим. Оценка использует то же правило выбора исхода, что и матч. Правильный ответ показывается только после хода.</p>
+      <p>ИИ-движок перебирает все доступные вам варианты (десятки точек на поле, все пасы, удары и финты) и считает для каждого результат — с учётом позиции, перехвата, отбора и сейва; там, где в матче бросается монетка (удар, единоборство 50 на 50), — по матожиданию. Ваш ход сравнивается с лучшим. Правильный ответ показывается только после хода.</p>
       <table>${rows}</table>
       <p>С мячом не обязательно пасовать: обыгрыш оценивается высоко, если он уместен. Но если партнёр был в лучшей позиции — его нужно было «реализовать». Партнёры-ИИ всегда отдают мяч тому, кто в лучшей позиции прямо сейчас, и не помнят ваших прошлых решений.</p>
       <p>Оценка учитывает вашу <b>роль</b>: вратарь, убежавший в атаку, или защитник, бросивший зону, получат низкие оценки.</p>
@@ -2725,9 +3030,9 @@ ${remoteSettings()}
 
   function tacticsPanel(){
     if(!team()||!FC.Tactics)return '';
-    const m=UI.match,t=m.tactics||{tempo:'balanced',defense:'balanced'},p=m.players[cu()];
-    return `<details class="tactics-panel" ${UI.tacticsOpen?'open':''}><summary>Тактика · ${FC.Tactics.tempo[t.tempo].name} · запас сил ${Math.round(p?.stamina??100)}%</summary>
-      <div class="act-row"><span class="lbl">Темп: рывки быстрее, но расходуют силы</span>${Object.entries(FC.Tactics.tempo).map(([k,v])=>`<button data-tempo="${k}" class="${t.tempo===k?'on':''}">${v.name}</button>`).join('')}</div>
+    const m=UI.match,t=m.tactics||{defense:'balanced'};
+    const dn={compact:'сдерживать',press:'прессинг'}[t.defense];
+    return `<details class="tactics-panel" ${UI.tacticsOpen?'open':''}><summary>Тактика${dn?' · '+dn:''} · зоны и группы</summary>
       <div class="act-row"><span class="lbl">Командная защита</span><button data-defend="compact">Сдерживать и страховать</button><button data-defend="press">Прессинг и опека</button></div>
       <div class="act-row"><label class="lbl" for="moveGroup">Передвигать пальцем</label><select id="moveGroup"><option value="one">Одного игрока</option><option value="line">Всю линию</option><option value="all">Всех полевых</option></select></div>
       <div class="act-row"><label class="lbl" for="zoneMove">Открыться в зону у чужих ворот</label><select id="zoneMove"><option value="">Выберите зону</option>${(FC.Tactics.namedZones||FC.Tactics.zones).map((z,i)=>`<option value="${i}">${esc(z.n!=null?z.n:z[0])}</option>`).join('')}</select></div>
@@ -2736,7 +3041,6 @@ ${remoteSettings()}
   function bindTactics(){
     if(!team())return;
     const details=$('actions').querySelector('.tactics-panel');if(details)details.ontoggle=()=>UI.tacticsOpen=details.open;
-    $('actions').querySelectorAll('[data-tempo]').forEach(b=>b.onclick=()=>{UI.match.tactics.tempo=b.dataset.tempo;UI._W=null;renderActions();UI.dirty=true;});
     $('actions').querySelectorAll('[data-defend]').forEach(b=>b.onclick=()=>{
       const m=UI.match;if(m.ball.owner>=0&&m.players[m.ball.owner].team===m.userTeam){toast('Командная защита доступна при мяче соперника или ничейном мяче');return;}
       m.tactics.defense=b.dataset.defend;UI._W=null;

@@ -224,6 +224,97 @@
       } else this.arrowHead(sx, sy, X1, Y1, color, hs);
       g.restore();
     }
+    // Ломаная стрелка: pts — точки в метрах [[x,y], ...] (старт, изгибы, цель).
+    // Волна/пунктир как у обычной стрелки, наконечник — на последнем отрезке.
+    polyArrow(pts, color, opt) {
+      if (!pts || pts.length < 2) return;
+      if (pts.length === 2) { this.arrow(pts[0][0], pts[0][1], pts[1][0], pts[1][1], color, opt); return; }
+      opt = opt || {};
+      const g = this.ctx, P = pts.map((p) => [this.X(p[0]), this.Y(p[1])]);
+      const w = opt.width || 3, hs = opt.head || 11 + w;
+      // обрезка начала (у фишки игрока) и конца (под наконечник)
+      const n = P.length;
+      const d0 = Math.hypot(P[1][0] - P[0][0], P[1][1] - P[0][1]) || 1;
+      const t0 = Math.min(opt.trimStart || 0, d0 * 0.9);
+      P[0] = [P[0][0] + (P[1][0] - P[0][0]) / d0 * t0, P[0][1] + (P[1][1] - P[0][1]) / d0 * t0];
+      const dl = Math.hypot(P[n - 1][0] - P[n - 2][0], P[n - 1][1] - P[n - 2][1]) || 1;
+      const tip = P[n - 1].slice();
+      const cut = Math.min(hs * 0.6, dl * 0.9);
+      P[n - 1] = [tip[0] - (tip[0] - P[n - 2][0]) / dl * cut, tip[1] - (tip[1] - P[n - 2][1]) / dl * cut];
+      g.save();
+      g.globalAlpha = opt.alpha != null ? opt.alpha : 1;
+      g.strokeStyle = color; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round';
+      if (opt.dash) g.setLineDash(opt.dash);
+      g.beginPath(); g.moveTo(P[0][0], P[0][1]);
+      for (let k = 1; k < n; k++) {
+        const a = P[k - 1], b = P[k], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (opt.wavy && len > 6) {
+          const steps = Math.max(4, Math.floor(len / 6)), amp = Math.min(5, w + 2);
+          const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len;
+          for (let i = 1; i <= steps; i++) {
+            const t = i / steps, o = i === steps ? 0 : Math.sin(t * steps * Math.PI / 1.5) * amp;
+            g.lineTo(a[0] + (b[0] - a[0]) * t - uy * o, a[1] + (b[1] - a[1]) * t + ux * o);
+          }
+        } else g.lineTo(b[0], b[1]);
+      }
+      g.stroke();
+      g.setLineDash([]);
+      this.arrowHead(P[n - 2][0], P[n - 2][1], tip[0], tip[1], color, hs);
+      g.restore();
+    }
+    // Ручки изгиба стрелки: середины отрезков (полые) и точки изгиба (залитые), в метрах.
+    pathHandles(mids, bends, color) {
+      const g = this.ctx;
+      g.save();
+      for (const p of mids) {
+        g.beginPath(); g.arc(this.X(p[0]), this.Y(p[1]), 5, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(255,255,255,0.92)'; g.fill();
+        g.lineWidth = 2; g.strokeStyle = color; g.stroke();
+      }
+      for (const p of bends) {
+        g.beginPath(); g.arc(this.X(p[0]), this.Y(p[1]), 6.5, 0, Math.PI * 2);
+        g.fillStyle = color; g.fill();
+        g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke();
+      }
+      g.restore();
+    }
+    // Колыхание сетки ворот после гола: x — линия ворот (0 или L), y — куда влетел мяч, k — 0..1.
+    netRipple(x, y, k) {
+      if (!(k > 0)) return;
+      const g = this.ctx, m = this.m, s = this.s, cy = m.W / 2;
+      const gd = Math.max(1.0, m.goalW * 0.22), dir = x > m.L / 2 ? 1 : -1;
+      const y0 = cy - m.goalW / 2, y1 = cy + m.goalW / 2;
+      const step = Math.max(4, s * 0.5) / s;
+      g.save();
+      g.strokeStyle = 'rgba(255,255,255,' + (0.35 + 0.5 * k).toFixed(2) + ')'; g.lineWidth = 1.4;
+      g.beginPath();
+      // вертикали сетки выгибаются наружу около точки попадания
+      const bulge = (yy) => dir * gd * 0.55 * k * Math.exp(-Math.pow((yy - y) / Math.max(0.6, m.goalW * 0.25), 2));
+      for (let xx = 0.25; xx <= gd + 1e-6; xx += step) {
+        g.moveTo(this.X(x + dir * xx), this.Y(y0));
+        for (let yy = y0; yy <= y1 + 1e-6; yy += step * 0.5) g.lineTo(this.X(x + dir * xx + bulge(yy) * (xx / gd)), this.Y(yy));
+      }
+      g.stroke();
+      g.restore();
+    }
+    // Звёздочки над головой оглушённого игрока (X, Y — пиксели центра фишки).
+    stars(X, Y, r, t) {
+      const g = this.ctx;
+      g.save();
+      g.fillStyle = '#ffd21a'; g.strokeStyle = '#7a5a00'; g.lineWidth = 1;
+      for (let k = 0; k < 3; k++) {
+        const a = (t || 0) * Math.PI * 2 + k * Math.PI * 2 / 3;
+        const sx = X + Math.cos(a) * r * 0.9, sy = Y - r - 4 + Math.sin(a) * r * 0.3;
+        const R = Math.max(2.5, r * 0.26);
+        g.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const rr = i % 2 ? R * 0.45 : R, b = -Math.PI / 2 + i * Math.PI / 5;
+          i ? g.lineTo(sx + Math.cos(b) * rr, sy + Math.sin(b) * rr) : g.moveTo(sx + Math.cos(b) * rr, sy + Math.sin(b) * rr);
+        }
+        g.closePath(); g.fill(); g.stroke();
+      }
+      g.restore();
+    }
     circleW(x, y, r, stroke, fill, dash) {
       const g = this.ctx;
       g.save();
@@ -253,12 +344,28 @@
       g.fillText(text, X, Y);
       g.restore();
     }
+    // opt.fx — эффект действия: { ox, oy (сдвиг в пикселях), scale, rot (поворот номера),
+    // sx, sy, ang (растяжение фишки вдоль ang: подкат, прыжок), dust, gloves, q (0..1 — «?»), stars (фаза) }.
+    // opt.stun — оглушён на ход (звёздочки вместо красного крестика); opt.stars === false — звёздочки пока не рисовать.
     player(p, x, y, opt) {
-      const g = this.ctx, r = this.pr;
-      const X = this.X(x), Y = this.Y(y);
+      const g = this.ctx;
       opt = opt || {};
+      const f = opt.fx || null;
+      const r = this.pr * (f && f.scale ? f.scale : 1);
+      const X = this.X(x) + (f && f.ox || 0), Y = this.Y(y) + (f && f.oy || 0);
       g.save();
       if (opt.alpha != null) g.globalAlpha = opt.alpha;
+      if (f && f.dust) {
+        // пыль от подката: точки позади игрока
+        g.fillStyle = 'rgba(214,196,150,0.55)';
+        const ca = Math.cos(f.ang || 0), sa = Math.sin(f.ang || 0);
+        for (let k = 1; k <= 6; k++) {
+          const d = r * (0.8 + k * 0.45), j = ((k * 37) % 7 - 3) * r * 0.12;
+          g.globalAlpha = (opt.alpha != null ? opt.alpha : 1) * f.dust * (1 - k / 7);
+          g.beginPath(); g.arc(X - ca * d - sa * j, Y - sa * d + ca * j, r * (0.18 + k * 0.03), 0, Math.PI * 2); g.fill();
+        }
+        g.globalAlpha = opt.alpha != null ? opt.alpha : 1;
+      }
       if (opt.highlight) {
         g.beginPath(); g.arc(X, Y, r + 6, 0, Math.PI * 2);
         g.fillStyle = 'rgba(255,255,255,0.35)'; g.fill();
@@ -267,18 +374,44 @@
         g.beginPath(); g.arc(X, Y, r + 4, 0, Math.PI * 2);
         g.strokeStyle = C.user; g.lineWidth = 4; g.stroke();
       }
-      g.beginPath(); g.arc(X, Y, r, 0, Math.PI * 2);
+      g.save();
+      g.translate(X, Y);
+      if (f && (f.sx || f.sy)) { g.rotate(f.ang || 0); g.scale(f.sx || 1, f.sy || 1); }
+      g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2);
+      g.restore();
       g.fillStyle = p.team === 0 ? '#fdfdfd' : C.dark; g.fill();
       g.lineWidth = 2; g.strokeStyle = p.team === 0 ? '#1d1d1d' : '#0d0d0d'; g.stroke();
-      if (p.down) {
+      if (f && f.gloves) {
+        // перчатки вратаря в прыжке — на переднем крае
+        const ca = Math.cos(f.ang || 0), sa = Math.sin(f.ang || 0), d = r * (f.sx || 1) * 0.95;
+        g.fillStyle = '#ffd21a'; g.strokeStyle = '#333'; g.lineWidth = 1.2;
+        for (const side of [-1, 1]) {
+          g.beginPath(); g.arc(X + ca * d - sa * side * r * 0.45, Y + sa * d + ca * side * r * 0.45, Math.max(2.5, r * 0.28), 0, Math.PI * 2); g.fill(); g.stroke();
+        }
+      }
+      if (p.down && !opt.stun) {
         g.strokeStyle = '#d33'; g.lineWidth = 2.5;
         g.beginPath(); g.moveTo(X - r * 0.6, Y - r * 0.6); g.lineTo(X + r * 0.6, Y + r * 0.6); g.stroke();
       }
+      g.save();
+      g.translate(X, Y + 1);
+      if (f && f.rot) g.rotate(f.rot);
       g.font = '700 ' + Math.round(r * 1.05) + 'px "Segoe UI", Roboto, Arial, sans-serif';
       g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillStyle = p.team === 0 ? '#111' : '#fff';
-      g.fillText(String(p.num), X, Y + 1);
+      g.fillText(String(p.num), 0, 0);
       g.restore();
+      g.restore();
+      if ((opt.stun && opt.stars !== false) || (f && f.stars != null)) this.stars(X, Y, r, f && f.stars != null ? f.stars : 0);
+      if (f && f.q > 0) {
+        // соперник «купился» на финт: жёлтый вопрос над головой
+        const sz = Math.round(r * (1 + 0.35 * f.q));
+        g.save(); g.globalAlpha = Math.min(1, f.q * 1.6);
+        g.font = '900 ' + sz + 'px "Segoe UI", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.lineWidth = 3; g.strokeStyle = '#3a2a00'; g.strokeText('?', X + r * 0.9, Y - r * 1.25);
+        g.fillStyle = '#ffd21a'; g.fillText('?', X + r * 0.9, Y - r * 1.25);
+        g.restore();
+      }
       // позиция по-английски над головой (GK, CB, ST…)
       let top = Y - r - 8;
       if (opt.labels && FC.ROLES[p.role]) {

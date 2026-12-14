@@ -61,12 +61,21 @@
       return o;
     }
     if (b.kind === 'dribble' || b.kind === 'hold') {
-      return { kind: b.kind, dtype: ars.dribble.includes(b.dtype) ? b.dtype : 'carry', tx: num(b.tx, p.x), ty: num(b.ty, p.y) };
+      const o = { kind: b.kind, dtype: ars.dribble.includes(b.dtype) ? b.dtype : 'carry', tx: num(b.tx, p.x), ty: num(b.ty, p.y) };
+      const v = cleanVia(m, b.via); if (v && b.kind === 'dribble') o.via = v;
+      return o;
     }
     return null;
   }
+  // точки изгиба пути: не больше двух, внутри поля
+  function cleanVia(m, via) {
+    if (!Array.isArray(via) || !via.length) return null;
+    const out = via.slice(0, 2).filter((q) => q && isNum(q.x) && isNum(q.y)).map((q) => ({ x: M.clamp(q.x, 0, m.L), y: M.clamp(q.y, 0, m.W) }));
+    return out.length ? out : null;
+  }
   function cleanAct(match, i, a) {
     const p = match.players[i], o = { tx: num(a.tx, p.x), ty: num(a.ty, p.y) };
+    const v = cleanVia(match.m, a.via); if (v) o.via = v;
     const b = cleanBall(match, i, a.ball); if (b) o.ball = b;
     if (a.slide === true) o.slide = true;
     if (a.slide === true && a.slideOut === true) o.slideOut = true;
@@ -76,7 +85,8 @@
     const r = a.recv;
     if (r && match.lvl.arsenal.recv.includes(r.type)) {
       const mate = Number.isInteger(r.to) && r.to !== i && match.players[r.to] && match.players[r.to].team === p.team;
-      if (mate) o.recv = { type: r.type, to: r.to };
+      if (r.type === 'volley') o.recv = { type: 'volley', aimY: M.clamp(num(r.aimY, match.m.W / 2), match.m.W / 2 - match.m.goalW / 2, match.m.W / 2 + match.m.goalW / 2) };
+      else if (mate) o.recv = { type: r.type, to: r.to };
       else if (isNum(r.dx) && isNum(r.dy)) o.recv = { type: r.type, dx: r.dx, dy: r.dy };
     }
     return o;
@@ -99,7 +109,7 @@
     const stats = {};
     for (const k of Object.keys(match.stats)) stats[k] = pair(s.stats && s.stats[k]);
     return {
-      players: s.players.map((p) => ({ x: M.clamp(num(p.x), 0, m.L), y: M.clamp(num(p.y), 0, m.W), down: p.down ? 1 : 0, stamina: M.clamp(num(p.stamina, 100), 0, 100) })),
+      players: s.players.map((p) => ({ x: M.clamp(num(p.x), 0, m.L), y: M.clamp(num(p.y), 0, m.W), down: p.down ? 1 : 0, stunned: p.stunned ? 1 : 0, stamina: 100 })),
       ball: { owner: idx(s.ball.owner), x: num(s.ball.x), y: num(s.ball.y) },
       score: pair(s.score), turn: Math.max(0, Math.floor(num(s.turn))), over: s.over === true,
       restart: s.restart && ['throw', 'goalkick', 'gk', 'corner', 'kick', 'free'].includes(s.restart.type) ? { type: s.restart.type, team: s.restart.team === 1 ? 1 : 0 } : null,
@@ -128,6 +138,8 @@
           return o;
         }),
         owner: Number.isInteger(pk.anim.owner) && pk.anim.owner < n ? pk.anim.owner : -1,
+        fx: Array.isArray(pk.anim.fx) ? pk.anim.fx.slice(0, 24).filter((f) => f && typeof f.kind === 'string').map((f) => ({ t: M.clamp(num(f.t), 0, 1), kind: String(f.kind).slice(0, 12), i: Number.isInteger(f.i) && f.i >= 0 && f.i < n ? f.i : -1, x: num(f.x), y: num(f.y), dx: num(f.dx), dy: num(f.dy) })) : null,
+        paths: pk.anim.paths && typeof pk.anim.paths === 'object' ? Object.fromEntries(Object.entries(pk.anim.paths).filter(([k, v]) => Number.isInteger(+k) && +k >= 0 && +k < n && Array.isArray(v)).map(([k, v]) => [k, v.slice(0, 4).map((q) => [num(q && q[0]), num(q && q[1])])])) : null,
         arrive: pk.anim.arrive && typeof pk.anim.arrive === 'object' ? Object.fromEntries(Object.entries(pk.anim.arrive).filter(([k, v]) => Number.isInteger(+k) && +k >= 0 && +k < n && isNum(v)).map(([k, v]) => [k, M.clamp(v, 0.05, 1)])) : null
       },
       goalFor: pk.goalFor === 0 || pk.goalFor === 1 ? pk.goalFor : -1,
@@ -138,7 +150,7 @@
 
   // ------------------------------------------------------------ розыгрыш
   D.snapshot = (match) => copy({
-    players: match.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stamina: p.stamina == null ? 100 : p.stamina })),
+    players: match.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stunned: p.stunned ? 1 : 0, stamina: 100 })),
     ball: match.ball, score: match.score, turn: match.turn, over: match.over,
     restart: match.restart, pendingReturn: match.pendingReturn, stats: match.stats
   });
@@ -171,7 +183,7 @@
     const arr = (v) => Array.from(v);
     const common = copy({
       orders, graded, acts: plan.acts.map((a) => [a.tx, a.ty]), tactics: tc, goalFor: res.goalFor,
-      anim: { from: { x: arr(res.anim.from.x), y: arr(res.anim.from.y) }, to: { x: arr(res.anim.to.x), y: arr(res.anim.to.y) }, ball: res.anim.ball, owner: res.anim.owner, arrive: res.anim.arrive },
+      anim: { from: { x: arr(res.anim.from.x), y: arr(res.anim.from.y) }, to: { x: arr(res.anim.to.x), y: arr(res.anim.to.y) }, ball: res.anim.ball, owner: res.anim.owner, arrive: res.anim.arrive, fx: res.anim.fx, paths: res.anim.paths },
       act: res.act && (res.act.kind === 'pass' || res.act.kind === 'shot') ? { kind: res.act.kind, type: res.act.type } : null,
       via: !!(res.o && res.o.via), state: D.snapshot(white)
     });

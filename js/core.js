@@ -197,7 +197,8 @@
     touch: { name: 'Приём на ход', short: 'на ход', done: 'приём на ход', pick: 'point', desc: 'Первым касанием убрать мяч в выбранную сторону (кликните точку): выигрываете время и метры, но рядом с соперником можно потерять мяч.' },
     onetouch: { name: 'В одно касание', short: '1 касание', done: 'в одно касание', pick: 'mate', desc: 'Сразу отдать мяч партнёру, не останавливая (кликните по партнёру): защита не успевает перестроиться, но пас менее точный.' },
     dummy: { name: 'Пропустить мяч', short: 'пропуск', done: 'пропуск', pick: 'both', desc: 'Не трогать мяч: он катится дальше — к партнёру за спиной (клик по партнёру) или в свободную зону, куда вы убегаете (клик в точку). Обманывает опекуна.' },
-    flick: { name: 'Перебросить', short: 'переброс', done: 'переброс', pick: 'point', desc: 'Подбросить мяч через плотно стоящего защитника и убежать за спину (кликните точку). Эффектно, но рискованно.' }
+    flick: { name: 'Перебросить', short: 'переброс', done: 'переброс', pick: 'point', desc: 'Подбросить мяч через плотно стоящего защитника и убежать за спину (кликните точку). Эффектно, но рискованно.' },
+    volley: { name: 'Удар с лёта / головой', short: 'удар', done: 'удар с лёта', pick: 'aim', desc: 'Если пас придёт к вам — сразу бить по воротам (кликните точку в воротах). На навес — головой: удар слабее, но в упор почти всегда в створ. На пас низом — с лёта: сильно, но неточно. Защитник рядом может выиграть борьбу за мяч.' }
   };
   FC.SHOT_TYPES = {
     power: { name: 'Подъёмом', v: 27, sig: 0.1, high: 0.08, block: 1.0, gkReach: 1.0, desc: 'Мощно: вратарь едва успевает среагировать, но разброс большой.' },
@@ -206,7 +207,10 @@
     toe: { name: 'Пыром', v: 25, sig: 0.085, high: 0.07, block: 0.85, gkReach: 0.9, gkReact: 0.12, press: 0.45, desc: 'Без замаха: прессинг почти не мешает, вратарь не успевает «прочитать» удар.' },
     trivela: { name: 'Тривела', v: 24, sig: 0.066, high: 0.05, block: 0.55, gkReach: 0.94, wide: true, desc: 'Внешней стороной с подкруткой: обходит блок, хороша с острого угла.' },
     chip: { name: 'Парашют', v: 13, sig: 0.06, high: 0.0, block: 0.15, chip: true, desc: 'Перекинуть вратаря. Отлично, если он вышел далеко, и бесполезно, если стоит в воротах.' },
-    feintShot: { name: 'Финт + удар', v: 24, sig: 0.055, high: 0.04, block: 0.4, gkReach: 0.92, feint: true, desc: 'Ложный замах и шаг в сторону с мячом: ближайший защитник «покупается» и стоит, вы уходите с линии удара и бьёте с новой точки (её можно задать, потянув от игрока). Защитник не блокирует, вратарь реагирует хуже, а вратарь в прыжке уже не успевает вернуться.' }
+    feintShot: { name: 'Финт + удар', v: 24, sig: 0.055, high: 0.04, block: 0.4, gkReach: 0.92, feint: true, desc: 'Ложный замах и шаг в сторону с мячом: ближайший защитник «покупается» и стоит, вы уходите с линии удара и бьёте с новой точки (её можно задать, потянув от игрока). Защитник не блокирует, вратарь реагирует хуже, а вратарь в прыжке уже не успевает вернуться.' },
+    // служебные — удар сразу после приёма (в кнопках ударов не показываются)
+    header: { name: 'Головой', v: 15, sig: 0.07, high: 0.05, block: 0.6, gkReach: 1.0, hidden: true, desc: 'Удар головой после навеса.' },
+    volley: { name: 'С лёта', v: 26, sig: 0.09, high: 0.09, block: 0.9, gkReach: 0.95, gkReact: 0.04, hidden: true, desc: 'Удар с лёта после паса.' }
   };
   // Калибровка вратаря: базовый охват, скорость прыжка, реакция, максимальный охват.
   FC.SHOTCAL = { base: 1.5, dive: 4.4, react: 0.18, maxR: 4.0, cap: 0.95, soft: 0.33 };
@@ -224,7 +228,7 @@
     roulette: { name: 'Рулетка', rK: 0.6, beat: 1, second: 0.25, desc: 'Разворот с мячом на коротком отрезке (60%): первого соперника проходите всегда, второй отбирает только в 1 случае из 4.' },
     elastico: { name: 'Эластико', rK: 1.0, beat: 1, desc: 'Финт на полную длину ведения: первого соперника проходите всегда. Только для нападающих.' },
     rainbow: { name: 'Радуга', rK: 1.0, rainbow: true, desc: 'Перебросить мяч через себя и соперника: все соперники перед вами обыграны, но если кто-то был рядом — в 1 случае из 3 мяч приземляется ничейным. Соперник сзади может отобрать (50/50).' },
-    longFeint: { name: 'Длинный финт', rK: 1.6, beat: 1, stun: 1, desc: 'Серия финтов на скорости: самое длинное ведение (160%), первого соперника на пути вы проходите всегда. После выполнения игрок оглушён на следующий ход.' }
+    longFeint: { name: 'Длинный финт', rK: 1.6, beat: 1, stun: true, desc: 'Серия финтов на скорости: самое длинное ведение (160%), первого соперника на пути вы проходите всегда. Цена — игрок выдыхается: следующий ход он оглушён и почти не двигается.' }
   };
 
   // ---------------------------------------------------------------- levels
@@ -241,19 +245,19 @@
       id: 'rook', name: 'Ладья', icon: '♜', tag: 'Полупрофи', elo: 1400,
       desc: 'Соперник держит структуру, но иногда ошибается. Открываются финты, прострелы и подкаты.',
       opp: { temp: 0.016, noise: 1.6, cand: 2, skill: { pass: 1.12, intercept: 0.92, tackle: 0.92, gk: 0.95, shot: 1.12 } },
-      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long'], shot: ['power', 'placed', 'sidefoot', 'toe'], dribble: ['carry', 'knock', 'feint'], slide: true, recv: ['touch', 'onetouch', 'dummy'] }
+      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long'], shot: ['power', 'placed', 'sidefoot', 'toe'], dribble: ['carry', 'knock', 'feint'], slide: true, recv: ['touch', 'onetouch', 'dummy', 'volley'] }
     },
     queen: {
       id: 'queen', name: 'Ферзь', icon: '♛', tag: 'Элита', elo: 1900,
       desc: 'Сильный соперник: прессинг, перекрытие линий, точные передачи. Доступны стенка, короткий навес, парашют и тривела.',
       opp: { search: 1, temp: 0.006, noise: 0.7, cand: 3, skill: { pass: 1.0, intercept: 1.0, tackle: 1.0, gk: 1.0, shot: 1.0 } },
-      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long', 'onetwo', 'chip'], shot: ['power', 'placed', 'sidefoot', 'toe', 'trivela', 'chip'], dribble: ['carry', 'knock', 'feint', 'roulette', 'longFeint'], slide: true, recv: ['touch', 'onetouch', 'dummy', 'flick'] }
+      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long', 'onetwo', 'chip'], shot: ['power', 'placed', 'sidefoot', 'toe', 'trivela', 'chip'], dribble: ['carry', 'knock', 'feint', 'roulette', 'longFeint'], slide: true, recv: ['touch', 'onetouch', 'dummy', 'flick', 'volley'] }
     },
     oracle: {
       id: 'oracle', name: 'Оракул', icon: '♚', tag: 'Глубокий расчёт', elo: 2600,
       desc: 'ИИ проверяет ответы соперника и продолжение атаки. Полный арсенал, включая пас пяткой и финт перед ударом.',
       opp: { search: 2, temp: 0, noise: 0, cand: 3, skill: { pass: 0.9, intercept: 1.1, tackle: 1.08, gk: 1.08, shot: 0.9 } },
-      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long', 'onetwo', 'chip', 'backheel'], shot: ['power', 'placed', 'sidefoot', 'toe', 'trivela', 'chip', 'feintShot'], dribble: ['carry', 'knock', 'feint', 'roulette', 'elastico', 'rainbow', 'longFeint'], slide: true, recv: ['touch', 'onetouch', 'dummy', 'flick'] }
+      arsenal: { pass: ['ground', 'through', 'lofted', 'feint', 'driven', 'long', 'onetwo', 'chip', 'backheel'], shot: ['power', 'placed', 'sidefoot', 'toe', 'trivela', 'chip', 'feintShot'], dribble: ['carry', 'knock', 'feint', 'roulette', 'elastico', 'rainbow', 'longFeint'], slide: true, recv: ['touch', 'onetouch', 'dummy', 'flick', 'volley'] }
     }
   };
   // ИИ партнёров по команде: всегда отдаёт мяч тому, кто в лучшей позиции (без памяти о прошлом).
