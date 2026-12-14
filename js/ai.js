@@ -64,6 +64,8 @@
     return [M.clamp(x, 0.3, W.L - 0.3), M.clamp(y, 0.3, W.Wd - 0.3)];
   };
   // Пас в свободную зону: точка дальше круга партнёра, но не дальше двух его ходов.
+  // Дальность паса по типу (метры).
+  AI.passLimit = (W, type) => { const T = FC.PASS_TYPES[type]; return (T.loft ? W.m.loftMax : W.m.passMax) * (T.maxK || 1); };
   AI.freeRadius = function (W, i) { const r = AI.radius(W, i); return r + (W.down[i] ? r / 0.35 : r); };
   AI.backward = (W, c, qx, px) => Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], px[c]) - 1;
 
@@ -124,15 +126,25 @@
   AI.ballOutcomes = function (W, S, c, a, restart, recvOf) {
     if (a.kind === 'shot') return Model.shotProbs(W, S, c, a.aimY, a.type);
     const r = a.to;
-    const qx = a.qx != null ? a.qx : S.ex[r], qy = a.qy != null ? a.qy : S.ey[r];
+    let qx = a.qx != null ? a.qx : S.ex[r], qy = a.qy != null ? a.qy : S.ey[r];
+    let free = !!a.free;
+    // жёсткая дальность (короткий навес): мяч не улетит дальше предела, куда бы ни убежал партнёр
+    const TH = FC.PASS_TYPES[a.type];
+    if (TH && TH.hardMax) {
+      const lim = AI.passLimit(W, a.type), dq = Math.hypot(qx - S.sx[c], qy - S.sy[c]);
+      if (dq > lim) {
+        qx = S.sx[c] + (qx - S.sx[c]) * lim / dq; qy = S.sy[c] + (qy - S.sy[c]) * lim / dq;
+        if (Math.hypot(S.ex[r] - qx, S.ey[r] - qy) > W.m.ctrlR) free = true;
+      }
+    }
     const offside = !(restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner');
     const T = FC.PASS_TYPES[a.type];
     const notBack = T.backheel ? !(Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], S.sx[c]) - 1) : false;
-    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free: !!a.free });
+    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free });
     if (T.oneTwo) { for (const o of outs) if (o.k === 'ok') o.ret = c; return outs; }
     let rv = a.recv !== undefined ? a.recv : (recvOf ? recvOf(r) : null);
     // навес на игрока у самых ворот: без другого приказа он сразу бьёт головой в дальний угол (так у всех — людей и ИИ)
-    if (rv == null && !a.free && r >= 0 && T.loft && (!restart || restart === 'corner' || restart === 'free')) {
+    if (rv == null && !free && r >= 0 && T.loft && (!restart || restart === 'corner' || restart === 'free')) {
       const t = W.team[c], gx = t === 0 ? W.L : 0;
       if (Math.hypot(gx - qx, W.Wd / 2 - qy) <= (W.m.sureD || 3) * 1.8) rv = { type: 'volley', aimY: W.Wd / 2 + (qy < W.Wd / 2 ? 1 : -1) * W.m.goalW * 0.36 };
     }

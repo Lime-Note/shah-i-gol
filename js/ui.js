@@ -1106,7 +1106,7 @@
         const x0 = k0.att != null ? px[k0.att] : k0.x, y0 = k0.att != null ? py[k0.att] : k0.y;
         const x = x0 + (k1.x - x0) * u, y = y0 + (k1.y - y0) * u;
         let lift = 0;
-        if (k1.loft) { const len = Math.hypot(k1.x - x0, k1.y - y0); lift = 4 * (k1.high ? Math.max(3.5, Math.min(9, len * 0.35)) : Math.min(7, len * 0.18)) * u * (1 - u); }
+        if (k1.loft) { const len = Math.hypot(k1.x - x0, k1.y - y0); lift = 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * u * (1 - u); }
         return { x, y, lift };
       }
     }
