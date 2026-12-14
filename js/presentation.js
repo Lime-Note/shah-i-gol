@@ -132,12 +132,11 @@
     }
     layer(edge,1.22); layer(mid,1); layer(hot,.32);
   }
-  function echo(g,style,t,side,num,tempo) {
+  function echo(g,style,t,side,num,tempo,angle) {
     const [,edge,mid,hot]=themes[style];
-    const fade=smooth(t/.26)*smooth((1-t)/.55);
+    const fade=(.7+.3*smooth(t/.12))*(.8+.2*smooth((1-t)/.1));
     g.save(); g.globalAlpha=fade*.88;
-    g.translate(-2.2*t,side*(.4+1.85*smooth(t/.67)));
-    g.save(); g.rotate(-side*.095);
+    g.save(); g.rotate(angle);
     for(let i=-1;i<=1;i++) {
       g.save(); g.translate(0,i*.55);
       g.rotate(i*.17);
@@ -153,7 +152,7 @@
     }
     g.restore();
     // Hollow, fading copy of the marker, kept behind all actual players.
-    g.globalAlpha*=smooth((.9-t)/.48);
+
     g.shadowColor=edge; g.shadowBlur=10;
     g.beginPath(); g.arc(0,0,.98,0,tau);
     g.fillStyle=mid; g.fill(); g.strokeStyle=edge; g.lineWidth=.11; g.stroke();
@@ -190,10 +189,7 @@
     if(style==='clean') return;
     const [,edge,mid,hot]=themes[style];
     g.save(); g.translate(R.X(x),R.Y(y)); g.rotate(Math.atan2(dy,dx)); g.scale(r,r);
-    if(fake) {
-      const second=double && t>.5;
-      echo(g,style,double?(t*2)%1:t,second?-foot:foot,player.num,rhythm/2);
-    }
+
     g.globalAlpha=.9*envelope; g.lineCap='round';
     if(spin || lob) {
       g.save(); g.scale(lob?1.9:1.55,lob ? .63:1.55);
@@ -221,14 +217,9 @@
       chip:'pearls', feint:'split', onetwo:'pairs', backheel:'hook',
       first:'flash', firstLoft:'wings', dummy:'gaps'
     },
-    shot: {
-      power:'blast', placed:'sight', sidefoot:'crescent', toe:'spike',
-      trivela:'helix', chip:'canopy', feintShot:'fork'
-    }
+
   };
-  function technique(kind,type) {
-    return kind==='shot' ? FC.SHOT_TYPES[type] : FC.PASS_TYPES[type];
-  }
+
   function flight(R,style,kind,type,u,start,end,pos,loft,high) {
     const shape=kicks[kind]?.[type];
     if(!shape || u<=0 || u>=1) return;
@@ -237,8 +228,7 @@
     if(pixels<1) return;
     const arc=high ? Math.max(3.5,Math.min(9,dist*.35)) : Math.min(7,dist*.18);
     const height=loft ? arc : 0;
-    const bend=({helix:-1.55, crescent:.78, sight:.32, hook:-.65})[shape]||0;
-    const offset=Math.min(pixels*.11,r*Math.abs(bend))*Math.sign(bend);
+    const offset=0;
     const path=v=>{
       const bow=4*v*(1-v);
       return [R.X(start.x+dx*v)-dy/dist*offset*bow,
@@ -250,7 +240,7 @@
     pos.lift=height*4*u*(1-u);
     if(style==='clean') return;
     const [,edge,mid,hot]=themes[style];
-    const length=({line:3,spike:2.7,blast:6.7,comet:7,helix:6,hook:3.7})[shape]||4.8;
+    const length=({line:3,comet:7,hook:3.7})[shape]||4.8;
     const span=Math.min(u,length*r/pixels);
     const prev=path(u-span*.06),angle=Math.atan2(Y-prev[1],X-prev[0]);
     const phase=tau*u;
@@ -268,18 +258,17 @@
       g.strokeStyle=color;g.lineWidth=Math.max(1,width*r);g.stroke();
     }
     const zero=()=>0;
-    const width=shape==='blast' ? .61:kind==='shot' ? .28:.19;
+    const width=.19;
     if(shape==='gaps') g.setLineDash([.34*r,.35*r]);
     ribbon(width+.12,zero,edge,true);
     ribbon(width,zero,mid,true);ribbon(width*.44,zero,hot);
     g.setLineDash([]);
     for(const sign of [-1,1]) {
       if(shape==='rails') ribbon(.105,()=>sign*.32,hot);
-      if(shape==='feather'||shape==='crescent')
-        ribbon(.13,f=>sign*Math.sin(Math.PI*f)*.42,shape==='crescent'?hot:mid,true);
-      if(shape==='crescent') break;
-      if(shape==='split'||shape==='fork'||shape==='helix')
-        ribbon(.15,f=>sign*(shape==='helix' ? .48*Math.sin(f*10-phase*2):f*f*(shape==='fork'?1.15:.66)),sign===1?mid:hot,true);
+      if(shape==='feather')
+        ribbon(.13,f=>sign*Math.sin(Math.PI*f)*.42,mid,true);
+
+      if(shape==='split') ribbon(.15,f=>sign*f*f*.66,sign===1?mid:hot,true);
     }
     if(shape==='pearls') {
       for(let j=1;j<=5;j++) {
@@ -308,16 +297,7 @@
       case 'arrows': for(let j=1;j<=3;j++) chevron(-size*j*.24,.34);break;
       case 'pairs': for(const k of [.29,.73]) {ring(-size*k,0,.24);ring(-size*k,0,.35,0,tau,mid);}break;
       case 'hook': ring(-size*.8,.46,.46,1.5,4.72);chevron(-size*.72,.29);break;
-      case 'canopy': ring(0,0,.88,-1.27,1.27);ring(0,0,1.13,-1,1,mid);break;
-      case 'sight':
-        ring(0,0,.81);
-        for(let j=0;j<4;j++){stroke([[.65,0],[1.08,0]]);g.rotate(Math.PI/2);}break;
-      case 'blast': case 'spike':
-        plume(g,style,u,size,shape==='blast' ? .59:.23,0);
-        if(shape==='blast') ring(-.58,0,.92,-1.46,1.46);
-        for(const s of [-1,1]) stroke([[-.17,s*.36],[-size*.8,s*.72]],.11);
-        break;
-      case 'wings': case 'flash': case 'feather': case 'fork':
+      case 'wings': case 'flash': case 'feather':
         for(const s of [-1,1]) for(let j=0;j<(shape==='feather'?4:2);j++) {
           const x=-.55-j*.56;
           stroke([[x,0],[x-.58,s*(shape==='wings' ? .86:.5)]],.13,j%2?mid:hot);
@@ -347,42 +327,69 @@
     if(t<=start.t||t>=end.t) return;
     const extra=second && type==='firstLoft';
     flight(R,style,act.kind,type,(t-start.t)/(end.t-start.t),start,end,pos,
-      end.loft||extra||(act.kind==='shot'&&type==='chip'),end.high||extra);
+      end.loft||extra,end.high||extra);
   }
-  view.kickLabel = function(ui,R) {
-    const act=ui.lastTurn?.motion || ui.anim?.act;
-    if(!kicks[act?.kind]?.[act.type]) return;
-    const label=(act.kind==='shot'?'Удар · ':'')+technique(act.kind,act.type).name;
-    const via=act.via==='onetouch' ? (FC.PASS_TYPES[act.type]?.loft?' ↗ 1 касание верхом':' → 1 касание') :
-      act.via==='dummy'?' → пропуск':'';
-    const g=R.ctx,style=FC.Profile.settings().dribbleStyle;
-    g.save();g.font='600 13px "Segoe UI", sans-serif';g.textAlign='center';g.textBaseline='middle';
-    const text=label+via,w=Math.min(R.cw-12,g.measureText(text).width+26);
-    g.translate(R.cw/2,18);
-    g.fillStyle='rgba(10,30,34,.91)';g.beginPath();if(g.roundRect) g.roundRect(-w/2,-13,w,26,12); else g.rect(-w/2,-13,w,26);g.fill();
-    g.fillStyle=themes[style||'flame']?.[2]||'#fff';g.beginPath();g.arc(-w/2+10,0,3,0,tau);g.fill();
-    g.fillStyle='#fff';g.fillText(text,4,0,w-23);g.restore();
-  };
-
-
-  view.stylePicker = function(settings) {
-    const row=document.createElement('div');
-    row.innerHTML='<div class="form-row"><label for="mlStyle">Стиль эффектов</label><select id="mlStyle"></select></div>'+
-      '<div class="form-row"><label for="mlMove">Пример</label><select id="mlMove"><option value="dribble:feint">Финт корпусом</option></select></div>'+
-      '<canvas width="720" height="210" style="display:block;width:100%;border-radius:12px" aria-label="Предпросмотр приёма"></canvas>'+
-      '<div class="form-row"><small class="note">Стиль общий для финтов, пасов и ударов. На исход хода не влияет.</small><button id="mlDemo">Повторить</button></div>';
-    const master=document.querySelector('[data-s="fx"]');
-    master.closest('.form-row').after(row);
-    const select=$('mlStyle'), canvas=row.querySelector('canvas'), g=canvas.getContext('2d');
-    for(const [id,[name]] of Object.entries(themes)) select.add(new Option(name,id));
-    select.value=Object.hasOwn(themes,settings.dribbleStyle)?settings.dribbleStyle:'flame';
-    const move=$('mlMove');
-    for(const kind of ['pass','shot']) {
-      const group=document.createElement('optgroup');
-      group.label=kind==='pass'?'Пасы':'Удары';
-      for(const type of Object.keys(kicks[kind])) group.append(new Option(technique(kind,type).name,kind+':'+type));
-      move.append(group);
+  // A decoy follows a different forward lane. Never modify the engine coordinates.
+  function decoy(R,style,p,t,start,end,pos,field) {
+    if(t<=0 || t>=1 || style==='clean') return false;
+    const dx=end.x-start.x,dy=end.y-start.y,len=Math.hypot(dx,dy);
+    if(!len) return false;
+    const unit=R.pr/R.s, spread=Math.min(4*unit,Math.max(2.4*unit,len*.52));
+    let best=-Infinity, target;
+    for(const sign of [1,-1]) {
+      const x=Math.max(0,Math.min(field.L,end.x-sign*dy/len*spread));
+      const y=Math.max(0,Math.min(field.W,end.y+sign*dx/len*spread));
+      const score=Math.hypot(x-end.x,y-end.y);
+      if(score>best) { best=score;target={x,y,sign}; }
     }
+    const a=Math.atan2(target.y-start.y,target.x-start.x);
+    const x=start.x+(target.x-start.x)*t,y=start.y+(target.y-start.y)*t;
+    const g=R.ctx;
+    g.save();g.translate(R.X(x),R.Y(y));g.scale(R.pr,R.pr);
+    echo(g,style,t,target.sign,p.num,1+(p.num%5)*.09,a);
+    g.restore();
+    const lead=unit*1.35*smooth(t/.12);
+    pos.x=Math.max(0,Math.min(field.L,x+lead*Math.cos(a)));
+    pos.y=Math.max(0,Math.min(field.W,y+lead*Math.sin(a)));
+    pos.lift=0;
+    return true;
+  }
+  const rewards=[[1250,'Пасы'],[1300,'Ведение и защита'],[1350,'Двойник'],[1400,'Разряд'],[1500,'Тушь']];
+  const required={flame:1250,clean:1250,arc:1400,brush:1500};
+  const peak=p=>Math.max(p.elo||0,p.bestFxElo||0);
+  function chosen(p) {
+    return Object.hasOwn(required,p.fxStyle)&&peak(p)>=required[p.fxStyle]?p.fxStyle:'flame';
+  }
+  function earned(ui,i) {
+    const turn=ui.lastTurn;
+    const cls=turn.team?turn.eval?.items?.find(it=>it.i===i)?.ev?.cls:
+      i===ui.match.userIdx?turn.eval?.cls:null;
+    return cls==='great'||cls==='brilliant';
+  }
+  function illusion(kind) {
+    return ['feint','roulette','longFeint','elastico'].includes(kind);
+  }
+
+  view.stylePicker = function() {
+    const p=FC.Profile.cur(), level=peak(p);
+    const row=document.createElement('div');
+    row.innerHTML='<div class="form-row"><label><input id="mlEnable" type="checkbox"> Эффекты на ходах ! и !!</label></div>'+
+      '<p class="note">Рекорд Эло · '+level+'<br>'+rewards.map(([n,name])=>(level>=n?'✓ ':'🔒 ')+n+' · '+name).join('<br>')+'</p>'+
+      '<div class="form-row"><label for="mlStyle">Стиль</label><select id="mlStyle"></select></div>'+
+      '<div class="form-row"><label for="mlMove">Пример</label><select id="mlMove"></select></div>'+
+      '<canvas width="720" height="210" style="display:block;width:100%;border-radius:12px" aria-label="Предпросмотр приёма"></canvas>'+
+      '<div class="form-row"><small class="note">Открытые эффекты остаются при снижении Эло.</small><button id="mlDemo">Повторить</button></div>';
+    $('mlRewards').replaceChildren(row);
+    const master=$('mlEnable'),select=$('mlStyle'),move=$('mlMove'),canvas=row.querySelector('canvas'),g=canvas.getContext('2d');
+    master.disabled=level<1250;
+    master.checked=!master.disabled && !!p.fxEnabled;
+    for(const [id,[name]] of Object.entries(themes)) {
+      const o=new Option(name,id);o.disabled=level<required[id];select.add(o);
+    }
+    select.value=chosen(p);
+    if(level>=1350) move.add(new Option('Обманный финт','dribble:feint'));
+    if(level>=1300) move.add(new Option('Ведение','dribble:carry'));
+    for(const type of Object.keys(kicks.pass)) move.add(new Option(FC.PASS_TYPES[type].name,'pass:'+type));
     move.onchange=()=>preview(true);
     const R={ctx:g,X:x=>x,Y:y=>y,s:1,pr:29};
     let frame;
@@ -391,90 +398,73 @@
       g.strokeStyle='#ffffff48';g.lineWidth=3;g.beginPath();g.moveTo(360,0);g.lineTo(360,210);g.stroke();
       g.beginPath();g.arc(360,105,87,0,tau);g.stroke();
       const [kind,type]=move.value.split(':');
-      if(kind!=='dribble') {
-        const info=technique(kind,type), loft=info.loft||info.chip;
-        const y=loft?158:105, p={x:8+56*t,y:y/10};
+      if(kind==='pass') {
+        const info=FC.PASS_TYPES[type], y=info.loft?158:105, p={x:8+56*t,y:y/10};
         const field={ctx:g,X:x=>10*x,Y:y=>10*y,s:10,pr:24};
-        flight(field,master.checked?select.value:'clean',kind,type,t,{x:8,y:p.y},{x:64,y:p.y},p,loft,info.high===true);
+        flight(field,select.value,kind,type,t,{x:8,y:p.y},{x:64,y:p.y},p,info.loft,info.high===true);
         FC.Renderer.prototype.player.call(R,{num:9,team:0},80,y,{});
-        if(kind==='pass') FC.Renderer.prototype.player.call(R,{num:7,team:0},640,y,{});
-        else {g.strokeStyle='#fff';g.lineWidth=5;g.strokeRect(638,y-45,46,90);}
+        FC.Renderer.prototype.player.call(R,{num:7,team:0},640,y,{});
         FC.Renderer.prototype.ball.call(field,p.x,p.y,p.lift);
         return;
       }
-      const p={num:9,team:0},x=190+380*t,y=105,pos={x,y};
-      if(master.checked) dribble(R,p,2,'feint',select.value,t,x,y,380,0,pos,true);
-      FC.Renderer.prototype.player.call(R,p,x,y,{});
+      const p={num:9,team:0},x=120+450*t,y=105-48*t,pos={x,y};
+      const hidden=type==='feint' && decoy(R,select.value,p,t,{x:120,y:105},{x:570,y:57},pos,{L:720,W:210});
+      if(!hidden) {
+        dribble(R,p,2,type,select.value,t,x,y,450,-48,pos,true);
+        FC.Renderer.prototype.player.call(R,p,x,y,{});
+        if(t===1) pos.x+=30;
+      }
       FC.Renderer.prototype.ball.call(R,pos.x,pos.y,0);
     }
     function preview(play) {
       cancelAnimationFrame(frame);
-      select.disabled=!master.checked;
+      select.disabled=move.disabled=!master.checked;
+      canvas.style.display=master.checked?'block':'none';
       $('mlDemo').disabled=!master.checked||reduced.matches;
-      if(!play||reduced.matches||!master.checked) return paint(.46);
+      if(!master.checked) return;
+      if(!play||reduced.matches) return paint(.46);
       const start=performance.now();
       function tick(now) {
         if(!row.isConnected||$('screen-settings').classList.contains('hidden')) return;
         const t=Math.max(0,(now-start)/1550);
-        paint(t>=1.15 ? .46:smooth(t));
-        if(t<1.15) frame=requestAnimationFrame(tick);
+        paint(smooth(t));
+        if(t<1) frame=requestAnimationFrame(tick);
       }
       frame=requestAnimationFrame(tick);
     }
-    select.onchange=()=>{settings.dribbleStyle=select.value;FC.Profile.save();preview(true);};
-    master.addEventListener('change',()=>preview(false));
+    select.onchange=()=>{p.fxStyle=select.value;FC.Profile.save();preview(true);};
+    master.onchange=()=>{p.fxEnabled=master.checked;FC.Profile.save();preview(master.checked);};
     $('mlDemo').onclick=()=>preview(true);
     preview(false);
   };
-
-  // Draw only the action recorded for this player. No position or packet writes.
-  view.motion = function (ui,R,a,t,x,y,pos) {
-    if(!pos || t<=0 || t>=1) return;
+view.motion = function (ui,R,a,t,x,y,pos) {
+    const profile=FC.Profile.cur(), level=peak(profile);
+    if(!profile.fxEnabled || reduced.matches || !pos || t<=0 || t>=1 || level<1250) return;
     const turn=ui.lastTurn, c=turn?.before?.ball?.owner;
-    const orders=turn?.team ? {...turn.other,...turn.orders} : {[ui.match.userIdx]:turn?.ua};
+    const orders=turn?.team ? turn.orders||{} : {[ui.match.userIdx]:turn?.ua};
     const ball=turn?.motion || ui.anim?.act || orders[c]?.ball, g=R.ctx, r=R.pr;
-    if(reduced.matches) return true;
-    const pulse=Math.sin(Math.PI*t);
-    g.save();
-    for(const [key,order] of Object.entries(orders)) {
-      if(!order?.slide && !order?.dive) continue;
+    const style=chosen(profile);
+    if(level>=1300 && style!=='clean') for(const [key,order] of Object.entries(orders)) {
+      if((!order?.slide && !order?.dive)||!earned(ui,+key)) continue;
       const i=+key, dx=R.X(x[i])-R.X(a.from.x[i]), dy=R.Y(y[i])-R.Y(a.from.y[i]);
       if(Math.hypot(dx,dy)<1) continue;
       g.save(); g.translate(R.X(x[i]),R.Y(y[i])); g.rotate(Math.atan2(dy,dx));
-      g.globalAlpha=pulse; g.lineCap='round';
-      g.strokeStyle=order.dive?'#9aeaff':'#ffd699'; g.lineWidth=r*.32;
+      g.globalAlpha=Math.sin(Math.PI*t); g.lineCap='round';
+      g.strokeStyle=themes[style][2]; g.lineWidth=r*.32;
       for(const sign of [-1,1]) {
         g.beginPath(); g.moveTo(-r*.45,sign*r*.56);
         g.lineTo(order.dive?r*1.6:-r*2.2,sign*r*(order.dive ? .85 : .44)); g.stroke();
       }
       g.restore();
     }
-    const style=Object.hasOwn(themes,FC.Profile.settings().dribbleStyle)?FC.Profile.settings().dribbleStyle:'flame';
-    const kick=!!kicks[ball?.kind]?.[ball.type];
-    if(kick) kickSegment(R,style,a,t,pos,ball,ball.via);
-    const combined=(ball?.kind==='shot' && ball.type==='feintShot') ||
-      (ball?.kind==='pass' && ball.type==='feint');
-    if(c>=0 && (ball?.kind==='dribble'||combined) && a.ball[0]?.att===c) {
-      const end=a.ball[1]?.t || 1;
-      const clean=a.ball[1]?.att===c;
-
-      dribble(R,ui.match.players[c],c,combined?'feint':ball.dtype,
-        style,t/end,x[c],y[c],
-        a.to.x[c]-a.from.x[c],a.to.y[c]-a.from.y[c],pos,clean);
-    }
-    // Contact rings at the kick, second touch, rebound and landing.
-    if (style!=='clean') for(const k of a.ball) {
-      const age=(t-k.t)*5;
-      if(age<0 || age>=1 || k.att!=null) continue;
-      g.globalAlpha=(1-age)*.85; g.strokeStyle=themes[style][2]||'#ccffec';
-      g.lineWidth=2; g.beginPath(); g.arc(R.X(k.x),R.Y(k.y),r*(.7+age*1.65),0,Math.PI*2); g.stroke();
-    }
-    g.restore();
-    return kick;
-  };
-  view.spin = function(R,ball,t) {
-    if(reduced.matches || !t || ball.lift>0) return;
-    const x=R.X(ball.x),y=R.Y(ball.y)-(ball.lift||0)*R.s;
-    R.ctx.translate(x,y); R.ctx.rotate(t*Math.PI*4); R.ctx.translate(-x,-y);
+    if(!(c>=0) || !earned(ui,c) || !ball || ball.kind==='shot') return;
+    const pass=ball.kind==='pass';
+    if(pass) kickSegment(R,style,a,t,pos,ball,ball.via);
+    if(level<1300 || (ball.kind!=='dribble' && !(pass && ball.type==='feint'))) return;
+    const end=a.ball[1]?.t, kind=pass?'feint':ball.dtype;
+    if(!end || t>=end || a.ball[0]?.att!==c || a.ball[1].att!==c) return;
+    const p=ui.match.players[c], start={x:a.from.x[c],y:a.from.y[c]},finish=a.ball[1];
+    if(level>=1350 && illusion(kind) && decoy(R,style,p,t/end,start,finish,pos,ui.match.m)) return c;
+    dribble(R,p,c,kind,style,t/end,x[c],y[c],finish.x-start.x,finish.y-start.y,pos,true);
   };
 })(window.FC);

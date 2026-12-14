@@ -866,10 +866,8 @@
     const stS = FC.Profile.settings(), act = out.res.act;
     let dur = (SPEED[stS.speed] || 950) * (speedK || 1);
     const isShot = !!(act && act.kind === 'shot');
-    if (isShot && stS.fx !== false) dur *= 1.7; // удар — в замедлении
     if (act && UI.lastTurn) UI.lastTurn.motion = { kind: act.kind, type: act.type, dtype: act.dtype, via: out.res.o?.recvFail ? undefined : out.res.o?.via?.kind };
     UI.anim = { t0: performance.now(), dur, a: out.res.anim, shot: isShot, act };
-    UI.trail = [];
     if (act && (act.kind === 'pass' || act.kind === 'shot')) {
       const T = act.kind === 'pass' ? FC.PASS_TYPES[act.type] : FC.SHOT_TYPES[act.type];
       FC.Sound.kick(isShot ? 1 : (T && T.loft ? 0.75 : 0.5), (T && T.t0 ? T.t0 : 0) * dur / 1000);
@@ -887,10 +885,6 @@
     if (lt.goalFor >= 0) {
       const ours = lt.goalFor === UI.match.userTeam;
       FC.Sound.goal(ours);
-      if (FC.Profile.settings().fx !== false) {
-        const pw = $('pitchwrap'); pw.classList.remove('shake'); void pw.offsetWidth; pw.classList.add('shake');
-        burst(lt.goalFor === 0 ? UI.match.m.L : 0, UI.match.m.W / 2, ours ? ['#ffd21a', '#ffffff', '#2f9e44', '#1d3fd9'] : ['#2b2b2b', '#777', '#bbb'], 110, 1.0);
-      }
     } else {
       if (evT.has('save') || evT.has('miss')) FC.Sound.ooh();
       if (evT.has('tkl') || evT.has('int')) FC.Sound.tackle();
@@ -916,46 +910,11 @@
     renderAnalysis();
     renderCoachBox();
     if (UI.advHist) UI.advHist.push({ E: UI.lastE || 0, goal: lt.goalFor });
-    gradeFx(lt);
+    FC.Sound.grade(lt.eval?.cls);
     if (UI.match.duel) duelPaint();
     UI.dirty = true;
     if (UI.match.puzzle) puzzleResult();
     else if (UI.match.over) { const m = UI.match; setTimeout(() => { if (UI.match === m) showReview(); }, 1100); }
-  }
-
-  // ---- эффекты: частицы (конфетти на гол, искры на сильный ход) и «всплытие» значка оценки
-  function burst(x, y, colors, n, power) {
-    const parts = [];
-    for (let k = 0; k < n; k++) {
-      const a = Math.random() * Math.PI * 2, v = (0.35 + Math.random()) * 9 * power;
-      parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 6 * power, c: colors[k % colors.length], r: 2 + Math.random() * 3, rot: Math.random() * 6 });
-    }
-    UI.fx = { t0: performance.now(), dur: 1500 + 400 * power, parts };
-  }
-  function gradeFx(lt) {
-    const cls = lt.eval && lt.eval.cls;
-    FC.Sound.grade(cls);
-    if (FC.Profile.settings().fx === false) return;
-    UI.popT = performance.now();
-    if (cls === 'brilliant' || cls === 'great') {
-      const m = UI.match, i = lt.team ? (lt.eval.items.find((it) => it.ev.cls === cls) || {}).i : m.userIdx;
-      if (i != null && i >= 0) burst(m.players[i].x, m.players[i].y, cls === 'brilliant' ? ['#1baca6', '#7fe3dd', '#ffffff'] : ['#5b8baf', '#a9c8e0', '#ffffff'], 36, 0.45);
-    }
-  }
-  function drawFx(now) {
-    const fx = UI.fx; if (!fx) return;
-    const t = (now - fx.t0) / 1000;
-    if (t * 1000 > fx.dur) { UI.fx = null; return; }
-    const R = UI.R, g = R.ctx, s = R.s;
-    g.save();
-    for (const p of fx.parts) {
-      const x = p.x + p.vx * t, y = p.y + p.vy * t + 9 * t * t; // «гравитация» в метрах
-      g.globalAlpha = Math.max(0, 1 - t * 1000 / fx.dur);
-      g.fillStyle = p.c;
-      g.save(); g.translate(R.X(x), R.Y(y)); g.rotate(p.rot + t * 6);
-      g.fillRect(-p.r, -p.r * 0.5, p.r * 2, p.r); g.restore();
-    }
-    g.restore();
   }
 
   // ============================================================ loop & draw
@@ -964,8 +923,7 @@
       UI.dirty = true;
       if (UI.anim.replay) replayAnimEnd(); else finishAnim();
     }
-    const fxOn = !!UI.fx || (UI.popT && now - UI.popT < 650);
-    if (UI.dirty || UI.anim || fxOn) { draw(now); UI.dirty = false; }
+    if (UI.dirty || UI.anim) { draw(now); UI.dirty = false; }
     if (UI.gifs && UI.gifs.length && !UI.anim && now - (UI.gifT || 0) > 66) {
       UI.gifT = now;
       for (const gf of UI.gifs) if (!gf.done) drawGif(gf, now);
@@ -1018,7 +976,7 @@
     const m = UI.match; if (!m) return;
     R.defer = []; // подсказки (тип удара, «в створ», «точный пас»…) рисуем поверх игроков
     const n = m.players.length;
-    let px, py, ballPos = null;
+    let px, py, ballPos = null, hidden = -1;
     if (UI.anim) {
       const a = UI.anim.a;
       const t = M.clamp((now - UI.anim.t0) / UI.anim.dur, 0, 1), e = ease(t);
@@ -1029,22 +987,8 @@
         px[i] = a.from.x[i] + (a.to.x[i] - a.from.x[i]) * ek; py[i] = a.from.y[i] + (a.to.y[i] - a.from.y[i]) * ek;
       }
       ballPos = ballAt(a, e, px, py);
-      const kick = st.fx !== false && FC.Presentation.motion(UI,R,a,e,px,py,ballPos);
-      if (ballPos && !kick && st.fx !== false) {
-        const tr = UI.trail || (UI.trail = []);
-        tr.push({ x: ballPos.x, y: ballPos.y, l: ballPos.lift || 0 });
-        if (tr.length > 16) tr.shift();
-        const g = R.ctx;
-        g.save();
-        tr.forEach((p, k) => {
-          const a = (k + 1) / tr.length;
-          g.globalAlpha = 0.35 * a; g.fillStyle = UI.anim.shot ? '#ffb38a' : '#ffffff';
-          g.beginPath(); g.arc(R.X(p.x), R.Y(p.y) - p.l * R.s, Math.max(2, R.pr * 0.3 * a), 0, Math.PI * 2); g.fill();
-        });
-        g.restore();
-      }
-      // ваш ход — полупрозрачной стрелкой
-      if (!UI.anim.replay) drawTurnActs(UI.lastTurn, 0.35, false);
+      hidden = FC.Presentation.motion(UI,R,a,e,px,py,ballPos) ?? -1;
+      if (!UI.anim.replay && hidden < 0) drawTurnActs(UI.lastTurn, 0.35, false);
     } else if (UI.state === 'goal' || UI.rpHold) {
       const a = UI.lastTurn.anim; px = a.to.x; py = a.to.y;
       ballPos = ballAt(a, 1, px, py);
@@ -1131,20 +1075,18 @@
       const p = m.players[i];
       const hl = live && UI.hover === i && i !== cu() && (team() ? mine(i) : hasBall() && p.team === m.userTeam);
       const pp = UI.viewPrev ? Object.assign({}, p, { down: UI.lastTurn.before.down[i] }) : p;
+      if (i === hidden) continue;
       R.player(pp, px[i], py[i], { labels: st.labels, highlight: hl, sel: live && team() && i === UI.sel });
     }
     if (ballPos) {
       R.ctx.save();
-      if (UI.anim && st.fx !== false) FC.Presentation.spin(R,ballPos,M.clamp((now-UI.anim.t0)/UI.anim.dur,0,1));
       R.ball(ballPos.x, ballPos.y, ballPos.lift || 0);
       R.ctx.restore();
     }
     if (UI.lastTurn && !UI.anim?.replay && (live || UI.viewPrev)) {
-      const pk = UI.popT && live ? M.clamp((now - UI.popT) / 450, 0, 1) : 1;
-      const sc = pk < 1 ? (pk < 0.4 ? 0.2 + pk / 0.4 * 1.4 : 1.6 - 0.6 * (pk - 0.4) / 0.6) : 1;
+      const sc = 1;
       if (UI.lastTurn.team) { for (const it of UI.lastTurn.eval.items) R.badge(px[it.i], py[it.i], it.ev.cls, sc); } else R.badge(px[m.userIdx], py[m.userIdx], UI.lastTurn.eval.cls, sc);
     }
-    drawFx(now);
     FC.Marks.draw(R);
     if (late.length) {
       // препятствия: фишки игроков, их подписи ролей и мяч
@@ -1156,7 +1098,6 @@
       if (ballPos) obs.push({ x: R.X(ballPos.x), y: R.Y(ballPos.y), r: 7 });
       R.flushLabels(late, obs);
     }
-    if (UI.anim) FC.Presentation.kickLabel(UI,R);
   }
   function drawThreatLanes(px, py) {
     const m = UI.match, R = UI.R, w = W(), c = m.ball.owner, ot = m.players[c].team, mm = m.m;
@@ -2219,7 +2160,7 @@
     if (!UI.turnLog || !UI.turnLog.length) return;
     if (!UI.bannerHTML) UI.bannerHTML = $('viewbanner').innerHTML;
     UI.replayFrom = UI.screen || 'review';
-    UI.state = 'replay'; drawReset(); UI.fx = null;
+    UI.state = 'replay'; drawReset();
     UI.rpPlay = false; UI.rpHold = false; UI.rpSide = side === 'foe' && UI.match.duel ? 'foe' : 'me'; UI.rpSpeed = UI.rpSpeed || 1;
     UI.replayK = M.clamp(k, 0, UI.turnLog.length - 1);
     renderReplayBar(); UI.show(null); showReplayTurn();
@@ -2274,7 +2215,7 @@
   }
   function showReplayTurn() {
     const k = UI.replayK, lt = UI.lastTurn = replayTurn(k), foe = UI.rpSide === 'foe', duel = !!UI.match.duel, quick = UI.rpPlay;
-    UI.viewPrev = true; UI.anim = null; UI.rpHold = false; UI.popT = 0; UI.anOpen = true; UI.cbOpen = false; FC.Marks.reset();
+    UI.viewPrev = true; UI.anim = null; UI.rpHold = false; UI.anOpen = true; UI.cbOpen = false; FC.Marks.reset();
     $('goalflash').classList.add('hidden');
     const vb = $('viewbanner'); vb.classList.toggle('hidden', quick);
     vb.innerHTML = `<b class="c-run">Синим</b> — ${foe ? 'приказы соперника' : 'ваш ход'}, <b class="c-ghost">бирюзовым</b> — лучше${duel ? ', бледным — ' + (foe ? 'ваши приказы' : 'приказы соперника') : ''}`;
@@ -2306,7 +2247,7 @@
   function playReplay() {
     if (UI.state !== 'replay' || UI.anim) return;
     clearTimeout(UI.rpTimer);
-    UI.viewPrev = false; UI.rpHold = false; UI.trail = []; $('viewbanner').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
+    UI.viewPrev = false; UI.rpHold = false; $('viewbanner').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
     UI.anim = { t0: performance.now(), dur: 1200 / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
   }
   function replayAnimEnd() {
@@ -2425,7 +2366,7 @@
       ${chk('trails', 'Следы движения за прошлый ход')}
       ${chk('lanes', 'В обороне показывать опасные линии паса соперника')}
       ${chk('quiet', 'Тихий режим: после хода — только оценка и одна строка (подробности по клику)')}
-      ${chk('fx', 'Эффекты: замедление удара, след мяча, конфетти и встряска на гол')}
+      <div id="mlRewards"></div>
       ${chk('online', 'Друзья видят, что я в игре, и могут позвать в матч')}
       ${chk('sound', 'Звук')}
       ${chk('crowd', 'Шум трибун во время матча')}
@@ -2434,7 +2375,7 @@
       <div class="form-row"><label>Адрес сервера онлайн-рейтинга <small class="note">(необязательно, когда выложите сайт)</small><br><input type="text" id="inServer" placeholder="https://ваш-сайт.ru" value="${esc(s.serverUrl || '')}" style="width:100%"></label></div>
 ${remoteSettings()}
       <div class="panel-foot"><button class="danger" id="btnResetProfiles">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
-    FC.Presentation.stylePicker(s);
+    FC.Presentation.stylePicker();
     bindRemoteSettings();
     $('selSpeed').value = s.speed;
     $('selZones').value = String(zoneLevel());

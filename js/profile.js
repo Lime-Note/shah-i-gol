@@ -8,7 +8,7 @@
 
   const defaults = () => ({
     current: null, profiles: {},
-    settings: { labels: true, offside: true, trails: true, lanes: true, speed: 'normal', serverUrl: '', autoBest: false, sound: true, volume: 0.7, crowd: true, quiet: true, fx: true, theme: 'light', online: true }
+    settings: { labels: true, offside: true, trails: true, lanes: true, speed: 'normal', serverUrl: '', autoBest: false, sound: true, volume: 0.7, crowd: true, quiet: true, fx: false, theme: 'light', online: true }
   });
   P.load = function () {
     let d = null;
@@ -19,7 +19,12 @@
     d.profiles = d.profiles || {};
     P.data = d;
     let fresh = false;
-    for (const p of Object.values(d.profiles)) { if (!p.uid) fresh = true; P.upgrade(p); }
+    for (const p of Object.values(d.profiles)) {
+      if (!p.uid) fresh = true;
+      P.upgrade(p);
+      const peak = Math.max(+p.bestFxElo || 0, +p.elo || 0);
+      p.bestFxElo = p.history.reduce((high, h) => Math.max(high, +h?.elo || 0), peak);
+    }
     if (!d.current || !d.profiles[d.current]) {
       const ids = Object.keys(d.profiles);
       if (ids.length) d.current = ids[0]; else P.create('Игрок');
@@ -74,6 +79,7 @@
     const p = P.cur(), before = p.elo, delta = FC.Duel.eloDelta(pair[0], pair[1], result);
     p.elo = Math.max(100, before + delta); p.games++;
     p[result === 1 ? 'wins' : result === 0.5 ? 'draws' : 'losses']++;
+    p.bestFxElo = Math.max(p.bestFxElo || 0, before, p.elo);
     p.history.push({ t: Date.now(), elo: p.elo, delta, result, control: 'rated' });
     P.upgrade(p);
     if (p.history.length > 200) p.history.shift();
@@ -111,6 +117,7 @@
     p.games++;
     if (summary.result === 1) p.wins++; else if (summary.result === 0.5) p.draws++; else p.losses++;
     p.bestAcc = Math.max(p.bestAcc || 0, Math.round(summary.acc * 10) / 10);
+    p.bestFxElo = Math.max(p.bestFxElo || 0, before, p.elo);
     p.history.push({ t: Date.now(), elo: p.elo, delta, result: summary.result, acc: Math.round(summary.acc * 10) / 10, level: cfg.level, mode: cfg.mode, control: 'rated', score: summary.score });
     if (p.history.length > 200) p.history.shift();
     P.save();
