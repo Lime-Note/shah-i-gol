@@ -1918,8 +1918,10 @@
     if (r && c >= 0) extra += `<div class="warn">${RESTART_NAMES[r]}${m.ctrl[c] ? ' — разыгрывает ваш №' + m.players[c].num + (PASS_ONLY[r] ? ': только пас' + (r === 'throw' ? ' (до ' + m.m.throwMax + ' м)' : '') : '') : ''}</div>`;
     const fc = forcedCarrier();
     if (fc >= 0) extra += `<div class="warn">Стенка: №${m.players[fc].num} сам вернёт мяч №${m.players[m.pendingReturn.to].num} — дайте приказы остальным.</div>`;
-    const down = m.players.filter((p, i) => m.ctrl[i] && p.down).map((p) => '№' + p.num);
-    if (down.length) extra += `<div class="warn">На газоне после подката: ${down.join(', ')} — радиус движения меньше.</div>`;
+    const down = m.players.filter((p, i) => m.ctrl[i] && p.down && !p.stunned).map((p) => '№' + p.num);
+    const stun = m.players.filter((p, i) => m.ctrl[i] && p.stunned).map((p) => '№' + p.num);
+    if (down.length) extra += `<div class="warn">На газоне после подката или прыжка: ${down.join(', ')} — радиус движения меньше.</div>`;
+    if (stun.length) extra += `<div class="warn">Оглушён после длинного финта: ${stun.join(', ')} — этот ход почти не двигается и не отбирает мяч.</div>`;
     if (m.duel) extra += UI.duel ? '<div class="note">' + esc(duelStatus()[1]) + '</div>' : '';
     else extra += '<div class="note">Соперник: '+esc(FC.Tactics.styles[FC.Tactics.activeStyle(m,1-m.userTeam)]||'Баланс')+' · '+esc(FC.RemoteAI.status)+'</div>';
     const idle = (m.idle === 'auto' ? 'Без приказа игрок играет сам (без оценки).' : 'Без приказа игрок стоит на месте.') + (m.gkAI !== false ? ' ИИ-вратарь возвращается на позицию.' : ' ИИ-вратарь отключён, вратарь управляется вручную.');
@@ -2892,7 +2894,7 @@ ${remoteSettings()}
     const m=UI.match;if(!FC.Debuts||!FC.Debuts.atKickoff(m)||UI.comboDraft)return '';
     const list=FC.Debuts.list(m),own=FC.Debuts.ownKick(m);
     let h='<div class="combo-panel debuts"><b>Дебют — '+(own?'начало с мячом':'начало без мяча')+'</b>';
-    if(list.length)h+='<div class="act-row">'+list.map(d=>'<button data-debut="'+esc(d.id)+'" class="primary" title="Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами">▶ '+esc(d.name)+'</button><button data-debut-del="'+esc(d.id)+'" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button>').join('')+'</div>';
+    if(list.length)h+='<div class="act-row">'+list.map(d=>'<button data-debut="'+esc(d.id)+'" class="primary" title="Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами">▶ '+esc(d.name)+'</button><button data-debut-del="'+esc(d.id)+'" style="flex:0 0 auto;min-width:44px" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button>').join('')+'</div>';
     else h+='<p class="note">Задайте приказы на первый ход (или спланируйте комбинацию) и запомните их — в следующий раз это начало запустится одним кликом.</p>';
     h+='<div class="act-row"><button id="debutSave" title="Запомнить текущие приказы'+(UI.comboQueue&&UI.comboQueue.index===0?' и всю комбинацию':'')+' как дебют для этого формата и расстановки">⭐ Запомнить как дебют</button></div></div>';
     return h;
