@@ -53,7 +53,7 @@ const alien = await call('POST', '/api/register', { login: 'alien', key: key('d'
 assert.equal((await say(alien, room('a'), 0, 1)).code, 409); assert.equal((await say(alien, 'zz', 0, 1)).code, 400); assert.equal((await say(alien, room('f'), 0, 2)).code, 400);
 assert.equal((await say({ token: key('e') }, room('f'), 0, 1)).code, 401);
 const [a, b] = [boss, pal].map((u) => sql.prepare('SELECT elo FROM users WHERE login = ?').get(u.user.login).elo); assert.equal(a + b, 3200, 'сумма рейтингов не меняется');
-const list = Object.values(await call('GET', '/api/top')).filter((x) => x && x.login); assert.deepEqual(Object.keys(list[0]), ['login', 'elo', 'games']);
+const list = Object.values(await call('GET', '/api/top')).filter((x) => x && x.login); assert.deepEqual(Object.keys(list[0]), ['login', 'elo', 'games', 'wins', 'draws', 'losses', 'avatar', 'country', 'club', 'role']);
 assert.equal((await call('OPTIONS', '/api/me')).code, 204); assert.equal((await call('GET', '/x')).code, 404);
 
 // браузерная часть: ключ зависит от логина, а результат без сети не теряется
@@ -74,5 +74,47 @@ A.logout(); assert.equal(A.me(), null); assert.equal(FC.Friends.card().login, ''
 await assert.rejects(A.login('player', 'password2'), /Неверный/);
 const id1 = P.data.current; await A.register('second', 'password1'); assert.notEqual(P.data.current, id1, 'у каждого аккаунта свой профиль');
 A.logout(); await A.login('player', 'password1'); assert.equal(P.data.current, id1);
+// профиль, общий рейтинг за матчи с ИИ, топ и дебюты с обсуждением
+{
+  const u1 = await call('POST', '/api/register', { login: 'cardy', key: key('d') }, null, '7.7.7.1'), u2 = await call('POST', '/api/register', { login: 'other', key: key('e') }, null, '7.7.7.2');
+  const card = await call('POST', '/api/card', { avatar: '3:5', country: 'KZ', club: 'Клуб <b>', role: 'MID', about: 'привет\u0000 мир', extra: 1 }, u1.token);
+  assert.deepEqual(card.card, { avatar: '3:5', country: 'KZ', club: 'Клуб b', role: 'MID', about: 'привет мир' });
+  assert.deepEqual((await call('POST', '/api/card', { avatar: '<img>', country: 'kz', role: 'BOSS' }, u1.token)).card, { avatar: '', country: '', club: '', role: '', about: '' });
+  await call('POST', '/api/card', { avatar: '3:5', country: 'KZ' }, u1.token);
+  assert.equal((await call('GET', '/api/me', null, u1.token)).card.avatar, '3:5');
+  const rate = (d, r, id) => call('POST', '/api/rate', { id, delta: d, result: r }, u1.token);
+  assert.equal((await rate(12, 1, 'game-1')).user.elo, 1212);
+  assert.equal((await rate(12, 1, 'game-1')).user.elo, 1212, 'повтор отчёта не засчитывается');
+  assert.equal((await rate(-200, 0, 'game-2')).code, 400);
+  const st = (await rate(-5, 0, 'game-3')).user; assert.equal(st.elo, 1207); assert.equal(st.games, 2); assert.equal(st.losses, 1);
+  const list = await call('GET', '/api/top');
+  const row = Object.values(list).find((r) => r && r.login === 'cardy');
+  assert.ok(row && row.avatar === '3:5' && row.country === 'KZ' && !('uid' in row) && !('hash' in row), 'в топе нет закрытых данных');
+  assert.equal((await call('GET', '/api/player?login=cardy')).player.club, '');
+  assert.equal((await call('GET', '/api/player?login=nobody')).code, 404);
+  const phases = [{ orders: { 1: { tx: 3, ty: 4 } } }];
+  assert.equal((await call('POST', '/api/debut', { name: '', mode: '5v5', formation: 'Ромб', data: { phases } }, u1.token)).code, 400);
+  assert.equal((await call('POST', '/api/debut', { name: 'x', mode: '9v9', formation: 'Ромб', data: { phases } }, u1.token)).code, 400);
+  assert.equal((await call('POST', '/api/debut', { name: 'x', mode: '5v5', formation: 'Ромб', data: { phases } })).code, 401);
+  const d = await call('POST', '/api/debut', { name: 'Стенка <слева>', about: 'Быстрый выход', mode: '5v5', formation: 'Ромб 1-2-1', data: { phases, own: true } }, u1.token);
+  assert.ok(d.id > 0);
+  assert.equal((await call('GET', '/api/debuts?mode=5v5')).list[0].name, 'Стенка слева');
+  assert.equal((await call('GET', '/api/debuts?mode=11v11')).list.length, 0);
+  assert.deepEqual(await call('POST', '/api/debut/like', { id: d.id }, u2.token), { code: 200, likes: 1, liked: true });
+  assert.deepEqual(await call('POST', '/api/debut/like', { id: d.id }, u2.token), { code: 200, likes: 0, liked: false });
+  await call('POST', '/api/debut/like', { id: d.id }, u2.token);
+  await call('POST', '/api/debut/comment', { id: d.id, text: 'Работает против прессинга' }, u2.token);
+  assert.equal((await call('POST', '/api/debut/comment', { id: d.id, text: '   ' }, u2.token)).code, 400);
+  const one = await call('GET', '/api/debut?id=' + d.id, null, u2.token);
+  assert.equal(one.liked, true); assert.equal(one.debut.likes, 1); assert.equal(one.debut.comments, 1); assert.deepEqual(one.debut.data.phases, phases);
+  assert.equal(one.comments[0].login, 'other'); assert.ok(!('user' in one.debut));
+  assert.equal((await call('POST', '/api/comment/delete', { id: one.comments[0].id }, boss.token)).code, 404, 'чужой комментарий не удалить');
+  assert.equal((await call('POST', '/api/comment/delete', { id: one.comments[0].id }, u1.token)).code, 200, 'автор дебюта чистит обсуждение');
+  assert.equal((await call('POST', '/api/debut/delete', { id: d.id }, u2.token)).code, 404, 'чужой дебют не удалить');
+  assert.equal((await call('POST', '/api/debut/delete', { id: d.id }, u1.token)).code, 200);
+  assert.equal((await call('GET', '/api/debut?id=' + d.id)).code, 404);
+  assert.equal((await call('POST', '/api/debut', { name: 'big', mode: '5v5', formation: 'Ромб', data: { phases: [{ orders: { 1: { tx: 'x'.repeat(13000) } } }] } }, u1.token)).code, 400);
+}
+console.log('PASS профиль, общий рейтинг, топ, дебюты, лайки и обсуждение');
 console.log('PASS регистрация, вход, подтверждение результата, споры, перебор паролей, работа без сети');
 process.exit(0);

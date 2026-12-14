@@ -21,9 +21,9 @@ export function eloDelta(mine, foe, result) {
   return Math.sign(v) * Math.max(result === 0.5 ? 0 : 1, Math.round(Math.abs(v))) || 0;
 }
 
-async function body(req) {
+async function body(req, max = 2000) {
   const text = await req.text();
-  if (text.length > 2000) throw new Fail(413, 'Слишком большой запрос');
+  if (text.length > max) throw new Fail(413, 'Слишком большой запрос');
   let b = null; try { b = JSON.parse(text); } catch (e) { /* ниже */ }
   if (!b || typeof b !== 'object') throw new Fail(400, 'Неверный запрос');
   return b;
@@ -103,11 +103,105 @@ async function match(db, req) {
   }
   return { state: ['wait', 'done', 'void'][m.done], delta: m.done === 1 ? m['d' + my] : 0, user: view(await byId(db, me.id)) };
 }
-const top = async (db) => (await db.prepare('SELECT login, elo, games FROM users ORDER BY elo DESC, games DESC LIMIT 50').all()).results;
+// ------------------------------------------------------------ профиль, общий рейтинг, дебюты
+const clean = (v, n) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f<>\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const ROLES = ['', 'GK', 'DEF', 'MID', 'ATT'], MODES = ['4v4', '5v5', '11v11'];
+// Аватар — номер картинки и цвета из готовых наборов (js/social.js): чужие картинки сервер не принимает.
+function cardOf(b) {
+  return {
+    avatar: typeof b.avatar === 'string' && /^\d{1,2}:\d{1,2}$/.test(b.avatar) ? b.avatar : '',
+    country: typeof b.country === 'string' && /^[A-Z]{2}$/.test(b.country) ? b.country : '',
+    club: clean(b.club, 24), role: ROLES.includes(b.role) ? b.role : '', about: clean(b.about, 160)
+  };
+}
+const PUBLIC = 'users.login, users.elo, users.games, users.wins, users.draws, users.losses, cards.avatar, cards.country, cards.club, cards.role';
+async function saveCard(db, req) {
+  const me = await auth(db, req), c = cardOf(await body(req));
+  await limit(db, 'card ' + me.id, 30, 3600000);
+  await db.prepare('INSERT INTO cards (user, avatar, country, club, role, about, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (user) DO UPDATE SET avatar = ?2, country = ?3, club = ?4, role = ?5, about = ?6, t = ?7')
+    .bind(me.id, c.avatar, c.country, c.club, c.role, c.about, Date.now()).run();
+  return { card: c };
+}
+async function player(db, req) {
+  const login = clean(new URL(req.url).searchParams.get('login'), 20).toLowerCase();
+  const u = await db.prepare(`SELECT ${PUBLIC}, cards.about FROM users LEFT JOIN cards ON cards.user = users.id WHERE users.login = ?1`).bind(login).first();
+  if (!u) throw new Fail(404, 'Нет такого игрока');
+  const p = await db.prepare('SELECT COUNT(*) AS n FROM users WHERE elo > ?1').bind(u.elo).first();
+  return { player: u, place: p.n + 1 };
+}
+const top = async (db) => (await db.prepare(`SELECT ${PUBLIC} FROM users LEFT JOIN cards ON cards.user = users.id ORDER BY users.elo DESC, users.games DESC LIMIT 100`).all()).results;
+// Рейтинг один на все режимы. Матчи с ИИ считает браузер (js/profile.js), сервер ограничивает шаг и частоту,
+// а повтор того же отчёта (id) не засчитывает дважды. Матчи с друзьями по-прежнему идут через /api/match.
+async function rate(db, req) {
+  const me = await auth(db, req), b = await body(req), d = b.delta, r = b.result;
+  if (typeof b.id !== 'string' || !/^[a-z0-9-]{6,40}$/.test(b.id) || !Number.isInteger(d) || Math.abs(d) > 64 || ![0, 0.5, 1].includes(r)) throw new Fail(400, 'Неверный запрос');
+  if (await db.prepare('INSERT INTO rated (user, id, t) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING RETURNING id').bind(me.id, b.id, Date.now()).first()) {
+    await limit(db, 'rate ' + me.id, 40, 3600000);
+    await db.prepare(`UPDATE users SET elo = MAX(100, elo + ?1), games = games + 1, ${r === 1 ? 'wins = wins' : r ? 'draws = draws' : 'losses = losses'} + 1 WHERE id = ?2`).bind(d, me.id).run();
+  }
+  return { user: view(await byId(db, me.id)) };
+}
+const debutId = (v) => { const id = Number(v); if (!Number.isInteger(id) || id < 1) throw new Fail(400, 'Неверный запрос'); return id; };
+async function debuts(db, req) {
+  const q = new URL(req.url).searchParams, mode = MODES.includes(q.get('mode')) ? q.get('mode') : null;
+  const order = q.get('sort') === 'top' ? 'debuts.likes DESC, debuts.t DESC' : 'debuts.t DESC';
+  return { list: (await db.prepare(`SELECT debuts.id, debuts.name, debuts.about, debuts.mode, debuts.formation, debuts.likes, debuts.comments, debuts.t, users.login, cards.avatar FROM debuts JOIN users ON users.id = debuts.user LEFT JOIN cards ON cards.user = users.id WHERE ?1 IS NULL OR debuts.mode = ?1 ORDER BY ${order} LIMIT 60`).bind(mode).all()).results };
+}
+async function debut(db, req) {
+  const id = debutId(new URL(req.url).searchParams.get('id'));
+  const d = await db.prepare('SELECT debuts.id, debuts.name, debuts.about, debuts.mode, debuts.formation, debuts.data, debuts.likes, debuts.comments, debuts.t, users.login, cards.avatar FROM debuts JOIN users ON users.id = debuts.user LEFT JOIN cards ON cards.user = users.id WHERE debuts.id = ?1').bind(id).first();
+  if (!d) throw new Fail(404, 'Этот дебют удалён');
+  const comments = (await db.prepare('SELECT comments.id, comments.text, comments.t, users.login, cards.avatar FROM comments JOIN users ON users.id = comments.user LEFT JOIN cards ON cards.user = users.id WHERE comments.debut = ?1 ORDER BY comments.t LIMIT 300').bind(id).all()).results;
+  let liked = false;
+  if (req.headers.get('Authorization')) { const me = await auth(db, req).catch(() => null); liked = !!(me && await db.prepare('SELECT 1 AS x FROM likes WHERE debut = ?1 AND user = ?2').bind(id, me.id).first()); }
+  return { debut: Object.assign(d, { data: JSON.parse(d.data) }), comments, liked };
+}
+async function debutAdd(db, req) {
+  const me = await auth(db, req), b = await body(req, 16000), name = clean(b.name, 40), about = clean(b.about, 400), formation = clean(b.formation, 30);
+  if (!name) throw new Fail(400, 'Дайте дебюту название');
+  const data = b.data, json = JSON.stringify(data || null);
+  if (!MODES.includes(b.mode) || !formation || !data || typeof data !== 'object' || !Array.isArray(data.phases) || !data.phases.length || data.phases.length > 4 || json.length > 12000) throw new Fail(400, 'Неверный дебют');
+  await limit(db, 'debut ' + me.id, 10, DAY);
+  const r = await db.prepare('INSERT INTO debuts (user, name, about, mode, formation, data, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id').bind(me.id, name, about, b.mode, formation, json, Date.now()).first();
+  return { id: r.id };
+}
+async function debutDel(db, req) {
+  const me = await auth(db, req), id = debutId((await body(req)).id);
+  if (!await db.prepare('DELETE FROM debuts WHERE id = ?1 AND user = ?2 RETURNING id').bind(id, me.id).first()) throw new Fail(404, 'Удалить можно только свой дебют');
+  await db.batch([db.prepare('DELETE FROM comments WHERE debut = ?1').bind(id), db.prepare('DELETE FROM likes WHERE debut = ?1').bind(id)]);
+  return { ok: true };
+}
+async function like(db, req) {
+  const me = await auth(db, req), id = debutId((await body(req)).id);
+  if (!await db.prepare('SELECT 1 AS x FROM debuts WHERE id = ?1').bind(id).first()) throw new Fail(404, 'Этот дебют удалён');
+  const added = await db.prepare('INSERT INTO likes (debut, user) VALUES (?1, ?2) ON CONFLICT DO NOTHING RETURNING debut').bind(id, me.id).first();
+  if (!added) await db.prepare('DELETE FROM likes WHERE debut = ?1 AND user = ?2').bind(id, me.id).run();
+  const r = await db.prepare('UPDATE debuts SET likes = (SELECT COUNT(*) FROM likes WHERE debut = ?1) WHERE id = ?1 RETURNING likes').bind(id).first();
+  return { likes: r.likes, liked: !!added };
+}
+async function say(db, req) {
+  const me = await auth(db, req), b = await body(req), id = debutId(b.id), text = clean(b.text, 500);
+  if (!text) throw new Fail(400, 'Напишите комментарий');
+  await limit(db, 'say ' + me.id, 30, 3600000);
+  if (!await db.prepare('SELECT 1 AS x FROM debuts WHERE id = ?1').bind(id).first()) throw new Fail(404, 'Этот дебют удалён');
+  await db.batch([db.prepare('INSERT INTO comments (debut, user, text, t) VALUES (?1, ?2, ?3, ?4)').bind(id, me.id, text, Date.now()), db.prepare('UPDATE debuts SET comments = comments + 1 WHERE id = ?1').bind(id)]);
+  return { ok: true };
+}
+// Свой комментарий удаляет автор, любой комментарий под своим дебютом — автор дебюта.
+async function unsay(db, req) {
+  const me = await auth(db, req), id = debutId((await body(req)).id);
+  const c = await db.prepare('DELETE FROM comments WHERE id = ?1 AND (user = ?2 OR debut IN (SELECT id FROM debuts WHERE user = ?2)) RETURNING debut').bind(id, me.id).first();
+  if (!c) throw new Fail(404, 'Удалить можно свой комментарий или комментарий под своим дебютом');
+  await db.prepare('UPDATE debuts SET comments = MAX(0, comments - 1) WHERE id = ?1').bind(c.debut).run();
+  return { ok: true };
+}
 
 const ROUTES = {
   'POST /api/register': register, 'POST /api/login': enter, 'POST /api/logout': leave, 'POST /api/match': match,
-  'GET /api/me': async (db, req) => ({ user: view(await auth(db, req)) }), 'GET /api/top': top
+  'GET /api/me': async (db, req) => ({ user: view(await auth(db, req)), card: await db.prepare('SELECT avatar, country, club, role, about FROM cards WHERE user = (SELECT user FROM sessions WHERE hash = ?1)').bind(await sha((req.headers.get('Authorization') || '').slice(7))).first() }),
+  'GET /api/top': top, 'GET /api/player': player, 'POST /api/card': saveCard, 'POST /api/rate': rate,
+  'GET /api/debuts': debuts, 'GET /api/debut': debut, 'POST /api/debut': debutAdd, 'POST /api/debut/delete': debutDel,
+  'POST /api/debut/like': like, 'POST /api/debut/comment': say, 'POST /api/comment/delete': unsay
 };
 // Посредник для матчей, когда сети игроков не пускают прямое соединение: два сокета с общим
 // случайным номером, всё пришедшее от одного уходит другому. Ничего не хранится.
@@ -126,10 +220,44 @@ export class Relay {
   webSocketClose(ws) { this.others(ws, (w) => w.close(1000)); }
   webSocketError(ws) { this.others(ws, (w) => w.close(1000)); }
 }
+// Трансляция матча друзьям. Игрок (/watch/<код>/host?k=ключ) шлёт уже сыгранные ходы, зрители (/watch/<код>)
+// их получают. Зритель может только сказать «привет» — тогда игрок пришлёт запись целиком. Ключ игрока
+// запоминается при первом подключении, чтобы чужой не вещал от его имени. Ходы здесь не хранятся.
+export class Watch {
+  constructor(ctx) { this.ctx = ctx; }
+  async fetch(req) {
+    if (req.headers.get('Upgrade') !== 'websocket') return new Response(null, { status: 426 });
+    const url = new URL(req.url), host = url.pathname.endsWith('/host');
+    if (host) {
+      const k = url.searchParams.get('k') || '';
+      if (!/^[0-9a-f]{32}$/.test(k)) return new Response(null, { status: 403 });
+      const h = await sha(k), own = await this.ctx.storage.get('key');
+      if (own && own !== h) return new Response(null, { status: 403 });
+      if (!own) await this.ctx.storage.put('key', h);
+      this.ctx.getWebSockets('host').forEach((w) => { try { w.close(1000); } catch (e) { /* уже закрыт */ } });
+    } else if (this.ctx.getWebSockets('view').length >= 50) return new Response(null, { status: 409 });
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, [host ? 'host' : 'view']);
+    const hosts = this.ctx.getWebSockets('host').filter((w) => w !== server);
+    if (!host) { if (hosts.length) this.tell(hosts, '{"t":"hello"}'); else server.send('{"t":"idle"}'); }
+    else if (this.ctx.getWebSockets('view').length) server.send('{"t":"hello"}');
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  tell(list, msg) { list.forEach((w) => { try { w.send(msg); } catch (e) { /* уже закрыт */ } }); }
+  webSocketMessage(ws, msg) {
+    if (typeof msg !== 'string' || msg.length > 900000) { ws.close(1009); return; }
+    if (this.ctx.getTags(ws).includes('host')) this.tell(this.ctx.getWebSockets('view'), msg);
+    else this.tell(this.ctx.getWebSockets('host'), '{"t":"hello"}');
+  }
+  webSocketClose(ws) { if (this.ctx.getTags(ws).includes('host')) this.tell(this.ctx.getWebSockets('view'), '{"t":"idle"}'); }
+  webSocketError(ws) { this.webSocketClose(ws); }
+}
 export default {
   async fetch(req, env) {
     const relay = /^\/relay\/([a-z0-9]{12})$/.exec(new URL(req.url).pathname);
     if (relay && env.RELAY) return env.RELAY.get(env.RELAY.idFromName(relay[1])).fetch(req);
+    const watch = /^\/watch\/([a-z0-9]{20})(\/host)?$/.exec(new URL(req.url).pathname);
+    if (watch && env.WATCH) return env.WATCH.get(env.WATCH.idFromName(watch[1])).fetch(req);
     const send = (code, data) => new Response(data === null ? null : JSON.stringify(data), { status: code, headers: HEADERS });
     if (req.method === 'OPTIONS') return send(204, null);
     const fn = ROUTES[req.method + ' ' + new URL(req.url).pathname];

@@ -12,3 +12,13 @@ CREATE TABLE IF NOT EXISTS matches (id TEXT PRIMARY KEY, w INTEGER, b INTEGER, r
 CREATE TABLE IF NOT EXISTS tries (k TEXT PRIMARY KEY, n INTEGER NOT NULL, t INTEGER NOT NULL);
 -- начальный рейтинг для отдельных логинов, если он не 1200
 CREATE TABLE IF NOT EXISTS grants (login TEXT PRIMARY KEY, elo INTEGER NOT NULL);
+-- карточка профиля: аватар (номер картинки:цвета), страна, клуб, позиция, о себе
+CREATE TABLE IF NOT EXISTS cards (user INTEGER PRIMARY KEY, avatar TEXT NOT NULL DEFAULT '', country TEXT NOT NULL DEFAULT '', club TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT '', about TEXT NOT NULL DEFAULT '', t INTEGER NOT NULL);
+-- отчёты о рейтинговых матчах с ИИ, чтобы повтор не засчитывался дважды
+CREATE TABLE IF NOT EXISTS rated (user INTEGER NOT NULL, id TEXT NOT NULL, t INTEGER NOT NULL, PRIMARY KEY (user, id));
+-- дебюты, которыми делятся игроки, их лайки и обсуждение
+CREATE TABLE IF NOT EXISTS debuts (id INTEGER PRIMARY KEY AUTOINCREMENT, user INTEGER NOT NULL, name TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL, formation TEXT NOT NULL, data TEXT NOT NULL, likes INTEGER NOT NULL DEFAULT 0, comments INTEGER NOT NULL DEFAULT 0, t INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS debuts_t ON debuts (t);
+CREATE TABLE IF NOT EXISTS likes (debut INTEGER NOT NULL, user INTEGER NOT NULL, PRIMARY KEY (debut, user));
+CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY AUTOINCREMENT, debut INTEGER NOT NULL, user INTEGER NOT NULL, text TEXT NOT NULL, t INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS comments_debut ON comments (debut, t);
