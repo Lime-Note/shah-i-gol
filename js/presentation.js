@@ -105,12 +105,162 @@
     }
   };
 
+  // All lengths below are in player radii. The same renderer runs in the settings preview.
+  const themes = {
+    flame: ['Мираж', '#ff177e', '#ff78e6', '#fff2ff'],
+    arc: ['Разряд', '#216aff', '#48eeff', '#edffff'],
+    brush: ['Тушь', '#261834', '#ffab35', '#fff6c4'],
+    clean: ['Без следа']
+  };
+  const tau = 2*Math.PI;
+  const smooth = t => { t=Math.min(1,Math.max(0,t)); return t*t*(3-2*t); };
+  function plume(g, style, time, length, width, phase) {
+    const [,edge,mid,hot] = themes[style];
+    const count=24, wave=time*13+phase;
+    // Tapered ribbons move away from the turn. No frame-dependent random particles.
+    const curve = u => style==='arc' ? .46*Math.sin(Math.floor(u*8)*11+wave)*u
+      : style==='brush' ? .38*u*u*Math.cos(phase) :
+      Math.min(1,length/2)*u*(.39*Math.sin(10*u-wave)+.18*Math.sin(19*u-wave*1.25));
+    function layer(color, size) {
+      g.beginPath();
+      for(const sign of [1,-1]) for(let j=0;j<=count;j++) {
+        const u=(sign===1?j:count-j)/count;
+        const w=width*size*(1-u)*(.87+.22*Math.cos(15*u-wave));
+        g.lineTo(-length*u,curve(u)+sign*w);
+      }
+      g.closePath(); g.fillStyle=color; g.fill();
+    }
+    layer(edge,1.22); layer(mid,1); layer(hot,.32);
+  }
+  function echo(g,style,t,side,num,tempo) {
+    const [,edge,mid,hot]=themes[style];
+    const fade=smooth(t/.26)*smooth((1-t)/.55);
+    g.save(); g.globalAlpha=fade*.88;
+    g.translate(-2.2*t,side*(.4+1.85*smooth(t/.67)));
+    g.save(); g.rotate(-side*.095);
+    for(let i=-1;i<=1;i++) {
+      g.save(); g.translate(0,i*.55);
+      g.rotate(i*.17);
+      plume(g,style,t*tempo,(i===0?4.45:3.5)*smooth(t/.48),style==='arc' ? .25 : .48,i*2.7);
+      g.restore();
+    }
+    for(let j=0;j<12;j++) {
+      const u=(t*1.35+j*.618)%1;
+      g.save();g.translate(-.38-u*4.6,Math.sin(j*13.4)*(1+u*.55));
+      g.rotate(.35*Math.cos(j+t*8)); g.globalAlpha*=Math.sin(Math.PI*u);
+      plume(g,style,t,.42+.76*u,.13+.06*(1-u),j);
+      g.restore();
+    }
+    g.restore();
+    // Hollow, fading copy of the marker, kept behind all actual players.
+    g.globalAlpha*=smooth((.9-t)/.48);
+    g.shadowColor=edge; g.shadowBlur=10;
+    g.beginPath(); g.arc(0,0,.98,0,tau);
+    g.fillStyle=mid; g.fill(); g.strokeStyle=edge; g.lineWidth=.11; g.stroke();
+    g.shadowBlur=0; g.strokeStyle=hot; g.lineWidth=.075;
+    g.beginPath(); g.arc(0,0,.87,-2.1,1.3); g.stroke();
+    g.fillStyle=hot; g.font='bold 100px sans-serif'; g.textAlign='center'; g.textBaseline='middle';
+    g.scale(.01,.01); g.fillText(String(num),0,4); g.restore();
+  }
+
+  function dribble(R,player,c,kind,style,t,x,y,dx,dy,pos,attached) {
+    const len=Math.hypot(dx,dy);
+    if(!len || t<=0 || t>=1) return;
+    const g=R.ctx,r=R.pr,unit=r/R.s;
+    const key=(c+1)*137+(+player.num||0)*31+(player.team||0)*13;
+    const foot=(key%7<3?-1:1), rhythm=1.65+(key%17)*.082, reach=.75+(key%11)*.047;
+    const pulse=Math.sin(Math.PI*t), beat=t*tau*rhythm+.38*Math.sin(t*tau);
+    const double=kind==='longFeint', spin=kind==='roulette', lob=kind==='rainbow';
+    const fake=double||spin||kind==='feint'||kind==='elastico';
+    const phase=t*tau*(double?2:1), sway=Math.sin(phase);
+    let forward=1.18+reach*.34*Math.sin(beat), side=.62*reach*Math.sin(beat*.5);
+    if(kind==='knock') forward=1+Math.min(len/unit*.55,3.8)*Math.sin(Math.PI*Math.pow(t,.69));
+    if(kind==='feint') side=1.63*reach*Math.sin(phase+.42);
+    if(double) side=1.62*reach*sway;
+    if(kind==='elastico') side=1.84*reach*Math.tanh(3.2*Math.sin(phase+.25));
+    if(spin) { forward=1.48*Math.cos(phase); side=1.48*Math.sin(phase); }
+    if(lob) { forward=-1.42*Math.cos(t*Math.PI); side=.3*reach; }
+    const envelope=smooth(t/.18)*smooth((1-t)/.22);
+    forward*=envelope; side*=foot*envelope;
+    if(attached) {
+      pos.x+=unit*(dx*forward-dy*side)/len;
+      pos.y+=unit*(dy*forward+dx*side)/len;
+      if(lob) pos.lift=unit*3.8*pulse;
+    }
+    if(style==='clean') return;
+    const [,edge,mid,hot]=themes[style];
+    g.save(); g.translate(R.X(x),R.Y(y)); g.rotate(Math.atan2(dy,dx)); g.scale(r,r);
+    if(fake) {
+      const second=double && t>.5;
+      echo(g,style,double?(t*2)%1:t,second?-foot:foot,player.num,rhythm/2);
+    }
+    g.globalAlpha=.9*envelope; g.lineCap='round';
+    if(spin || lob) {
+      g.save(); g.scale(lob?1.9:1.55,lob ? .63:1.55);
+      const angle=foot*phase;
+      for(const [w,color] of [[.22,edge],[.14,mid],[.045,hot]]) {
+        g.strokeStyle=color; g.lineWidth=w; g.beginPath();
+        g.arc(0,0,1,angle-foot*3.9,angle,foot<0);g.stroke();
+      }
+      g.restore();
+    } else {
+      for(const sign of [-1,1]) {
+        g.save();g.translate(-.32,sign*.91);
+        g.rotate(sign*(.12+.05*Math.sin(beat)));
+        plume(g,style,t,kind==='knock'?3.2:fake?1.9:1.05,.11,sign);
+        g.restore();
+      }
+    }
+    g.restore();
+  }
+
+  view.stylePicker = function(settings) {
+    const row=document.createElement('div');
+    row.innerHTML='<div class="form-row"><label for="mlStyle">Стиль финтов</label><select id="mlStyle"></select></div>'+
+      '<canvas width="720" height="210" style="display:block;width:100%;border-radius:12px" aria-label="Пример финта корпусом"></canvas>'+
+      '<div class="form-row"><small class="note">У каждого игрока свой ритм касаний. На результат хода это не влияет.</small><button id="mlDemo">Показать финт</button></div>';
+    const master=document.querySelector('[data-s="fx"]');
+    master.closest('.form-row').after(row);
+    const select=$('mlStyle'), canvas=row.querySelector('canvas'), g=canvas.getContext('2d');
+    for(const [id,[name]] of Object.entries(themes)) select.add(new Option(name,id));
+    select.value=Object.hasOwn(themes,settings.dribbleStyle)?settings.dribbleStyle:'flame';
+    const R={ctx:g,X:x=>x,Y:y=>y,s:1,pr:29};
+    let frame;
+    function paint(t) {
+      for(let i=0;i<10;i++){g.fillStyle=i%2?'#146257':'#145c51';g.fillRect(72*i,0,72,210);}
+      g.strokeStyle='#ffffff48';g.lineWidth=3;g.beginPath();g.moveTo(360,0);g.lineTo(360,210);g.stroke();
+      g.beginPath();g.arc(360,105,87,0,tau);g.stroke();
+      const p={num:9,team:0},x=190+380*t,y=105,pos={x,y};
+      if(master.checked) dribble(R,p,2,'feint',select.value,t,x,y,380,0,pos,true);
+      FC.Renderer.prototype.player.call(R,p,x,y,{});
+      FC.Renderer.prototype.ball.call(R,pos.x,pos.y,0);
+    }
+    function preview(play) {
+      cancelAnimationFrame(frame);
+      select.disabled=!master.checked;
+      $('mlDemo').disabled=!master.checked||reduced.matches;
+      if(!play||reduced.matches||!master.checked) return paint(.46);
+      const start=performance.now();
+      function tick(now) {
+        if(!row.isConnected||$('screen-settings').classList.contains('hidden')) return;
+        const t=Math.max(0,(now-start)/1550);
+        paint(t>=1.15 ? .46:smooth(t));
+        if(t<1.15) frame=requestAnimationFrame(tick);
+      }
+      frame=requestAnimationFrame(tick);
+    }
+    select.onchange=()=>{settings.dribbleStyle=select.value;FC.Profile.save();preview(true);};
+    master.addEventListener('change',()=>preview(false));
+    $('mlDemo').onclick=()=>preview(true);
+    preview(false);
+  };
+
   // Draw only the action recorded for this player. No position or packet writes.
   view.motion = function (ui,R,a,t,x,y,pos) {
     if(reduced.matches || !pos || t<=0 || t>=1) return;
     const turn=ui.lastTurn, c=turn?.before?.ball?.owner;
     const orders=turn?.team ? {...turn.other,...turn.orders} : {[ui.match.userIdx]:turn?.ua};
-    const ball=orders[c]?.ball || ui.anim?.act, g=R.ctx, r=R.pr;
+    const ball=orders[c]?.ball || ui.anim?.act || turn?.motion, g=R.ctx, r=R.pr;
     const pulse=Math.sin(Math.PI*t);
     g.save();
     for(const [key,order] of Object.entries(orders)) {
@@ -126,22 +276,15 @@
       }
       g.restore();
     }
-    const attached=a.ball.length===2 && a.ball.every(k=>k.att===c);
-    if(attached && c>=0 && ball?.kind==='dribble') {
-      const dx=a.to.x[c]-a.from.x[c],dy=a.to.y[c]-a.from.y[c],len=Math.hypot(dx,dy);
-      if(len>0) {
-        const unit=r/R.s, phase=2*Math.PI*t;
-        let forward=0,side=0;
-        switch(ball.dtype) {
-          case 'rainbow': pos.lift=unit*3.4*4*t*(1-t); break;
-          case 'knock': forward=Math.min(len*(1-t),unit*2.4*pulse); break;
-          case 'roulette': forward=unit*pulse*Math.cos(phase); side=unit*pulse*Math.sin(phase); break;
-          case 'elastico': side=unit*1.6*pulse*Math.sin(phase); break;
-          case 'feint': side=-unit*1.35*pulse; break;
-          default: side=unit*.4*pulse*Math.sin(phase*2);
-        }
-        pos.x+=(dx*forward-dy*side)/len; pos.y+=(dy*forward+dx*side)/len;
-      }
+    const combined=(ball?.kind==='shot' && ball.type==='feintShot') ||
+      (ball?.kind==='pass' && ball.type==='feint');
+    if(c>=0 && (ball?.kind==='dribble'||combined) && a.ball[0]?.att===c) {
+      const end=a.ball[1]?.t || 1;
+      const clean=a.ball[1]?.att===c;
+      const style=FC.Profile.settings().dribbleStyle;
+      dribble(R,ui.match.players[c],c,combined?'feint':ball.dtype,
+        Object.hasOwn(themes,style)?style:'flame',t/end,x[c],y[c],
+        a.to.x[c]-a.from.x[c],a.to.y[c]-a.from.y[c],pos,clean);
     }
     // Contact rings at the kick, second touch, rebound and landing.
     for(const k of a.ball) {

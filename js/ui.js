@@ -867,6 +867,7 @@
     let dur = (SPEED[stS.speed] || 950) * (speedK || 1);
     const isShot = !!(act && act.kind === 'shot');
     if (isShot && stS.fx !== false) dur *= 1.7; // удар — в замедлении
+    if (act && UI.lastTurn) UI.lastTurn.motion = { kind: act.kind, type: act.type, dtype: act.dtype };
     UI.anim = { t0: performance.now(), dur, a: out.res.anim, shot: isShot, act };
     UI.trail = [];
     if (act && (act.kind === 'pass' || act.kind === 'shot')) {
@@ -2432,6 +2433,7 @@
       <div class="form-row"><label>Адрес сервера онлайн-рейтинга <small class="note">(необязательно, когда выложите сайт)</small><br><input type="text" id="inServer" placeholder="https://ваш-сайт.ru" value="${esc(s.serverUrl || '')}" style="width:100%"></label></div>
 ${remoteSettings()}
       <div class="panel-foot"><button class="danger" id="btnResetProfiles">Сбросить все профили и рейтинг</button><button class="primary" data-go="back">Готово</button></div>`;
+    FC.Presentation.stylePicker(s);
     bindRemoteSettings();
     $('selSpeed').value = s.speed;
     $('selZones').value = String(zoneLevel());
