@@ -1,0 +1,33 @@
+# Автопроверки: запускаются на каждый пуш в main и на каждый запрос на слияние.
+# Если что-то падает, на GitHub у коммита будет красный крестик, а в письме — какая проверка не прошла.
+name: Проверки
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Синтаксис всех скриптов
+        run: for f in js/*.js server/accounts/*.js; do node --check "$f" || exit 1; done
+      - name: Движок, правила и ИИ
+        run: node tools/check-v3.cjs
+      - name: Матчи с людьми
+        run: node tools/check-duel.cjs
+      - name: Разбор матча и записи
+        run: node tools/check-review.cjs
+      - name: Аккаунты и сервер
+        run: node tools/check-accounts.mjs

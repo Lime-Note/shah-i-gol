@@ -82,6 +82,17 @@
   };
 
   // Разыгрывает ход. ua — действие пользователя {tx, ty, ball?, slide?}.
+  // Уроки обучения: заданные заранее действия отдельных игроков вместо плана ИИ.
+  // script — { индекс: { tx, ty, ball } }; без tx/ty игрок стоит, без ball владелец мяча его придерживает.
+  Engine.applyScript = function (match, plan) {
+    for (const k of Object.keys(match.script || {})) {
+      const i = +k, s = match.script[k] || {}, p = match.players[i];
+      if (!p || !plan.acts[i]) continue;
+      const tx = s.tx != null ? s.tx : p.x, ty = s.ty != null ? s.ty : p.y;
+      const ball = s.ball ? Object.assign({}, s.ball) : match.ball.owner === i ? { kind: 'hold', dtype: 'carry', tx: p.x, ty: p.y } : null;
+      plan.acts[i] = Object.assign({}, plan.acts[i], { tx, ty, ball, slide: false, slideOut: false, dive: false, poke: false, air: false, via: null, recv: null });
+    }
+  };
   Engine.prepare = function (match) {
     const W = Model.makeWorld(match);
     return { W, plan: FC.AI.planTurn(match, W, null) };
@@ -100,6 +111,7 @@
     if (match.control === 'team') return Engine.playTeamTurn(match, ua || {}, prep);
     if (ua === 'auto') return Engine.playAutoTurn(match);
     if (!prep) { match.callForBall = !!(ua && ua.call); try { prep = Engine.prepare(match); } finally { match.callForBall = false; } }
+    if (match.script) Engine.applyScript(match, prep.plan);
     const W = prep.W, plan = prep.plan;
     // оценка хода — ДО броска кубика, по матожиданию
     const ev = FC.AI.evaluateUser(match, W, plan, ua);

@@ -9,7 +9,7 @@
   const SPEED = { slow: 1500, normal: 950, fast: 550 };
   const PASS_ONLY = { throw: 1, goalkick: 1, gk: 1, corner: 1, kick: 1 };
   const RESTART_NAMES = { throw: 'Аут', goalkick: 'Удар от ворот', gk: 'Мяч у вратаря', corner: 'Угловой', kick: 'Начальный удар', free: 'Штрафной' };
-  const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'games', 'duel', 'report', 'matches', 'friends', 'account', 'debuts'];
+  const SCREENS = ['menu', 'setup', 'review', 'profile', 'settings', 'help', 'pause', 'games', 'duel', 'report', 'matches', 'friends', 'account', 'debuts', 'news'];
 
   // ============================================================ init & screens
   let quick;
@@ -38,7 +38,12 @@
     const dark = isDark(), text = dark ? 'Светлая тема' : 'Тёмная тема';
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.querySelector('meta[name="theme-color"]').content = dark ? '#12161b' : '#237a34';
-    document.querySelectorAll('[data-theme-toggle]').forEach((b) => { b.textContent = (dark ? '☀️' : '🌙') + (b.hasAttribute('data-long') ? ' ' + text : ''); b.title = text; b.setAttribute('aria-label', text); });
+    document.querySelectorAll('[data-theme-toggle]').forEach((b) => {
+      // плитка меню рисует иконку сама (css/look.css), остальным кнопкам — значок текстом
+      if (b.classList.contains('tile')) { b.dataset.ico = dark ? 'sun' : 'moon'; b.textContent = text; }
+      else b.textContent = (dark ? '☀️' : '🌙') + (b.hasAttribute('data-long') ? ' ' + text : '');
+      b.title = text; b.setAttribute('aria-label', text);
+    });
   }
   function setTheme(t) { FC.Profile.settings().theme = t; FC.Profile.save(); applyTheme(); const s = $('selTheme'); if (s) s.value = t; }
   darkOs.addEventListener('change', applyTheme);
@@ -65,6 +70,7 @@
     if (name === 'friends') renderFriends();
     if (name === 'account') renderAccount();
     if (name === 'debuts') FC.Social.renderDebuts($('debutsBody'));
+    if (name === 'news' && FC.Home) FC.Home.renderNews($('newsBody'));
     if (name === 'menu') FC.Social.castStop();
     if (name === 'review') duelAgainPaint();
     if (!name) { UI.R.resize(); UI.dirty = true; }
@@ -103,7 +109,7 @@
       brand.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); home(); } };
     }
     $('btnToPick').onclick = () => (UI.cfg.control === 'team' ? startMatch() : startPick());
-    $('btnRestart').onclick = () => { UI.backStack = []; if (UI.match && UI.match.puzzle) startPuzzleMatch(UI.match.puzzle, true); else startMatch(UI.curCfg); };
+    $('btnRestart').onclick = () => { UI.backStack = []; if (UI.match && UI.match.lesson) FC.Tutorial.start(UI.match.lesson.k); else if (UI.match && UI.match.puzzle) startPuzzleMatch(UI.match.puzzle, true); else startMatch(UI.curCfg); };
     $('btnMenuPuzzles').onclick = () => nextPuzzle();
     $('btnQuick').onclick = () => FC.Social.findMatch(quickStart);
     // Во весь экран на телефоне: без панелей браузера и сразу горизонтально. На iPhone вместо этого — «На экран Домой».
@@ -125,9 +131,11 @@
     const p = FC.Profile.cur();
     $('menuProfile').innerHTML = `<span>${FC.Social.ava(FC.Social.card(p).avatar, 26)} ${esc(p.name)}</span><span class="badge" title="Один рейтинг на все режимы: один игрок, тренер и матчи с друзьями">Рейтинг ${p.elo || 1200}</span><span class="badge" title="Рейтинг задач">🧩 ${p.puzElo || 1200}</span>`;
     const acc = FC.Account.me(); $('btnMenuAccount').classList.toggle('hidden', !FC.Account.on());
-    $('btnMenuAccount').textContent = acc ? '🔑 Аккаунт: ' + acc.login : '🔑 Вход и регистрация';
+    $('btnMenuAccount').innerHTML = acc ? '<span>Аккаунт<small>' + esc(acc.login) + '</small></span>' : '<span>Вход и регистрация</span>';
     const asks = FC.Friends.requests().length, on = FC.Friends.list().filter((x) => FC.Friends.status(x.uid) === 'on').length;
-    $('btnMenuFriends').textContent = '👥 Друзья' + (asks ? ' · заявок: ' + asks : on ? ' · в игре: ' + on : '');
+    $('btnMenuFriends').innerHTML = '<span>Друзья' + (asks ? '<small>Заявок: ' + asks + ' <i class="dot"></i></small>' : on ? '<small>В игре: ' + on + '</small>' : '') + '</span>';
+    $('btnMenuPuzzles').innerHTML = '<span>Задачи <small>Рейтинг задач ' + (p.puzElo || 1200) + (p.puzStreak > 1 ? ' · подряд ' + p.puzStreak : '') + '</small></span>';
+    if (FC.Home) FC.Home.render();
     UI.state = 'menu';
   }
 
@@ -919,7 +927,7 @@
       return;
     }
     if (UI.state === 'puzzleDone') {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nextPuzzle(); }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (UI.match && UI.match.lesson) { if (FC.Tutorial.enter) FC.Tutorial.enter(); } else nextPuzzle(); }
       else if (e.key === 'h' || e.key === 'H' || e.key === 'р' || e.key === 'Р') toggleView();
       return;
     }
@@ -978,6 +986,8 @@
     if (team()) { confirmTeamTurn(); return; }
     const m = UI.match, u = m.userIdx, pu = m.players[u];
     const pl = UI.plan;
+    // обучение: ход засчитывается, только если сделано то, что просит урок
+    if (m.lesson && FC.Tutorial) { const ck = FC.Tutorial.check(UI); if (!ck.ok) { toast(ck.msg); return; } }
     if (hasBall() && passOnly() && !(pl.ball && pl.ball.kind === 'pass')) { toast(RESTART_NAMES[restartType()] + ': нужно отдать пас — нажмите на партнёра'); return; }
     const snap = takeSnapshot();
     const ua = planToUa(u, pl) || { tx: pu.x, ty: pu.y, slide: false };
@@ -994,7 +1004,7 @@
     UI.lastTurn = { before, ua, eval: out.eval, desc, events: out.res.events, anim: out.res.anim, goalFor: out.res.goalFor, targets: { x: tgX, y: tgY } };
     UI.turnLog.push(UI.lastTurn); FC.Social.castTurn();
     UI.history.unshift({ minute: before.minute, cls: out.eval.cls, desc, events: out.res.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
-    UI.undo = m.puzzle ? null : snap; if (m.train) UI.undoStack.push(snap);
+    UI.undo = m.puzzle || m.lesson ? null : snap; if (m.train) UI.undoStack.push(snap);
     startAnim(out);
   }
   // Борта вокруг поля: «Дворовый» и «Турнирный» (он есть только в 5×5)
@@ -1172,6 +1182,7 @@
     if (UI.match.duel) duelPaint();
     UI.dirty = true;
     if (UI.match.puzzle) puzzleResult();
+    else if (UI.match.lesson) FC.Tutorial.after(UI);
     else if (UI.match.over) { const m = UI.match; setTimeout(() => { if (UI.match === m) showReview(); }, 1100); }
   }
 
@@ -1412,6 +1423,7 @@
       ballPos = m.ball.owner >= 0 ? ballOffset(m, m.ball.owner, px, py) : { x: m.ball.x, y: m.ball.y };
     }
     const live = (UI.state === 'play' || UI.state === 'waiting') && !UI.viewPrev;
+    if (live && m.lesson && FC.Tutorial) FC.Tutorial.draw(R, m, now);
     // линия офсайда
     if (live && st.offside && m.rules === 'fifa' && m.ball.owner >= 0) {
       const t = m.players[m.ball.owner].team;
@@ -1668,7 +1680,8 @@
   // ============================================================ «Как можно было лучше» (справа сверху на поле)
   function renderCoachBox() {
     const el = $('coachbox'), lt = UI.lastTurn;
-    if (!lt || !UI.match || !lt.eval || lt.eval.auto) { el.classList.add('hidden'); UI.gifs = []; return; }
+    // в уроке обучения оценка хода не нужна: разбор урока — в его карточке
+    if (!lt || !UI.match || !lt.eval || lt.eval.auto || UI.match.lesson) { el.classList.add('hidden'); UI.gifs = []; return; }
     const st = FC.Profile.settings();
     el.classList.remove('hidden');
     el.classList.toggle('mini', !!st.coachMin && st.quiet === false);
@@ -1988,10 +2001,11 @@
   function refreshAll() {
     const m = UI.match;
     $('score').textContent = m.score[0] + ' : ' + m.score[1];
-    paintSides(m.puzzle ? null : matchSides(), m.userTeam);
+    paintSides(m.puzzle || m.lesson ? null : matchSides(), m.userTeam);
     $('clock').textContent = FC.Engine.minute(m) + "'";
     $('turninfo').textContent = m.maxTurns >= FC.Engine.ENDLESS ? 'Ход ' + (m.turn + 1) : 'Ход ' + Math.min(m.turn + 1, m.maxTurns) + '/' + m.maxTurns;
     renderSit(); renderActions(); renderHistory(); renderHint();
+    if (FC.Tutorial) FC.Tutorial.banner(UI);
     updateEvalBar();
   }
   // Кто играет: имена и Эло [белые, чёрные]. В матче с другом Эло — на момент старта, как и для расчёта рейтинга.
@@ -2092,6 +2106,7 @@
     if (pu.down) extra += '<div class="warn">Вы на газоне после подката — в этот ход радиус движения меньше.</div>';
     if (m.pendingReturn && m.pendingReturn.to === u) extra += '<div class="warn">Стенка: партнёр вернёт мяч вам на ход — бегите в свободную зону!</div>';
     if (m.puzzle) extra = `<div class="puz">🧩 ${esc(m.puzzle.theme)}. Один ход — найдите лучший.</div>` + extra;
+    if (m.lesson && FC.Tutorial) extra = FC.Tutorial.card(m.lesson) + extra;
     $('sitcard').innerHTML = `<div class="sit-title">${pill}<span>Вы: №${pu.num} · ${posOf(pu)} · ${role.name}</span></div><div class="sit-sub">${text}</div>${extra ? '<div style="margin-top:8px">' + extra + '</div>' : ''}`;
   }
   function renderActions() {
@@ -2181,7 +2196,7 @@
       if (pl.air && !gkU) h += `<div class="note">${esc(FC.AIR.desc)}</div>`;
       if (sit === 'defend' && pl.slide && !gkU) h += `<div class="note">${esc(SLIDE_DESC)}${pl.slideOut ? ' Сейчас: в аут.' : ''}</div>`;
       if (gkU && pl.dive) h += `<div class="note">${esc(DIVE_DESC)} Тяните стрелку в угол, куда прыгнуть.</div>`;
-      if (!tm && !m.puzzle) {
+      if (!tm && !m.puzzle && !m.lesson) {
         h += '<div class="act-row">';
         if (sit === 'support') h += `<button id="btnCall" class="${pl.call ? 'on' : ''}" title="Партнёр отдаст мяч вам, если такой пас почти не хуже его лучшего варианта">🙋 Дай пас!</button>`;
         h += '<button id="btnFF" title="Ваш игрок ходит сам (без оценки), пока мяч далеко от вас">⏩ Промотать</button></div>';
@@ -2562,7 +2577,35 @@
     refreshAll();
     FC.Sound.crowd(false);
   }
+  // Урок обучения (js/tutorial.js): позиция на один ход, без рейтинга.
+  UI.startLesson = function (match, badges) {
+    UI.match = match; UI.puzzleRetry = false; UI.daily = null;
+    UI.curCfg = { mode: match.cfg.mode, rules: match.rules, level: match.lvl.id, control: 'single', lesson: true };
+    UI.preview = null;
+    UI.history = []; UI.lastTurn = null; UI.viewPrev = false; UI.anim = null; UI.gifs = []; UI.undo = null;
+    UI.turnLog = []; UI.advHist = [{ E: 0, goal: -1 }]; UI.ff = false; drawReset();
+    $('coachbox').classList.add('hidden'); $('viewbanner').classList.add('hidden');
+    UI.state = 'play'; UI.backStack = [];
+    UI.show(null);
+    UI.R.walls = false; UI.R.setMode(match.m);
+    $('scoreboard').classList.remove('hidden'); $('analysis').classList.add('hidden');
+    $('badges').innerHTML = badges || '';
+    resetPlan(); refreshAll();
+    FC.Sound.crowd(false);
+  };
+  // Задача дня: обычная задача, но результат идёт ещё и в серию дней (js/home.js).
+  UI.startDaily = function (p) { startPuzzleMatch(p); UI.daily = p.id; };
+  UI.toggleView = (v) => toggleView(v);
+  UI.toMenu = () => { UI.match = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.show('menu'); };
+  // Матч с ИИ с недостающими настройками по умолчанию (например, из обучения).
+  UI.startMatch = function (c) {
+    const cfg = Object.assign({}, UI.cfg, { length: 'normal', control: 'single', idle: 'auto', scenario: 'match', train: null, career: false }, c);
+    if (!FC.FORMATIONS[cfg.mode][cfg.formation]) cfg.formation = Object.keys(FC.FORMATIONS[cfg.mode])[0];
+    cfg.userSlot = defaultSlot(cfg.mode, cfg.formation);
+    UI.cfg = cfg; startMatch(cfg);
+  };
   function nextPuzzle() {
+    UI.daily = null;
     const pr = FC.Profile.cur();
     const p = FC.Puzzles.pick(pr.puzElo || 1200, pr.puzRecent);
     if (!p) { toast('Задачи не найдены'); return; }
@@ -2574,6 +2617,8 @@
     const pr = FC.Profile.cur();
     let r = null;
     if (!UI.puzzleRetry) r = FC.Profile.applyPuzzle(p, solved);
+    if (UI.daily === p.id && FC.Home) { const ds = FC.Home.dailyDone(solved); if (ds && ds.fresh && solved) toast('📅 Задача дня решена! Серия: ' + ds.streak + ' ' + FC.Home.daysWord(ds.streak), 'goal'); }
+    UI.daily = null;
     const newAch = r ? FC.Career.checkPuzzles(pr) : [];
     if (newAch.length) { FC.Profile.save(); newAch.forEach((a) => toast('🎖 Достижение: ' + a.name, 'goal')); }
     if (solved) setTimeout(() => FC.Sound.grade('brilliant'), 350);
@@ -2581,12 +2626,13 @@
     const rt = r ? `Рейтинг задач: <b>${r.after}</b> (${r.delta >= 0 ? '+' : ''}${r.delta}). Серия: ${r.streak}${r.best > 1 ? ' · рекорд ' + r.best : ''}.` : 'Повторная попытка — рейтинг не меняется.';
     $('sitcard').innerHTML = `<div class="sit-title">${solved ? '<span class="pill att">Решено!</span>' : '<span class="pill def">Не решено</span>'}<span>Задача #${p.id} · ${p.rating}</span></div><div class="sit-sub">${solved ? 'Это лучший ход.' : 'Лучший ход показан бирюзовым — сравните со своим (синий).'} ${rt}</div>`;
     $('actions').innerHTML = '<button id="pzNext" class="primary" style="width:100%">Следующая задача <kbd>Enter</kbd></button><div class="act-row" style="margin-top:8px"><button id="pzRetry">Ещё раз эту</button><button id="pzView">Позиция до хода <kbd>H</kbd></button><button id="pzMenu">В меню</button></div>';
-    $('pzNext').onclick = nextPuzzle;
+    $('pzNext').onclick = () => { UI.daily = null; nextPuzzle(); };
     $('pzRetry').onclick = () => startPuzzleMatch(p, true);
     $('pzView').onclick = () => toggleView();
     $('pzMenu').onclick = () => { UI.match = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.show('menu'); };
     $('hintbar').innerHTML = '<span><kbd>Enter</kbd> — следующая задача</span><span><kbd>H</kbd> — позиция до хода и лучший ход</span>';
     if (!solved) toggleView(true);
+    syncMobile();
   }
 
   // ============================================================ карьера
@@ -3302,15 +3348,24 @@ ${remoteSettings()}
     const list=m.players.map((p,i)=>({p,i})).filter(({p,i})=>name==='defend'?p.team!==m.userTeam:p.team===m.userTeam&&(name!=='pass'||i!==cu()));
     $('mobileRoster').innerHTML='<p class="note">'+(name==='pass'?'Выберите получателя, затем тип передачи.':name==='defend'?'Выберите соперника. Приказ получит выбранный вами игрок.':'Выберите игрока крупной кнопкой, затем задайте движение на поле или откройте «Действия».')+'</p><div class="mobile-roster-grid">'+list.map(({p,i})=>`<button data-mobile-player="${i}" class="${i===cu()?'on':''}"><b>№${p.num}${m.ball.owner===i?' ⚽':''}</b><span>${esc(FC.ROLES[p.role].name)}</span><small>${hasOrder(i)?'Приказ задан':'Без приказа'}</small></button>`).join('')+'</div>';
   }
+  // «Дальше» после решённой задачи или урока обучения
+  function afterDoneNext(){
+    const m=UI.match;
+    if(m&&m.lesson&&FC.Tutorial){ if(FC.Tutorial.enter)FC.Tutorial.enter(); else { const b=$('tutPlay'); if(b)b.click(); } }
+    else { UI.daily=null; nextPuzzle(); }
+  }
+  UI.syncMobile=()=>syncMobile();
   function syncMobile(){
     const active=!UI.screen&&!!(UI.match||UI.state==='pick');
     document.body.classList.toggle('match-visible',active);
     renderDrawBar();
     if(!mobileLayout()){closeMobileWindow();return;}
     const m=UI.match,busy=UI.state!=='play';
-    $('mobileControls').querySelectorAll('button').forEach(b=>b.disabled=(busy&&b.dataset.mobileWindow!=='review'&&UI.state!=='pick')||(!team()&&['roster','tactics','combos'].includes(b.dataset.mobileWindow)));
+    $('mobileControls').querySelectorAll('button').forEach(b=>b.disabled=(busy&&b.dataset.mobileWindow!=='review'&&UI.state!=='pick'&&!(UI.state==='puzzleDone'&&b.dataset.mobileWindow==='actions'))||(!team()&&['roster','tactics','combos'].includes(b.dataset.mobileWindow)));
     $('mobileGo').disabled=!['play','pick','waiting'].includes(UI.state);
-    $('mobileGo').textContent=UI.state==='waiting'?'Изменить':UI.state==='thinking'?(m&&m.duel?'Розыгрыш…':'ИИ думает…'):UI.state==='anim'||UI.state==='goal'?'Розыгрыш…':UI.state==='pick'?'Начать матч':UI.comboDraft?.edit?'Сохранить дебют':UI.comboDraft?'Сохранить план':'Сделать ход';
+    // после задачи или урока большая кнопка ведёт дальше — на телефоне это единственный путь к следующей позиции
+    if(UI.state==='puzzleDone'){$('mobileGo').disabled=false;$('mobileGo').textContent=m&&m.lesson?(FC.Tutorial&&FC.Tutorial.enter?'Следующий урок →':'Матч с «Пешкой» →'):'Следующая задача →';}
+    else $('mobileGo').textContent=UI.state==='waiting'?'Изменить':UI.state==='thinking'?(m&&m.duel?'Розыгрыш…':'ИИ думает…'):UI.state==='anim'||UI.state==='goal'?'Розыгрыш…':UI.state==='pick'?'Начать матч':UI.comboDraft?.edit?'Сохранить дебют':UI.comboDraft?'Сохранить план':'Сделать ход';
     $('mobileCombo').textContent=UI.comboDraft?'Фаза '+(UI.comboDraft.phases.length+1)+'/4':UI.comboQueue?'Фаза '+(UI.comboQueue.index+1)+'/'+UI.comboQueue.phases.length:'Комбинация';
     const titles={roster:'Выбор игрока',pass:'Кому передать мяч?',defend:'Против кого защищаться?',actions:'Действия',tactics:'Тактика команды',combos:'Комбинация',review:'Обзор матча'};
     const p=m&&m.players[cu()];
@@ -3329,7 +3384,7 @@ ${remoteSettings()}
   }
   function bindMobile(){
     $('mobileWindowClose').onclick=closeMobileWindow;$('mobileBackdrop').onclick=closeMobileWindow;$('mobilePopupBackdrop').onclick=closePassMenu;
-    $('mobileGo').onclick=()=>UI.state==='pick'?startMatch():confirmTurn();
+    $('mobileGo').onclick=()=>UI.state==='pick'?startMatch():UI.state==='puzzleDone'?afterDoneNext():confirmTurn();
     document.body.addEventListener('click',e=>{
       if(!mobileLayout())return;
       const b=e.target.closest('button');if(!b||b.disabled)return;
@@ -3917,6 +3972,13 @@ ${remoteSettings()}
   function bindDuel() {
     const open = () => {
       const r = FC.DuelNet.roomFrom(location.hash), f = /[#&]friend=/.test(location.hash) && FC.Friends.uidFrom(location.hash);
+      // ссылка на запись партии: #game=123 — повтор поверх меню
+      const gm = /[#&]game=(\d{1,9})\b/.exec(location.hash);
+      if (gm) {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* открыто как файл */ }
+        if (FC.Social && FC.Social.playGame) FC.Social.playGame(+gm[1]);
+        return;
+      }
       if (f) {
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* открыто как файл */ }
         if (UI.match && !UI.match.over && UI.screen !== 'menu') { toast('Добавить друга можно после матча'); return; }
@@ -4100,7 +4162,7 @@ ${remoteSettings()}
     const el = $('invite'); el.classList.toggle('hidden', !inv); if (!inv) { el.innerHTML = ''; return; }
     el.innerHTML = `<div><b>🤝 ${esc(inv.name)} (Эло ${inv.elo}) зовёт на матч</b><small>${esc(inv.text)}</small></div><button class="primary" id="invYes">Играть</button><button id="invNo">Не сейчас</button>`;
     $('invYes').onclick = () => {
-      if (UI.match && !UI.match.over && !UI.match.puzzle && !UI.match.duel && UI.screen !== 'menu' && !confirm('Текущий матч с ИИ не засчитается. Перейти к матчу с другом?')) return;
+      if (UI.match && !UI.match.over && !UI.match.puzzle && !UI.match.lesson && !UI.match.duel && UI.screen !== 'menu' && !confirm('Текущий матч с ИИ не засчитается. Перейти к матчу с другом?')) return;
       $('mlModal')?.querySelector('.ml-close')?.click();
       inv.answer(true); paintInvite(null); UI.backStack = []; duelJoin(inv.room);
     };

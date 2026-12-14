@@ -215,18 +215,49 @@ async function brilAdd(db, req) {
 // Записи партий для просмотра: позиции до хода, движение игроков и мяча, события и счёт (без приказов и оценок).
 // Хранятся последние 30 партий каждого игрока; «жаркие» (от 10 гениальных ходов на обе команды) — дольше, до 300.
 const GAME_MAX = 900000;
-async function gameAdd(db, req) {
+// Размеры поля и бег за ход (как FC.MODES в js/core.js) — для проверки записей партий.
+const FIELD = { '4v4': { n: 4, L: 32, W: 20, run: 3.84 }, '5v5': { n: 5, L: 40, W: 20, run: 4.16 }, '11v11': { n: 11, L: 105, W: 68, run: 8 } };
+// Запись партии правдоподобна: игроки на поле, за ход никто не пролетел полполя, счёт сходится с голами,
+// гениальных ходов не больше, чем ходов. Приказов в записи нет, поэтому заново сыграть её сервер не может.
+function plausible(mode, turns, s, brill) {
+  const f = FIELD[mode], n = 2 * f.n, far = 3 * f.run + 1;
+  const inside = (xs, ys) => xs.length === n && ys.length === n && xs.every((x) => x >= -6 && x <= f.L + 6) && ys.every((y) => y >= -6 && y <= f.W + 6);
+  const goals = [0, 0];
+  for (const t of turns) {
+    const a = t.anim, fx = a.from.x, fy = a.from.y, tx = a.to.x, ty = a.to.y;
+    if (!nums(fy) || !nums(ty) || !inside(fx, fy) || !inside(tx, ty)) return false;
+    for (let i = 0; i < n; i++) if (Math.hypot(tx[i] - fx[i], ty[i] - fy[i]) > far) return false;
+    if (t.goalFor === 0 || t.goalFor === 1) goals[t.goalFor]++;
+  }
+  const last = turns[turns.length - 1], hs = last && last.h && Array.isArray(last.h.score) ? last.h.score : null;
+  const byGoals = goals[0] === s[0] && goals[1] === s[1], byHist = !!hs && hs[0] === s[0] && hs[1] === s[1];
+  return (byGoals || byHist) && brill <= turns.length;
+}
+// Сообщение в канал Discord (если задан секрет DISCORD_WEBHOOK): без упоминаний и без ожидания ответа игроку.
+function discord(env, ctx, text) {
+  if (!env || !env.DISCORD_WEBHOOK) return;
+  const p = fetch(env.DISCORD_WEBHOOK, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ content: text.slice(0, 1900), allowed_mentions: { parse: [] } }) })
+    .catch((e) => console.error('discord', e));
+  if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+}
+const SITE = (env) => (env && env.SITE_URL) || 'https://lime-note.github.io/shah-i-gol/';
+async function gameAdd(db, req, env, ctx) {
   const me = await auth(db, req), b = await body(req, GAME_MAX), d = b.data;
   const turns = d && Array.isArray(d.turns) ? d.turns : null, json = JSON.stringify(d || null);
   const brill = Number.isInteger(b.brill) && b.brill >= 0 && b.brill <= 400 ? b.brill : 0;
-  const score = Array.isArray(b.score) && b.score.length === 2 && b.score.every((v) => Number.isInteger(v) && v >= 0 && v <= 99) ? b.score.join(':') : null;
+  const sc = Array.isArray(b.score) && b.score.length === 2 && b.score.every((v) => Number.isInteger(v) && v >= 0 && v <= 99) ? b.score : null, score = sc && sc.join(':');
   if (!MODES.includes(b.mode) || !turns || turns.length < 3 || turns.length > 600 || !score || json.length > GAME_MAX - 2000 ||
       !turns.every((t) => t && t.anim && t.anim.from && t.anim.to && nums(t.anim.from.x) && nums(t.anim.to.x))) throw new Fail(400, 'Неверная запись партии');
+  if (!plausible(b.mode, turns, sc, brill)) throw new Fail(400, 'Запись партии не сходится: счёт, позиции или число гениальных ходов');
   await limit(db, 'game ' + me.id, 15, DAY);
   const r = await db.prepare('INSERT INTO games (user, mode, rules, vs, score, side, brill, turns, data, t) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) RETURNING id')
     .bind(me.id, b.mode, clean(b.rules, 10), clean(b.vs, 40), score, b.side === 1 ? 1 : 0, brill, turns.length, json, Date.now()).first();
   await db.prepare('DELETE FROM games WHERE user = ?1 AND brill < 10 AND id NOT IN (SELECT id FROM games WHERE user = ?1 ORDER BY t DESC LIMIT 30)').bind(me.id).run();
   await db.prepare('DELETE FROM games WHERE brill >= 10 AND id NOT IN (SELECT id FROM games WHERE brill >= 10 ORDER BY t DESC LIMIT 300)').run();
+  if (brill >= 10) {
+    const vs = clean(b.vs, 40) || 'соперник', shown = b.side === 1 ? sc.slice().reverse().join(':') : score;
+    discord(env, ctx, '🔥 Жаркая партия: **' + me.login + '** против ' + vs + ', ' + shown + ' · 💎 ' + brill + ' гениальных ходов\n' + SITE(env) + '#game=' + r.id);
+  }
   return { id: r.id };
 }
 const GAME_ROW = 'games.id, games.mode, games.rules, games.vs, games.score, games.side, games.brill, games.turns, games.t, users.login, users.elo, cards.avatar, cards.country, ' + OG;
@@ -364,7 +395,7 @@ export class Lobby {
   drop(ws, close) { this.q.delete(ws); if (close) try { ws.close(1000); } catch (e) { /* уже закрыт */ } }
 }
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const relay = /^\/relay\/([a-z0-9]{12})$/.exec(new URL(req.url).pathname);
     if (relay && env.RELAY) return env.RELAY.get(env.RELAY.idFromName(relay[1])).fetch(req);
     const watch = /^\/watch\/([a-z0-9]{20})(\/host)?$/.exec(new URL(req.url).pathname);
@@ -374,7 +405,7 @@ export default {
     if (req.method === 'OPTIONS') return send(204, null);
     const fn = ROUTES[req.method + ' ' + new URL(req.url).pathname];
     if (!fn) return send(404, { error: 'Нет такого адреса' });
-    try { return send(200, await fn(env.DB, req)); } catch (e) {
+    try { return send(200, await fn(env.DB, req, env, ctx)); } catch (e) {
       if (e instanceof Fail) return send(e.code, { error: e.message });
       console.error(e); return send(500, { error: 'Сервер не справился, попробуйте ещё раз' });
     }

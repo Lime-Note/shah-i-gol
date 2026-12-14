@@ -59,6 +59,7 @@ assert.equal((await call('OPTIONS', '/api/me')).code, 204); assert.equal((await 
 // браузерная часть: ключ зависит от логина, а результат без сети не теряется
 const store = {}; globalThis.localStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } };
 let net = true;
+const nodeFetch = globalThis.fetch; // настоящий fetch — для проверки Discord ниже
 globalThis.fetch = async (url, o) => { if (!net) throw new Error('нет сети'); return worker.fetch(new Request(url, o), env); };
 FC.Profile.load(); FC.Account.url = 'http://x'; const A = FC.Account, P = FC.Profile;
 assert.notEqual(await A.key('one', 'password1'), await A.key('two', 'password1'));
@@ -166,21 +167,48 @@ console.log('PASS гениальные ходы и подбор соперник
 {
   const u1 = await call('POST', '/api/register', { login: 'gamer', key: key('7') }, null, '8.8.8.1');
   const xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], turn = { anim: { from: { x: xs, y: xs }, to: { x: xs, y: xs }, ball: [] }, events: [{ type: 'pass', text: 'Пас' }], h: { minute: 1, score: [0, 0] } };
-  const rec = (brill, n = 8) => ({ mode: '5v5', rules: 'cup', vs: 'ИИ «Ладья»', side: 0, score: [2, 1], brill, data: { cfg: { mode: '5v5', rules: 'cup' }, names: ['gamer', 'ИИ'], turns: Array(n).fill(turn) } });
+  // счёт 2:1 — в записи три хода с голом (goalFor), а у последнего хода счёт после него
+  const turnsOf = (n) => Array.from({ length: n }, (_, i) => Object.assign({}, turn, i === 2 || i === 4 ? { goalFor: 0 } : i === 5 ? { goalFor: 1 } : {}, i === n - 1 ? { h: { minute: 9, score: [2, 1] } } : {}));
+  const rec = (brill, n = 16) => ({ mode: '5v5', rules: 'cup', vs: 'ИИ «Ладья»', side: 0, score: [2, 1], brill, data: { cfg: { mode: '5v5', rules: 'cup' }, names: ['gamer', 'ИИ'], turns: turnsOf(n) } });
+  // правдоподобие записи: счёт, бег за ход, поле, число гениальных ходов
+  assert.equal((await call('POST', '/api/game', { ...rec(3), score: [5, 1] }, u1.token)).code, 400, 'счёт не сходится с голами');
+  const jump = turnsOf(16); jump[3] = { ...turn, anim: { from: { x: xs, y: xs }, to: { x: xs.map((v, i) => (i === 2 ? v + 25 : v)), y: xs }, ball: [] } };
+  assert.equal((await call('POST', '/api/game', { ...rec(3), data: { turns: jump } }, u1.token)).code, 400, 'игрок пролетел 25 м за ход');
+  const out = turnsOf(16); out[1] = { ...turn, anim: { from: { x: xs, y: xs.map((v) => v + 40) }, to: { x: xs, y: xs.map((v) => v + 40) }, ball: [] } };
+  assert.equal((await call('POST', '/api/game', { ...rec(3), data: { turns: out } }, u1.token)).code, 400, 'игроки за пределами поля');
+  assert.equal((await call('POST', '/api/game', rec(17), u1.token)).code, 400, 'гениальных ходов больше, чем ходов');
+  assert.equal((await call('POST', '/api/game', { ...rec(3), mode: '11v11' }, u1.token)).code, 400, 'в 11×11 игроков 22, а не 10');
   assert.equal((await call('POST', '/api/game', rec(3))).code, 401, 'без входа не записать');
   assert.equal((await call('POST', '/api/game', { ...rec(3), mode: '9v9' }, u1.token)).code, 400);
   assert.equal((await call('POST', '/api/game', rec(3, 2), u1.token)).code, 400, 'слишком короткая');
   assert.equal((await call('POST', '/api/game', { ...rec(3), score: [1] }, u1.token)).code, 400);
   assert.equal((await call('POST', '/api/game', { ...rec(3), data: { turns: Array(8).fill({ anim: { from: { x: ['a'] }, to: { x: xs } } }) } }, u1.token)).code, 400);
+  // о «жаркой» партии сервер пишет в Discord, если задан DISCORD_WEBHOOK (здесь не задан — и ничего не ломается)
   const g1 = await call('POST', '/api/game', rec(3), u1.token), g2 = await call('POST', '/api/game', rec(12), u1.token);
   assert.ok(g1.id > 0 && g2.id > g1.id);
   const mine = (await call('GET', '/api/games?login=GAMER')).list;
-  assert.equal(mine.length, 2); assert.equal(mine[0].score, '2:1'); assert.equal(mine[0].turns, 8); assert.ok(!('data' in mine[0]) && !('user' in mine[0]));
+  assert.equal(mine.length, 2); assert.equal(mine[0].score, '2:1'); assert.equal(mine[0].turns, 16); assert.ok(!('data' in mine[0]) && !('user' in mine[0]));
   const hot = (await call('GET', '/api/hot')).list;
   assert.deepEqual(hot.map((g) => g.id), [g2.id], 'в жарких — только от 10 гениальных ходов');
   const one = (await call('GET', '/api/game?id=' + g2.id)).game;
-  assert.equal(one.data.turns.length, 8); assert.equal(one.brill, 12); assert.equal(one.login, 'gamer');
+  assert.equal(one.data.turns.length, 16); assert.equal(one.brill, 12); assert.equal(one.login, 'gamer');
   assert.equal((await call('GET', '/api/game?id=999999')).code, 404);
+  // Discord: о «жаркой» партии уходит одно сообщение со ссылкой, без упоминаний
+  {
+    const { createServer } = await import('node:http'), got = [];
+    const hook = createServer((q, s) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => { got.push(JSON.parse(b)); s.end('ok'); }); });
+    await new Promise((ok) => hook.listen(0, '127.0.0.1', ok));
+    env.DISCORD_WEBHOOK = 'http://127.0.0.1:' + hook.address().port + '/hook'; env.SITE_URL = 'https://example.test/ml/';
+    const stub = globalThis.fetch; globalThis.fetch = (url, o) => (String(url).startsWith(env.DISCORD_WEBHOOK) ? nodeFetch(url, o) : stub(url, o));
+    const g3 = await call('POST', '/api/game', { ...rec(11), vs: '@everyone' }, u1.token);
+    await call('POST', '/api/game', rec(4), u1.token);
+    for (let i = 0; i < 50 && got.length < 1; i++) await new Promise((ok) => setTimeout(ok, 20));
+    delete env.DISCORD_WEBHOOK; delete env.SITE_URL; hook.close(); globalThis.fetch = stub;
+    assert.equal(got.length, 1, 'только о партии с 10+ гениальными ходами');
+    assert.ok(got[0].content.includes('https://example.test/ml/#game=' + g3.id) && got[0].content.includes('💎 11') && got[0].content.includes('2:1'));
+    assert.deepEqual(got[0].allowed_mentions, { parse: [] });
+    await call('POST', '/api/game', rec(3), u1.token);
+  }
   assert.equal((await call('POST', '/api/game', 'x'.repeat(910000), u1.token)).code, 413);
   // за 48 часов: старый ход не показывается
   const xs10 = xs, pl = xs.map((v, i) => [i < 5 ? 0 : 1, i + 1, 'ST']);

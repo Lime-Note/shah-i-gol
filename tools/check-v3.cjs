@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),path=require('node:path');
 const root=process.env.GAME_ROOT||path.join(__dirname,'..');
-for(const name of ['core','tactics','model','evalfn','rules','ai','engine','duel','remote-ai','combos'])require(path.join(root,'js',name+'.js'));
+for(const name of ['core','tactics','model','evalfn','rules','ai','engine','duel','remote-ai','combos','tutorial'])require(path.join(root,'js',name+'.js'));
 const F=globalThis.FC;
 const config={mode:'5v5',rules:'fifa',level:'oracle',formation:Object.keys(F.FORMATIONS['5v5'])[0],control:'team',idle:'auto',seed:42};
 function fixture(){
@@ -289,6 +289,27 @@ async function main(){
    const dm=lane(),side=dm.players[3].team,ci=F.Duel.cleanInput(dm,side,{3:{tx:20,ty:11.7,ball:{kind:'pass',type:'ground',to:4,mx:20,my:11.7}}});
    assert.equal(ci[3].ball.mx,20); assert.equal(ci[3].ball.my,11.7);
    console.log('PASS ведение, затем пас');
+ }
+ {
+   // Обучение: верный приказ в каждом уроке даёт задуманный исход, а неверный — нет (уроки опираются на механику движка)
+   const T=F.Tutorial,ours=(m)=>m.ball.owner>=0&&m.players[m.ball.owner].team===m.userTeam,ev=(o)=>o.res.events.map(e=>e.text).join(' | ');
+   const run=(k,ua)=>{const m=T.load(k),o=F.Engine.playTurn(m,ua);return {m,o};};
+   const fakeUI=(k,plan)=>({match:T.load(k),plan});
+   assert.equal(T.STEPS.length,6);
+   let r=run(0,{tx:16.5,ty:11.5}); assert.ok(ours(r.m),'бег: мяч остаётся у команды');
+   assert.ok(T.check(fakeUI(0,{move:{tx:16.6,ty:11.4}})).ok); assert.ok(!T.check(fakeUI(0,{move:{tx:12,ty:15}})).ok);
+   r=run(1,{tx:14,ty:10,ball:{kind:'pass',type:'ground',to:4}}); assert.ok(ours(r.m)&&r.m.ball.owner===4,'пас доходит: '+ev(r.o));
+   r=run(2,{tx:18.4,ty:9,ball:{kind:'dribble',dtype:'carry',tx:18.4,ty:9}}); assert.ok(ours(r.m),'ведение: мяч у нас');
+   const g=T.STEPS[3].goal;
+   for(const a of [g.y0,(g.y0+g.y1)/2,g.y1]){r=run(3,{tx:34,ty:11.5,ball:{kind:'shot',type:'placed',aimY:a}}); assert.ok(/^ГОЛ/.test(ev(r.o)),'удар в дальний угол '+a+': '+ev(r.o));}
+   assert.ok(!T.check(fakeUI(3,{ball:{kind:'shot',type:'placed',aimY:10.8}})).ok,'в ближний угол урок не пускает');
+   r=run(4,{tx:20,ty:10,ball:{kind:'pass',type:'ground',to:4}}); assert.ok(!ours(r.m),'с места пас перехватывают');
+   const c=T.STEPS[4].goal; r=run(4,{tx:c.x,ty:c.y,ball:{kind:'pass',type:'ground',to:4,mx:c.x,my:c.y}}); assert.ok(ours(r.m),'после ведения пас доходит: '+ev(r.o));
+   assert.ok(!T.check(fakeUI(4,{ball:{kind:'pass',type:'ground',to:4}})).ok,'пас с места урок не засчитывает');
+   const p=T.STEPS[5].goal; r=run(5,{tx:p.x,ty:p.y,poke:true}); assert.ok(ours(r.m)||/Отбор/.test(ev(r.o)),'отбор в зелёном круге: '+ev(r.o));
+   assert.ok(!T.check(fakeUI(5,{move:{tx:p.x,ty:p.y}})).ok,'без кнопки «Отбор» урок не засчитывается');
+   const s=T.load(5); assert.ok(Object.keys(s.script).length===s.players.length-1&&s.script[s.userIdx]===undefined,'все, кроме вас, по сценарию');
+   console.log('PASS обучение: шесть уроков');
  }
 }
 main().catch(e=>{console.error(e);process.exit(1)});

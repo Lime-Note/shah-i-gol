@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="css/style.css?v=20261214-notice1">
   <link rel="stylesheet" href="css/mobile.css?v=20261214-social4">
   <link rel="stylesheet" href="css/presentation.css?v=20261214-social4">
-  <link rel="stylesheet" href="css/social.css?v=20261215-poke1">
+  <link rel="stylesheet" href="css/social.css?v=20261215-look1">
+  <link rel="stylesheet" href="css/look.css?v=20261215-look1">
   <meta name="theme-color" content="#237a34">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -50,6 +51,7 @@
         <div id="goalflash" class="hidden">ГОЛ!</div>
         <div id="passmenu" class="popup hidden"></div>
       </div>
+      <div id="tutBanner" class="tut-banner hidden" role="status"></div>
       <aside id="side">
         <div id="mobileWindowHead"><h2 id="mobileWindowTitle">Действия</h2><button id="mobileWindowClose">На поле ✕</button></div>
         <section id="mobileRoster"></section>
@@ -81,27 +83,38 @@
 
   <!-- ====================== Экраны ====================== -->
   <div id="screen-menu" class="screen pitchbg">
-    <div class="menu-card">
-      <div class="title"><span class="logo big"><svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4" d="M7 30L12 12L19 24L31 12L26 30"/></svg></span><h1>MatchLab</h1></div>
+    <div class="menu-card home">
+      <div class="title"><span class="logo big"><svg viewBox="0 0 40 40" width="100%" height="100%" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4" d="M7 30L12 12L19 24L31 12L26 30"/></svg></span><h1>MatchLab<small class="tagline">пошаговый футбольный тренажёр</small></h1></div>
       <div id="menuProfile" class="menu-profile"></div>
-      <section id="mlGuide" aria-label="Гениальные ходы игроков"></section>
-            <div class="menu-buttons">
-        <button id="mlLearn">💎 Гениальные ходы игроков ↓</button><h2>Играть</h2><button class="primary big" id="btnQuick">Играть <small>Найти соперника примерно вашего рейтинга →</small></button>
-        <button data-go="duel">Матч с другом <small>Создать комнату или войти по ссылке →</small></button>
-        <h2>Тренировка</h2><button data-go="setup">Матч с ИИ <small>Формат, сложность, подсказки и отмена ходов →</small></button>
-        <div class="menu-row"><button id="btnMenuPuzzles">Задачи</button><button data-go="games" id="btnMenuGames">🔥 Партии топа</button></div>
-        <h2>Мой раздел</h2><div class="menu-row"><button data-go="friends" id="btnMenuFriends">👥 Друзья</button><button data-go="matches">Мои матчи</button></div>
-        <div class="menu-row"><button data-go="debuts">📚 Дебюты</button><button data-go="profile">Профиль и рейтинг</button></div>
-        <button data-go="account" id="btnMenuAccount" class="hidden">🔑 Вход и регистрация</button>
-
-        <div class="menu-row"><button data-go="settings">Настройки</button><button data-theme-toggle data-long></button></div>
+      <div class="menu-buttons">
+        <button id="mlLearn">💎 Гениальные ходы игроков ↓</button>
+        <button class="primary big" id="btnQuick" data-ico="play"><span>Играть <small>Найти соперника примерно вашего рейтинга</small></span><b class="go" aria-hidden="true">→</b></button>
+        <button data-go="duel" class="tile" data-ico="link"><span>Матч с другом <small>Создать комнату или войти по ссылке</small></span></button>
+        <h2>Тренировка</h2>
+        <div id="homeToday" class="home-today"></div>
+        <div class="menu-row"><button data-go="setup" class="tile" data-ico="chip"><span>Матч с ИИ <small>Формат, сложность, подсказки</small></span></button><button id="btnMenuPuzzles" class="tile" data-ico="target"><span>Задачи <small>Найдите лучший ход</small></span></button></div>
+        <button data-go="games" id="btnMenuGames" class="tile" data-ico="flame"><span>Партии топа <small>Жаркие партии и игры сильнейших</small></span></button>
+        <h2>Мой раздел</h2>
+        <div class="home-grid">
+          <button data-go="friends" id="btnMenuFriends" class="tile sm" data-ico="users">Друзья</button>
+          <button data-go="matches" class="tile sm" data-ico="history">Мои матчи</button>
+          <button data-go="debuts" class="tile sm" data-ico="book">Дебюты</button>
+          <button data-go="profile" class="tile sm" data-ico="chart">Профиль и рейтинг</button>
+          <button data-go="account" id="btnMenuAccount" class="tile sm hidden" data-ico="key">Вход и регистрация</button>
+          <button data-go="settings" class="tile sm" data-ico="sliders">Настройки</button>
+        </div>
       </div>
+      <aside class="home-side">
+        <section id="mlGuide" aria-label="Гениальные ходы игроков"></section>
+        <section id="homeNews" class="home-news" aria-label="Что нового"></section>
+      </aside>
+      <footer id="homeFoot" class="home-foot"><span>MatchLab · сборка <span id="homeBuild"></span></span><button class="ghost" data-go="help">Как играть</button><button class="ghost" data-go="news" id="homeNewsLink">Что нового</button><button class="ghost" data-theme-toggle data-long></button></footer>
     </div>
   </div>
 
   <div id="screen-setup" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>Новый матч</h2><button class="ghost" data-go="menu">✕</button></div>
+      <div class="panel-head"><h2 data-ico="chip">Новый матч</h2><button class="ghost" data-go="menu">✕</button></div>
       <div id="setupBody"></div>
       <div class="panel-foot">
         <button data-go="menu">Назад</button>
@@ -112,7 +125,7 @@
 
   <div id="screen-duel" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>🤝 Матч с другом</h2><button class="ghost" data-go="menu">✕</button></div>
+      <div class="panel-head"><h2 data-ico="link">Матч с другом</h2><button class="ghost" data-go="menu">✕</button></div>
       <div id="duelBody"></div>
     </div>
   </div>
@@ -123,7 +136,7 @@
 
   <div id="screen-report" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>Разбор партии</h2><span class="act-row"><button class="primary" id="btnReportPlay">▶ Повтор партии</button><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></span></div>
+      <div class="panel-head"><h2 data-ico="pitch">Разбор партии</h2><span class="act-row"><button class="primary" id="btnReportPlay">▶ Повтор партии</button><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></span></div>
       <div id="reportHead" class="report-head"></div>
       <div id="reportBody"></div>
     </div>
@@ -131,21 +144,21 @@
 
   <div id="screen-matches" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>Мои матчи</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
+      <div class="panel-head"><h2 data-ico="history">Мои матчи</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
       <div id="matchesBody"></div>
     </div>
   </div>
 
   <div id="screen-debuts" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>📚 Дебюты игроков</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
+      <div class="panel-head"><h2 data-ico="book">Дебюты игроков</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
       <div id="debutsBody"></div>
     </div>
   </div>
 
   <div id="screen-friends" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>👥 Друзья</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
+      <div class="panel-head"><h2 data-ico="users">Друзья</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
       <div id="friendsBody"></div>
     </div>
   </div>
@@ -155,36 +168,43 @@
 
   <div id="screen-games" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>Партии топа</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
+      <div class="panel-head"><h2 data-ico="flame">Партии топа</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
       <div id="gamesBody"></div>
     </div>
   </div>
 
   <div id="screen-account" class="screen hidden">
     <div class="panel narrow">
-      <div class="panel-head"><h2 id="accHead">Аккаунт</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
+      <div class="panel-head"><h2 id="accHead" data-ico="key">Аккаунт</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
       <div id="accountBody"></div>
     </div>
   </div>
 
   <div id="screen-profile" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>Профиль и рейтинг</h2><button class="ghost" data-go="back">✕</button></div>
+      <div class="panel-head"><h2 data-ico="chart">Профиль и рейтинг</h2><button class="ghost" data-go="back">✕</button></div>
       <div id="profileBody"></div>
     </div>
   </div>
 
   <div id="screen-settings" class="screen hidden">
     <div class="panel">
-      <div class="panel-head"><h2>Настройки</h2><button class="ghost" data-go="back">✕</button></div>
+      <div class="panel-head"><h2 data-ico="sliders">Настройки</h2><button class="ghost" data-go="back">✕</button></div>
       <div id="settingsBody"></div>
     </div>
   </div>
 
   <div id="screen-help" class="screen hidden">
     <div class="panel wide">
-      <div class="panel-head"><h2>Как играть</h2><button class="ghost" data-go="back">✕</button></div>
+      <div class="panel-head"><h2 data-ico="help">Как играть</h2><button class="ghost" data-go="back">✕</button></div>
       <div id="helpBody" class="help"></div>
+    </div>
+  </div>
+
+  <div id="screen-news" class="screen hidden">
+    <div class="panel">
+      <div class="panel-head"><h2 data-ico="news">Что нового</h2><button class="ghost" data-go="back" aria-label="Закрыть">✕</button></div>
+      <div id="newsBody" class="news-list"></div>
     </div>
   </div>
 
@@ -208,7 +228,7 @@
   <script src="js/evalfn.js?v=20261214-spectra1"></script>
   <script src="js/rules.js?v=20261214-social4"></script>
   <script src="js/ai.js?v=20261215-carry1"></script>
-  <script src="js/engine.js?v=20261215-carry1"></script>
+  <script src="js/engine.js?v=20261215-look1"></script>
   <script src="js/duel.js?v=20261215-carry1"></script>
   <script src="js/duel-net.js?v=20261214-def1"></script>
   <script src="js/friends.js?v=20261214-notice1"></script>
@@ -224,13 +244,15 @@
   <script src="js/marks.js?v=20261214-social4"></script>
   <script src="js/combos.js?v=20261214-social4"></script>
   <script src="js/debuts.js?v=20261215-poke1"></script>
-  <script src="js/social.js?v=20261215-poke1"></script>
+  <script src="js/social.js?v=20261215-look2"></script>
   <script src="js/analysis.js?v=20261214-social4"></script>
   <script src="js/archive.js?v=20261214-social4"></script>
   <script src="js/views.js?v=20261214-clock2"></script>
   <script src="js/presentation.js?v=20261214-catch1"></script>
   <script src="js/quick.js?v=20261214-social4"></script>
-  <script src="js/ui.js?v=20261215-carry1"></script>
+  <script src="js/tutorial.js?v=20261215-look1"></script>
+  <script src="js/home.js?v=20261215-look2"></script>
+  <script src="js/ui.js?v=20261215-look2"></script>
   <script>FC.UI.init();</script>
 </body>
 </html>
