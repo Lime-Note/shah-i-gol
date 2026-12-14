@@ -151,9 +151,16 @@ async function main() {
       const t0 = performance.now();
       const [pw, pb] = D.resolve(host, orders, [{ tempo: 'burst' }, { tempo: 'patient' }]);
       worst = Math.max(worst, performance.now() - t0);
+      const shared = {style:'arc',tier:3};
+      pb.shared = shared;
       const gp = D.cleanPacket(guest, wire(pb)), hp = D.cleanPacket(host, wire(pw));
+      assert.deepEqual(gp.shared, shared);
+      assert.equal(hp.shared, undefined);
+      const grades = ev => ev.items.map(it => [it.i,it.ev.cls]);
+      const predicted = host.turn < 3 ? grades((await D.evaluateFoe(guest,D.snapshot(guest),gp)).eval) : null;
       for (const [m, pk] of [[host, hp], [guest, gp]]) {
         const r = await D.evaluate(m, pk);
+        if (m === host && predicted) assert.deepEqual(predicted,grades(r.eval));
         for (const it of r.eval.items) { assert.equal(m.players[it.i].team, m.userTeam); assert.ok(F.CLASSES[it.ev.cls] && Number.isFinite(it.ev.acc)); }
         if (idle === 'stay') assert.ok(r.eval.items.length >= m.m.n - 2);
         D.apply(m, pk.state);

@@ -2170,7 +2170,7 @@
     const lt = UI.turnLog[k];
     if (UI.rpSide !== 'foe' || !lt.foe) return Object.assign({}, lt, { other: lt.foe && lt.foe.orders });
     const ev = lt.foe.eval || noEval(lt);
-    return Object.assign({}, lt, { orders: lt.foe.orders, eval: ev, targets: ev.targets, other: lt.orders, desc: '' });
+    return Object.assign({}, lt, { orders: lt.foe.orders, localGrades: lt.eval.items, eval: ev, targets: ev.targets, other: lt.orders, desc: '' });
   }
   function renderReplayBar() {
     const N = UI.turnLog.length, duel = !!UI.match.duel, kms = keyMoments().map((x) => x.k);
@@ -2931,7 +2931,7 @@ ${remoteSettings()}
     else if (m.t === 'again') { duelCard(d, m); d.foeAgain = true; duelAgainNote(d); duelAgainTry(d); }
     else if (d.flag >= 0) return;
     else if (m.t === 'go' && m.seq === d.seq) { d.goSeq = d.seq; duelClockSync(d); }
-    else if (m.t === 'turn' && m.seq === d.seq) { d.foeTurn = { input: m.input, tactics: m.tactics }; d.foeReady = true; duelClockSync(d); duelPaint(); duelTry(d); }
+    else if (m.t === 'turn' && m.seq === d.seq) { d.foeTurn = { input: m.input, tactics: m.tactics, shared: FC.Presentation.readShare(m.shared) }; d.foeReady = true; duelClockSync(d); duelPaint(); duelTry(d); }
     else if (m.t === 'unready' && m.seq === d.seq && !d.busy) { d.foeTurn = null; d.foeReady = false; duelClockSync(d); duelPaint(); }
   }
   function duelFromHost(d, m) {
@@ -2985,7 +2985,7 @@ ${remoteSettings()}
   const duelSend = (d) => d.net.send(Object.assign({ t: 'turn', game: d.game }, d.mine));
   function duelSubmit(input) {
     const d = UI.duel; if (!d || d.phase !== 'match') return;
-    d.mine = FC.Combos.copy({ seq: d.seq, input, tactics: UI.match.tactics });
+    d.mine = FC.Combos.copy({ seq: d.seq, input, tactics: UI.match.tactics, shared: FC.Presentation.share() });
     UI.state = 'waiting'; closePassMenu(); UI.drag = null; UI.pending = null; UI.dirty = true;
     if (d.role === 'host') d.net.send({ t: 'foe', game: d.game, seq: d.seq, ready: true }); else duelSend(d);
     duelClockSync(d); renderActions(); renderHint(); duelPaint();
@@ -3011,6 +3011,8 @@ ${remoteSettings()}
         d.net.send(duelStartMsg(d)); duelClockSync(d, true);
         refreshAll(); duelPaint(); return;
       }
+      pk[1].shared = d.mine.shared;
+      pk[0].shared = d.foeTurn.shared;
       d.last = pk[1]; d.state = pk[0].state;
       d.net.send({ t: 'result', game: d.game, seq: d.seq, packet: pk[1] });
       Object.assign(d, { seq: d.seq + 1, mine: null, foeTurn: null, foeReady: false, busy: false, turnAt: Date.now() });
@@ -3031,6 +3033,12 @@ ${remoteSettings()}
     let orders = {}, ev = { team: true, items: [], acc: null, cls: null, targets: { x: pos.x, y: pos.y } };
     try { const r = await FC.Duel.evaluate(m, pk, (a, b) => hint(`: ${a}/${b}…`)); orders = r.orders; ev = r.eval; } catch (e) { console.error(e); }
     if (UI.match !== m) return;
+    const shared = FC.Presentation.readShare(pk.shared);
+    let foeResult;
+    if (shared) {
+      try { foeResult = await FC.Duel.evaluateFoe(m, raw.pre, raw.pk); } catch (e) { console.error(e); }
+      if (UI.match !== m) return;
+    }
     FC.Duel.apply(m, pk.state); UI._W = null;
     if (m.resign >= 0 || (UI.duel && UI.duel.flag >= 0)) m.over = true; // время вышло, пока этот ход ещё показывали
     m.history.push({ turn: m.turn - 1, minute: before.minute, orders, eval: ev, events: pk.events, score: m.score.slice() });
@@ -3038,10 +3046,14 @@ ${remoteSettings()}
     UI.lastTurn = { before, orders, eval: ev, desc, events: pk.events, anim: pk.anim, goalFor: pk.goalFor, team: true, targets: ev.targets };
     // приказы соперника храним для разбора: до конца матча они нигде не показываются
     const foe = {}; Object.keys(pk.orders).forEach((k) => { if (m.players[k].team !== m.userTeam) foe[k] = pk.orders[k]; });
-    UI.turnLog.push(Object.assign(UI.lastTurn, { foe: { orders: foe, eval: null }, raw }));
+    if (foeResult) {
+      UI.lastTurn.shared = shared;
+      UI.lastTurn.sharedPlayers = foeResult.eval.items.filter(it => ['great','brilliant'].includes(it.ev.cls)).map(it => it.i);
+    }
+    UI.turnLog.push(Object.assign(UI.lastTurn, { foe: { orders: foe, eval: foeResult?.eval || null }, raw: foeResult ? null : raw }));
     UI.history.unshift({ minute: before.minute, cls: ev.cls, acc: ev.acc, items: ev.items.map((it) => ({ num: it.num, cls: it.ev.cls })), desc, events: pk.events.filter((e) => e.type !== 'pass').map((e) => e.text) });
     UI.undo = null;
-    startAnim({ res: { act: pk.act, anim: pk.anim, o: { via: pk.via } } });
+    startAnim({ res: { act: pk.act, anim: pk.anim, o: { via: pk.via ? { kind: pk.viaKind } : null } } });
     duelPaint();
   }
 

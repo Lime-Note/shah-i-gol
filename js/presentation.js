@@ -217,7 +217,7 @@
       chip:'pearls', feint:'split', onetwo:'pairs', backheel:'hook',
       first:'flash', firstLoft:'wings', dummy:'gaps'
     },
-
+    shot: Object.fromEntries(Object.keys(FC.SHOT_TYPES).map(type=>[type,type]))
   };
 
   function flight(R,style,kind,type,u,start,end,pos,loft,high) {
@@ -228,7 +228,8 @@
     if(pixels<1) return;
     const arc=high ? Math.max(3.5,Math.min(9,dist*.35)) : Math.min(7,dist*.18);
     const height=loft ? arc : 0;
-    const offset=0;
+    const curve=({trivela:-1.58,placed:.48,sidefoot:1.04,hook:-.62})[shape]||0;
+    const offset=Math.sign(curve)*Math.min(pixels*.1,Math.abs(curve)*r);
     const path=v=>{
       const bow=4*v*(1-v);
       return [R.X(start.x+dx*v)-dy/dist*offset*bow,
@@ -240,72 +241,129 @@
     pos.lift=height*4*u*(1-u);
     if(style==='clean') return;
     const [,edge,mid,hot]=themes[style];
-    const length=({line:3,comet:7,hook:3.7})[shape]||4.8;
-    const span=Math.min(u,length*r/pixels);
+    // Each strand is sampled along the actual curve, including its changing normal.
+    const shot=kind==='shot', heavy=shape==='power', twist=shape==='trivela';
+    const length=({line:3.2,comet:7,hook:4,rails:6,through:5,power:8.4,toe:3.6,
+      trivela:7.5,placed:6,sidefoot:5,feintShot:6.5,chip:5.8})[shape]||5;
+    const span=Math.min(u,length*r/pixels),phase=tau*u;
     const prev=path(u-span*.06),angle=Math.atan2(Y-prev[1],X-prev[0]);
-    const phase=tau*u;
-    g.save();g.lineCap='round';g.lineJoin='round';
-    g.globalAlpha=.96*smooth((1-u)*12);
-    function ribbon(width,shift,color,rough=false) {
+    const energy=heavy?1.5:shot?1.12:.84;
+    const alpha=smooth(u*20)*smooth((1-u)*16);
+    g.save();g.lineJoin='round';g.lineCap='round';
+    g.globalAlpha=alpha;
+    const samples=[];
+    for(let i=0;i<=32;i++) {
+      const f=i/32,v=u-f*span,[x,y]=path(v),[nx,ny]=path(v+.002);
+      const a=Math.atan2(ny-y,nx-x);
+      const wave=style==='arc' ? .19*Math.sin(Math.floor(i/2)*15+phase*3) :
+        style==='flame' ? .12*Math.sin(f*13-phase*2)+.04*Math.sin(f*24-phase) :
+        .045*Math.sin(f*6+phase);
+      samples.push({f,x,y,s:Math.sin(a),c:Math.cos(a),j:wave*f});
+    }
+    function strand(width,shift,color,opacity=1,noise=0,from=0,to=32) {
+      g.globalAlpha=alpha*opacity;
       g.beginPath();
-      for(let i=0;i<=24;i++) {
-        const f=i/24,[x,y]=path(u-f*span);
-        const noise=style==='arc' ? .13*Math.sin(i*17+phase*3) :
-          style==='flame' ? .07*Math.sin(f*13-phase*2) : 0;
-        const d=r*(shift(f)+(rough?noise*f:0));
-        g.lineTo(x-Math.sin(angle)*d,y+Math.cos(angle)*d);
+      for(const sign of [-1,1]) for(let k=from;k<=to;k++) {
+        const {f,x,y,s,c,j}=samples[sign<0?k:to+from-k];
+        const tail=Math.pow(1-(k-from)/(to-from),.74);
+        const w=sign*width*(sign<0?tail:Math.pow((k-from)/(to-from),.74));
+        const d=r*(shift(f)+j*noise+w);
+        g.lineTo(x-s*d,y+c*d);
       }
-      g.strokeStyle=color;g.lineWidth=Math.max(1,width*r);g.stroke();
+      g.closePath();g.fillStyle=color;g.fill();
     }
     const zero=()=>0;
-    const width=.19;
-    if(shape==='gaps') g.setLineDash([.34*r,.35*r]);
-    ribbon(width+.12,zero,edge,true);
-    ribbon(width,zero,mid,true);ribbon(width*.44,zero,hot);
-    g.setLineDash([]);
+    const wide=({power:.47,toe:.16,sidefoot:.28,trivela:.26,placed:.12,chip:.21,rails:.18})[shape]||.16;
+    if(shape!=='gaps') {
+      g.shadowColor=edge;g.shadowBlur=r*.45;
+      strand(wide*1.35,zero,edge,.91,1);
+      g.shadowBlur=0;strand(wide,zero,mid,1,.7);
+      strand(wide*.47,zero,hot,1,.35);
+    } else for(let j=0;j<4;j++) strand(.14,zero,hot,.88,0,j*8,j*8+5);
     for(const sign of [-1,1]) {
-      if(shape==='rails') ribbon(.105,()=>sign*.32,hot);
-      if(shape==='feather')
-        ribbon(.13,f=>sign*Math.sin(Math.PI*f)*.42,mid,true);
-
-      if(shape==='split') ribbon(.15,f=>sign*f*f*.66,sign===1?mid:hot,true);
-    }
-    if(shape==='pearls') {
-      for(let j=1;j<=5;j++) {
-        const [x,y]=path(u-span*j/5);
-        g.beginPath();g.arc(x,y,r*(.31-.032*j),0,tau);
-        g.lineWidth=.09*r;g.strokeStyle=hot;g.stroke();
+      const arch=f=>sign*Math.sin(Math.PI*f);
+      if(twist) {
+        const spiral=f=>sign*.55*Math.sin(f*10-phase*2);
+        strand(.125,spiral,mid,.98,.2);
+        strand(.048,spiral,hot);
+      } else if(heavy || shape==='comet') {
+        strand(.19,f=>arch(f)*.54,mid,.9,1.8);
+        strand(.06,f=>arch(f)*.6,hot,.9,1.6);
+      } else if(shape==='rails'||shape==='placed') {
+        strand(.065,f=>sign*(shape==='placed' ? .55*f:.32),hot);
+      } else if(shape==='feather'||shape==='chip'||shape==='wings') {
+        strand(.12,f=>arch(f)*.55,mid,.95,.6);
+        strand(.05,f=>arch(f)*.61,hot);
+      } else if(shape==='split'||shape==='feintShot'||shape==='toe') {
+        strand(.12,f=>sign*f*(shape==='toe' ? .85:1.04),mid,.85,1);
+        strand(.05,f=>sign*f*(shape==='toe' ? .85:1.04),hot,.9,.4);
       }
     }
-    if(shape==='comet') {
-      for(const sign of [-1,1]) ribbon(.11,f=>sign*.48*Math.sin(f*3),hot,true);
+    if(shape==='sidefoot'||shape==='hook') {
+      strand(.22,f=>-.64*Math.sin(Math.PI*f),mid);
+      strand(.08,f=>-.74*Math.sin(Math.PI*f),hot);
     }
-    g.translate(X,Y);g.rotate(angle);g.scale(r,r);
-    const size=span*pixels/r;
-    function stroke(points,w=.1,color=hot) {
-      g.beginPath();for(const [x,y] of points)g.lineTo(x,y);
-      g.strokeStyle=color;g.lineWidth=w;g.stroke();
+    // Debris peels off the tail, using stable phases so paused replays do not flicker.
+    for(let j=0;j<(shot?15:7);j++) {
+      const f=(j*.618+u*1.8)%1;
+      const {x,y,s,c}=samples[Math.floor(f*32)];
+      const d=(j%2?1:-1)*r*energy*(.18+f*(.36+.44*Math.sin(j*51)**2));
+      const size=r*(.055+.065*Math.sin(j*18)**2);
+      g.globalAlpha=alpha*Math.sin(f*Math.PI)*.89;
+      g.fillStyle=j%3?mid:hot;g.save();g.translate(x-s*d,y+c*d);g.rotate(angle);
+      if(style==='arc')g.rotate(Math.PI/4);
+      g.fillRect(-size,-size*.5,size*(style==='brush'?4:1.7),size);
+      g.restore();
     }
-    function ring(x,y,radius,from=0,to=tau,color=hot) {
-      g.beginPath();g.arc(x,y,radius,from,to);g.strokeStyle=color;g.lineWidth=.09;g.stroke();
+    g.globalAlpha=alpha;
+    g.save();g.translate(X,Y);g.rotate(angle);g.scale(r,r);
+    function flare(x,y,size) {
+      g.beginPath();
+      for(let j=0;j<8;j++){
+        const a=j*tau/8,h=size*(j%2 ? .28:1);
+        g.lineTo(x+Math.cos(a)*h,y+Math.sin(a)*h);
+      }
+      g.fillStyle=hot;g.fill();
     }
-    function chevron(x,h) {
-      stroke([[x-h,-h],[x,0],[x-h,h]],.23,edge);
-      stroke([[x-h,-h],[x,0],[x-h,h]]);
+    if(shape==='arrows'||shape==='flash'||shape==='pairs') {
+      const count=shape==='arrows'?3:shape==='pairs'?2:1;
+      for(let j=1;j<=count;j++) {
+        const x=-span*pixels/r*j/(count+1);
+        if(shape==='pairs') flare(x,0,.4);
+        else {g.strokeStyle=hot;g.lineWidth=.11;g.beginPath();g.moveTo(x-.36,-.32);g.lineTo(x,0);g.lineTo(x-.36,.32);g.stroke();}
+      }
     }
-    switch(shape) {
-      case 'arrows': for(let j=1;j<=3;j++) chevron(-size*j*.24,.34);break;
-      case 'pairs': for(const k of [.29,.73]) {ring(-size*k,0,.24);ring(-size*k,0,.35,0,tau,mid);}break;
-      case 'hook': ring(-size*.8,.46,.46,1.5,4.72);chevron(-size*.72,.29);break;
-      case 'wings': case 'flash': case 'feather':
-        for(const s of [-1,1]) for(let j=0;j<(shape==='feather'?4:2);j++) {
-          const x=-.55-j*.56;
-          stroke([[x,0],[x-.58,s*(shape==='wings' ? .86:.5)]],.13,j%2?mid:hot);
-        }
-        break;
+    if(shape==='pearls'||shape==='chip') {
+      for(let j=1;j<=5;j++) {
+        const p=samples[6*j],dx=(p.x-X)/r,dy=(p.y-Y)/r;
+        flare(dx*Math.cos(angle)+dy*Math.sin(angle),dy*Math.cos(angle)-dx*Math.sin(angle),.32-j*.026);
+      }
+    }
+    if(shot) {
+      g.shadowBlur=.55*r;g.shadowColor=mid;
+      g.strokeStyle=hot;g.lineWidth=.094;
+      g.beginPath();g.arc(0,0,.57+.045*Math.sin(phase*3),-1.92,1.92);g.stroke();
+      if(heavy||shape==='toe') {
+        g.scale(.55,1);g.beginPath();g.arc(-1.35,0,heavy?1.12:.82,-1.45,1.45);g.stroke();
+      }
+      if(shape==='placed')flare(.46,-.36,.42);
+    }
+    g.restore();
+    // A brief spray at the contact point, expanding only after the actual kick.
+    if(u<.36) {
+      const v=u/.36;
+      g.translate(R.X(start.x),R.Y(start.y));g.rotate(Math.atan2(dy,dx));
+      g.globalAlpha=(1-v)*.92;
+      for(let j=0;j<(shot?12:6);j++) {
+        const a=j*2.4,dist=r*(.85+v*energy*(1.4+Math.sin(j)**2));
+        g.strokeStyle=j%2?mid:hot;g.lineWidth=r*.11;
+        g.beginPath();g.moveTo(Math.cos(a)*dist,Math.sin(a)*dist);
+        g.lineTo(Math.cos(a)*dist*1.38,Math.sin(a)*dist*1.38);g.stroke();
+      }
     }
     g.restore();
   }
+
 
   // Follow the recorded flight only up to the first impact. A rebound is not a second kick.
   function kickSegment(R,style,a,t,pos,act,via) {
@@ -327,7 +385,7 @@
     if(t<=start.t||t>=end.t) return;
     const extra=second && type==='firstLoft';
     flight(R,style,act.kind,type,(t-start.t)/(end.t-start.t),start,end,pos,
-      end.loft||extra,end.high||extra);
+      end.loft||extra||(act.kind==='shot'&&type==='chip'),end.high||extra);
   }
   // A decoy follows a different forward lane. Never modify the engine coordinates.
   function decoy(R,style,p,t,start,end,pos,field) {
@@ -354,18 +412,37 @@
     pos.lift=0;
     return true;
   }
-  const rewards=[[1250,'Пасы'],[1300,'Ведение и защита'],[1350,'Двойник'],[1400,'Разряд'],[1500,'Тушь']];
+  const rewards=[[1250,'Пасы и удары'],[1300,'Ведение и защита'],[1350,'Двойник'],[1400,'Разряд'],[1500,'Тушь']];
   const required={flame:1250,clean:1250,arc:1400,brush:1500};
   const peak=p=>Math.max(p.elo||0,p.bestFxElo||0);
   function chosen(p) {
     return Object.hasOwn(required,p.fxStyle)&&peak(p)>=required[p.fxStyle]?p.fxStyle:'flame';
   }
-  function earned(ui,i) {
-    const turn=ui.lastTurn;
-    const cls=turn.team?turn.eval?.items?.find(it=>it.i===i)?.ev?.cls:
+  // Only the cosmetic tier and chosen material travel with a submitted order.
+  view.share = function() {
+    const p=FC.Profile.cur(),level=peak(p);
+    if(!p.fxEnabled || p.fxPrivate || level<1250 || reduced.matches) return;
+    return {style:chosen(p),tier:level>=1350?3:level>=1300?2:1};
+  };
+  view.readShare = function(value) {
+    if(!value || !Object.hasOwn(required,value.style) || typeof value.style!=='string' ||
+      ![1,2,3].includes(value.tier)) return;
+    return {style:value.style,tier:value.tier};
+  };
+  function effect(ui,i) {
+    const turn=ui.lastTurn, p=FC.Profile.cur();
+    const remote=ui.match.duel && ui.match.players[i]?.team!==ui.match.userTeam;
+    if(remote) {
+      const fx=view.readShare(turn.shared);
+      if(!fx || !turn.sharedPlayers?.includes(i)) return;
+      return {style:fx.style,level:1200+fx.tier*50};
+    }
+    const cls=turn.team?(turn.localGrades || turn.eval?.items)?.find(it=>it.i===i)?.ev?.cls:
       i===ui.match.userIdx?turn.eval?.cls:null;
-    return cls==='great'||cls==='brilliant';
+    if((cls==='great'||cls==='brilliant') && p.fxEnabled && peak(p)>=1250)
+      return {style:chosen(p),level:peak(p)};
   }
+
   function illusion(kind) {
     return ['feint','roulette','longFeint','elastico'].includes(kind);
   }
@@ -374,6 +451,8 @@
     const p=FC.Profile.cur(), level=peak(p);
     const row=document.createElement('div');
     row.innerHTML='<div class="form-row"><label><input id="mlEnable" type="checkbox"> Эффекты на ходах ! и !!</label></div>'+
+      '<div class="form-row"><label><input id="mlPrivate" type="checkbox"> Показывать только мне</label></div>'+
+      '<small class="note">В дуэли соперник видит ваши эффекты, если эта галочка снята.</small>'+
       '<p class="note">Рекорд Эло · '+level+'<br>'+rewards.map(([n,name])=>(level>=n?'✓ ':'🔒 ')+n+' · '+name).join('<br>')+'</p>'+
       '<div class="form-row"><label for="mlStyle">Стиль</label><select id="mlStyle"></select></div>'+
       '<div class="form-row"><label for="mlMove">Пример</label><select id="mlMove"></select></div>'+
@@ -381,6 +460,8 @@
       '<div class="form-row"><small class="note">Открытые эффекты остаются при снижении Эло.</small><button id="mlDemo">Повторить</button></div>';
     $('mlRewards').replaceChildren(row);
     const master=$('mlEnable'),select=$('mlStyle'),move=$('mlMove'),canvas=row.querySelector('canvas'),g=canvas.getContext('2d');
+    $('mlPrivate').checked=!!p.fxPrivate;
+    $('mlPrivate').onchange=e=>{p.fxPrivate=e.target.checked; FC.Profile.save();};
     master.disabled=level<1250;
     master.checked=!master.disabled && !!p.fxEnabled;
     for(const [id,[name]] of Object.entries(themes)) {
@@ -390,6 +471,7 @@
     if(level>=1350) move.add(new Option('Обманный финт','dribble:feint'));
     if(level>=1300) move.add(new Option('Ведение','dribble:carry'));
     for(const type of Object.keys(kicks.pass)) move.add(new Option(FC.PASS_TYPES[type].name,'pass:'+type));
+    for(const type of Object.keys(kicks.shot)) move.add(new Option('Удар · '+FC.SHOT_TYPES[type].name,'shot:'+type));
     move.onchange=()=>preview(true);
     const R={ctx:g,X:x=>x,Y:y=>y,s:1,pr:29};
     let frame;
@@ -398,12 +480,13 @@
       g.strokeStyle='#ffffff48';g.lineWidth=3;g.beginPath();g.moveTo(360,0);g.lineTo(360,210);g.stroke();
       g.beginPath();g.arc(360,105,87,0,tau);g.stroke();
       const [kind,type]=move.value.split(':');
-      if(kind==='pass') {
-        const info=FC.PASS_TYPES[type], y=info.loft?158:105, p={x:8+56*t,y:y/10};
+      if(kind==='pass'||kind==='shot') {
+        const info=(kind==='pass'?FC.PASS_TYPES:FC.SHOT_TYPES)[type], loft=info.loft||info.chip, y=loft?158:105, p={x:8+56*t,y:y/10};
         const field={ctx:g,X:x=>10*x,Y:y=>10*y,s:10,pr:24};
-        flight(field,select.value,kind,type,t,{x:8,y:p.y},{x:64,y:p.y},p,info.loft,info.high===true);
+        flight(field,select.value,kind,type,t,{x:8,y:p.y},{x:64,y:p.y},p,loft,info.high===true);
         FC.Renderer.prototype.player.call(R,{num:9,team:0},80,y,{});
-        FC.Renderer.prototype.player.call(R,{num:7,team:0},640,y,{});
+        if(kind==='pass') FC.Renderer.prototype.player.call(R,{num:7,team:0},640,y,{});
+        else {g.strokeStyle='#fff';g.lineWidth=5;g.strokeRect(638,y-45,46,90);}
         FC.Renderer.prototype.ball.call(field,p.x,p.y,p.lift);
         return;
       }
@@ -438,14 +521,15 @@
     preview(false);
   };
 view.motion = function (ui,R,a,t,x,y,pos) {
-    const profile=FC.Profile.cur(), level=peak(profile);
-    if(!profile.fxEnabled || reduced.matches || !pos || t<=0 || t>=1 || level<1250) return;
+    if(reduced.matches || !pos || t<=0 || t>=1) return;
     const turn=ui.lastTurn, c=turn?.before?.ball?.owner;
-    const orders=turn?.team ? turn.orders||{} : {[ui.match.userIdx]:turn?.ua};
+    const orders=turn?.team ? {...turn.foe?.orders,...turn.other,...turn.orders} : {[ui.match.userIdx]:turn?.ua};
     const ball=turn?.motion || ui.anim?.act || orders[c]?.ball, g=R.ctx, r=R.pr;
-    const style=chosen(profile);
-    if(level>=1300 && style!=='clean') for(const [key,order] of Object.entries(orders)) {
-      if((!order?.slide && !order?.dive)||!earned(ui,+key)) continue;
+    for(const [key,order] of Object.entries(orders)) {
+      if(!order?.slide && !order?.dive) continue;
+      const fx=effect(ui,+key);
+      if(!fx || fx.level<1300 || fx.style==='clean') continue;
+      const style=fx.style;
       const i=+key, dx=R.X(x[i])-R.X(a.from.x[i]), dy=R.Y(y[i])-R.Y(a.from.y[i]);
       if(Math.hypot(dx,dy)<1) continue;
       g.save(); g.translate(R.X(x[i]),R.Y(y[i])); g.rotate(Math.atan2(dy,dx));
@@ -457,11 +541,14 @@ view.motion = function (ui,R,a,t,x,y,pos) {
       }
       g.restore();
     }
-    if(!(c>=0) || !earned(ui,c) || !ball || ball.kind==='shot') return;
+    if(!(c>=0) || !ball) return;
+    const fx=effect(ui,c);
+    if(!fx) return;
+    const {style,level}=fx;
     const pass=ball.kind==='pass';
-    if(pass) kickSegment(R,style,a,t,pos,ball,ball.via);
-    if(level<1300 || (ball.kind!=='dribble' && !(pass && ball.type==='feint'))) return;
-    const end=a.ball[1]?.t, kind=pass?'feint':ball.dtype;
+    if(pass||ball.kind==='shot') kickSegment(R,style,a,t,pos,ball,ball.via);
+    if(level<1300 || (ball.kind!=='dribble' && !(pass && ball.type==='feint') && ball.type!=='feintShot')) return;
+    const end=a.ball[1]?.t, kind=ball.kind==='dribble'?ball.dtype:'feint';
     if(!end || t>=end || a.ball[0]?.att!==c || a.ball[1].att!==c) return;
     const p=ui.match.players[c], start={x:a.from.x[c],y:a.from.y[c]},finish=a.ball[1];
     if(level>=1350 && illusion(kind) && decoy(R,style,p,t/end,start,finish,pos,ui.match.m)) return c;
