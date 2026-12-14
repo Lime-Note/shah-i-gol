@@ -15,7 +15,7 @@
       onetouchHigh:['X','В касание верхом'],touch:['C','Приём на ход'],volley:['V','С лёта'],dummy:['B','Пропустить'],flick:['G','Перебросить']
     }]
   ];
-  const slots=['1','2','3','4','5','6','7','8','9','0','-'];
+  const shirtKey=num=>num===10?'0':num===11?'-':String(num);
   const settings=()=>FC.Profile.settings();
   const enabled=()=>settings().quickKeys!==false;
   const group=has=>groups[has?0:1][1];
@@ -27,7 +27,7 @@
   function configure() {
     const box=$('quickConfig');
     box.innerHTML='<summary>Быстрое управление · клавиши</summary><p>Клавиша выбирает действие, мышь задаёт цель. Удерживайте колёсико над игроком для кругового меню. Отпустите в центре для отмены.</p>'+
-      '<p>1–9, 0, − — игроки по порядку в составе. Alt — показать клавиши. Ё — к мячу. Tab / Shift+Tab — без приказа. ПКМ по игроку — снять приказ. Esc — отменить выбор. Пробел или Enter — подтвердить ход.</p>'+
+      '<p>Выбор по номеру на футболке: 1–9 — №1–9, 0 — №10, минус — №11. Работает и на цифровом блоке. Alt — показать клавиши. Ё — к мячу. Tab / Shift+Tab — без приказа. ПКМ по игроку — снять приказ. Esc — отменить выбор. Пробел или Enter — подтвердить ход.</p>'+
       '<p>Для паса на ход тяните от адресата к точке. Для удара нажмите клавишу удара, затем при необходимости выберите тип цифрой и укажите прицел. Для смены клавиши нажмите на неё и введите букву. Совпадающие назначения поменяются местами. D и H заняты рисованием и просмотром хода.</p>';
     for(const [name,list] of groups) {
       const title=document.createElement('h4');title.textContent=name;box.append(title);
@@ -140,7 +140,10 @@
       for(const id of Object.keys(group(hasBall()))) if(!isPass(id)&&!defence.includes(id)) tag(actionButton(id),key(id));
       for(const id of Object.keys(FC.RECV_TYPES))tag($('actions').querySelector('[data-rvj="'+id+'"]'),key(id));
       shots().forEach((b,i)=>tag(b,i+1));
-      if(team()) $('actions').querySelectorAll('.pchip').forEach((b,i)=>tag(b,slots[i]));
+      if(team()) $('actions').querySelectorAll('.pchip').forEach(b=>{
+        const shortcut=shirtKey(ui.match.players[+b.dataset.sel].num);
+        tag(b,shortcut);b.title+=' · Клавиша '+shortcut;
+      });
       const tip=$('actions').querySelector('.ml-tip');
       if(tip){
         const note=document.createElement('small');note.className='q-legend';
@@ -164,21 +167,22 @@
       if(code==='Escape'&&(pending||wheel)){clear();return true;}
       if(ui.mark||wheel||ui.drag||ui.pending)return code==='Space'||code==='Enter';
       if((pending||(ui.plan.mode==='recv'&&ui.plan.recvPick&&!ui.plan.recv))&&['Space','Enter','NumpadEnter'].includes(code)){toast('Сначала укажите цель или нажмите Esc');return true;}
-      const slot=slots.indexOf(code==='Minus'?'-':code.startsWith('Digit')?code.slice(5):'');
-      if(slot>=0&&pending?.id==='shoot'){
-        const b=shots()[slot];
+      const digit=/^(Digit|Numpad)[0-9]$/.test(code)?code.slice(-1):'';
+      const shortcut=code==='Minus'||code==='NumpadSubtract'?'-':digit;
+      if(shortcut&&pending?.id==='shoot'){
+        const b=shots()[Number(digit)-1];
         if(!b||b.disabled){toast('Этот удар недоступен');return true;}
         pending.type=b.dataset.st;hint.textContent=FC.SHOT_TYPES[pending.type].name+' · Укажите цель · Esc';return true;
       }
-      if(team()&&(slot>=0||code==='Backquote'||code==='Tab')){
-        clear();
-        const all=own();let i=code==='Backquote'?ui.match.ball.owner:all[slot];
+      if(team()&&(shortcut||code==='Backquote'||code==='Tab')){
+        const all=own();
+        let i=code==='Backquote'?ui.match.ball.owner:all.find(j=>shirtKey(ui.match.players[j].num)===shortcut);
         if(code==='Tab'){
           const k=all.indexOf(cu()),dir=e.shiftKey?-1:1;
           const next=all.map((_,n)=>all[(k+dir*(n+1)+all.length)%all.length]);
           i=next.find(j=>j!==cu()&&!api.hasOrder(j)&&j!==api.forcedCarrier())??next[0];
         }
-        if(i!=null&&mine(i))select(i);else toast('Игрок недоступен');
+        if(i!=null&&mine(i)){clear();select(i);}else toast('Игрок недоступен');
         return true;
       }
       const id=Object.keys(group(hasBall())).find(id=>code==='Key'+key(id));
@@ -223,10 +227,10 @@
     function overlay(R,x,y) {
       if(!alt||!live()||!team())return;
       const g=R.ctx;g.save();g.font='bold 14px sans-serif';g.textAlign='center';g.textBaseline='middle';
-      own().forEach((i,j)=>{
+      own().forEach(i=>{
         const X=R.X(x[i]),Y=R.Y(y[i]);
         g.fillStyle='#102b30';g.beginPath();g.arc(X,Y,13,0,Math.PI*2);g.fill();
-        g.strokeStyle='#ccf875';g.lineWidth=2;g.stroke();g.fillStyle='#ccf875';g.fillText(slots[j],X,Y);
+        g.strokeStyle='#ccf875';g.lineWidth=2;g.stroke();g.fillStyle='#ccf875';g.fillText(shirtKey(ui.match.players[i].num),X,Y);
       });g.restore();
     }
     window.addEventListener('keyup',e=>{if(e.key==='Alt'){alt=false;ui.dirty=true;}});
