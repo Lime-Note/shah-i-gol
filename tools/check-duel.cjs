@@ -3,6 +3,8 @@ const assert = require('node:assert/strict'), path = require('node:path');
 const root = process.env.GAME_ROOT || path.join(__dirname, '..');
 for (const name of ['core', 'tactics', 'model', 'evalfn', 'rules', 'ai', 'engine', 'duel', 'marks']) require(path.join(root, 'js', name + '.js'));
 const F = globalThis.FC, D = F.Duel;
+// Позиции ниже заданы для поля 5×5 шириной 20 м (каким оно было до 15.12.2026); от ширины проверки не зависят.
+F.MODES['5v5'] = F.modeWithW('5v5', 20);
 const wire = (x) => JSON.parse(JSON.stringify(x));
 const cfgOf = (mode, extra) => Object.assign(D.cleanCfg({ mode, rules: mode === '4v4' ? 'street' : 'fifa', length: 'short' }), { control: 'team', duel: true }, extra);
 const create = (cfg, side) => F.Engine.createMatch(Object.assign({}, cfg, { side, seed: 1 }));

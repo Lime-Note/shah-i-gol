@@ -6,7 +6,7 @@
   'use strict';
   const FC = G.FC;
   const N = FC.DuelNet = {
-    version: 7,
+    version: 8, // 8 — поле 5×5 стало 40×24: со старой версией позиции не совпадут
     signal: 'wss://0.peerjs.com/peerjs',
     ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
     // Запасной путь: если прямой не открылся за relayMs, те же сообщения идут через сервер.

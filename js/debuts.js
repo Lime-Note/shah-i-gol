@@ -21,7 +21,8 @@
   D.ownKick = (match) => match.ball.owner >= 0 && match.players[match.ball.owner].team === match.userTeam;
 
   // Перевод приказов между «своими» координатами и записью дебюта (кадр белых, номера по порядку в команде).
-  function convert(v, match, toRecord) {
+  // sy — во сколько раз поле шире того, на котором записан дебют (поперечные координаты растягиваются вместе с расстановкой).
+  function convert(v, match, toRecord, sy = 1) {
     const m = match.m, flip = match.userTeam === 1, list = teamIdx(match, match.userTeam);
     const idx = (i) => (toRecord ? list.indexOf(i) : (i >= 0 && i < list.length ? list[i] : -1));
     const walk = (o) => {
@@ -31,8 +32,8 @@
       for (const k of Object.keys(o)) {
         const val = o[k];
         if (typeof val === 'number' && X[k]) r[k] = flip ? m.L - val : val;
-        else if (typeof val === 'number' && Y[k]) r[k] = flip ? m.W - val : val;
-        else if (typeof val === 'number' && DXY[k]) r[k] = flip ? -val : val;
+        else if (typeof val === 'number' && Y[k]) { const y = toRecord ? val : val * sy; r[k] = flip ? m.W - y : y; }
+        else if (typeof val === 'number' && DXY[k]) { const d = !toRecord && k === 'dy' ? val * sy : val; r[k] = flip ? -d : d; }
         else if (Number.isInteger(val) && IDX[k] && val >= 0) r[k] = idx(val);
         else r[k] = walk(val);
       }
@@ -40,14 +41,14 @@
     };
     return walk(v);
   }
-  function convertPhases(phases, match, toRecord) {
+  function convertPhases(phases, match, toRecord, sy) {
     const list = teamIdx(match, match.userTeam);
     return phases.map((ph) => {
       const orders = {};
       for (const k of Object.keys(ph.orders || {})) {
         const i = +k, j = toRecord ? list.indexOf(i) : list[i];
         if (j == null || j < 0) continue;
-        orders[j] = convert(ph.orders[k], match, toRecord);
+        orders[j] = convert(ph.orders[k], match, toRecord, sy);
       }
       const owner = ph.owner >= 0 ? (toRecord ? list.indexOf(ph.owner) : (list[ph.owner] != null ? list[ph.owner] : -1)) : -1;
       return { owner, orders };
@@ -59,7 +60,7 @@
   D.save = function (match, name, phases) {
     if (!D.atKickoff(match) || !phases || !phases.length) return null;
     const all = store();
-    const d = { id: 'd' + Date.now().toString(36), name: String(name || 'Дебют').slice(0, 32), key: keyOf(match), own: D.ownKick(match), phases: convertPhases(phases, match, true), t: Date.now() };
+    const d = { id: 'd' + Date.now().toString(36), name: String(name || 'Дебют').slice(0, 32), key: keyOf(match), own: D.ownKick(match), phases: convertPhases(phases, match, true), W: match.m.W, t: Date.now() };
     all.push(d);
     while (all.length > D.max) all.shift();
     FC.Profile.save();
@@ -70,7 +71,7 @@
     if(!d||!name.trim()||!phases.length)return false;
     const updated=convertPhases(phases,match,true);
     d.name=name.trim().slice(0,32);
-    d.phases=updated;
+    d.phases=updated; d.W=match.m.W;
     FC.Profile.save();
     return true;
   };
@@ -95,7 +96,7 @@
   D.addShared = function (d) {
     if (!d || !FC.MODES[d.mode] || !FC.FORMATIONS[d.mode][d.formation] || !d.data || !Array.isArray(d.data.phases) || !d.data.phases.length) return null;
     const all = store();
-    const x = { id: 'd' + Date.now().toString(36), name: String(d.name || 'Дебют').slice(0, 32), key: d.mode + '|' + d.formation, own: !!d.data.own, phases: plain(d.data.phases.slice(0, 4), 0), t: Date.now(), from: String(d.login || '').slice(0, 20) };
+    const x = { id: 'd' + Date.now().toString(36), name: String(d.name || 'Дебют').slice(0, 32), key: d.mode + '|' + d.formation, own: !!d.data.own, phases: plain(d.data.phases.slice(0, 4), 0), W: +d.data.W > 0 ? +d.data.W : undefined, t: Date.now(), from: String(d.login || '').slice(0, 20) };
     all.push(x);
     while (all.length > D.max) all.shift();
     FC.Profile.save();
@@ -159,7 +160,7 @@
     if (String(id).startsWith('b:')) { const b = D.basic(match).find((x) => x.id === id); return b ? FC.Combos.copy(b.phases) : null; }
     const d = store().find((x) => x.id === id);
     if (!d || d.key !== keyOf(match) || d.own !== D.ownKick(match)) return null;
-    const ph = convertPhases(d.phases, match, false);
+    const ph = convertPhases(d.phases, match, false, match.m.W / FC.fieldW(match.cfg.mode, d.W));
     if (d.own && ph[0].owner !== match.ball.owner) return null;
     return ph;
   };

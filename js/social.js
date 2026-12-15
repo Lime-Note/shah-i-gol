@@ -327,7 +327,7 @@
       const [mode, formation] = d.key.split('|');
       $('dbMsg').textContent = 'Публикую…';
       try {
-        const r = await api('POST', '/api/debut', { name: $('dbName').value.trim() || d.name, about: $('dbAbout').value.trim(), mode, formation, data: { phases: d.phases, own: d.own } }, true);
+        const r = await api('POST', '/api/debut', { name: $('dbName').value.trim() || d.name, about: $('dbAbout').value.trim(), mode, formation, data: { phases: d.phases, own: d.own, W: d.W } }, true);
         openDebut(el, r.id);
       } catch (e) { $('dbMsg').textContent = e.message; }
     };
@@ -377,7 +377,7 @@
     const m = UI.match, c = UI.curCfg || m.cfg || {}, me = FC.Profile.cur().name;
     const lvl = FC.LEVELS[c.level], foe = m.duel ? 'Соперник' : 'ИИ «' + (lvl ? lvl.name : 'ИИ') + '»';
     const names = m.userTeam === 1 ? [foe, me] : [me, foe];
-    return { cfg: pick(c, ['mode', 'rules', 'formation', 'oppFormation', 'level', 'stage']), names, maxTurns: m.maxTurns };
+    return { cfg: pick(c, ['mode', 'rules', 'formation', 'oppFormation', 'level', 'stage']), names, maxTurns: m.maxTurns, W: m.m.W };
   }
   const histAt = (m, k) => { const h = m.history && m.history[k]; return h ? { minute: h.minute, score: h.score.slice() } : null; };
   function castSend(o) { const ws = cast.ws; if (ws && ws.readyState === 1) try { ws.send(JSON.stringify(o)); } catch (e) { /* связь пропала */ } }
@@ -442,7 +442,7 @@
     const status = (t) => { const e = $('wInfo'); if (e) e.textContent = t; };
     const setup = (x) => {
       const cfg = cleanCfg(x.cfg); if (!cfg) return false;
-      match = FC.Engine.createMatch(cfg); info = x; have = 0; queue = []; last = null;
+      match = FC.Engine.createMatch(cfg); match.m = FC.modeWithW(cfg.mode, +x.W); info = x; have = 0; queue = []; last = null;
       R = new FC.Renderer($('wPitch')); R.walls = cfg.rules === 'street' || (cfg.rules === 'cup' && cfg.mode === '5v5'); R.setMode(match.m);
       $('wNames').textContent = (x.names || []).map((s) => String(s).slice(0, 30)).join(' — ');
       return true;
@@ -515,7 +515,7 @@
     m.brillShared = true;
     const a = lt.anim, arr = (v) => Array.from(v, r2);
     const data = {
-      u, desc: String(desc).slice(0, 160), rules: m.rules, minute: lt.before ? lt.before.minute : 0, score: m.score.slice(), team: m.players[u].team,
+      u, desc: String(desc).slice(0, 160), rules: m.rules, minute: lt.before ? lt.before.minute : 0, score: m.score.slice(), team: m.players[u].team, W: m.m.W,
       vs: m.duel ? 'против игрока' : 'против ИИ «' + ((m.lvl && m.lvl.name) || 'ИИ') + '»',
       pl: m.players.map((p) => [p.team, p.num, p.role]),
       anim: { from: { x: arr(a.from.x), y: arr(a.from.y) }, to: { x: arr(a.to.x), y: arr(a.to.y) }, ball: (a.ball || []).slice(0, 12).map((k) => Object.assign(pick(k, ['att', 'loft', 'high']), { t: r2(k.t || 0), x: r2(k.x || 0), y: r2(k.y || 0) })) }
@@ -534,7 +534,7 @@
   };
   // Проверка чужих данных перед показом: только числа нужной длины.
   function brillOf(r) {
-    const d = r && r.data, mode = FC.MODES[r && r.mode], n = d && Array.isArray(d.pl) ? d.pl.length : 0;
+    const d = r && r.data, mode = FC.MODES[r && r.mode] && FC.modeWithW(r.mode, d ? num(d.W) : 0), n = d && Array.isArray(d.pl) ? d.pl.length : 0;
     const arr = (a) => (Array.isArray(a) && a.length === n ? a.map(num) : null), a = d && d.anim;
     if (!mode || !n || !a || !a.from || !a.to) return null;
     const fx = arr(a.from.x), fy = arr(a.from.y), tx = arr(a.to.x), ty = arr(a.to.y);
@@ -649,6 +649,7 @@
     const cfg = cleanCfg(g.data && g.data.cfg);
     if (!cfg || !w.box.isConnected) return;
     const match = FC.Engine.createMatch(cfg), n = match.players.length;
+    match.m = FC.modeWithW(cfg.mode, +g.data.W); // старые записи — на поле той ширины, где их сыграли
     const turns = (Array.isArray(g.data.turns) ? g.data.turns : []).map((lt) => takeTurn(n, lt)).filter(Boolean);
     const names = (Array.isArray(g.data.names) ? g.data.names : []).map((s) => String(s).slice(0, 30));
     w.box.querySelector('.note').outerHTML = `<h3 class="ml-game-title" style="margin:0 0 4px"><span>▶ ${esc(names.join(' — ') || g.login)}</span><button id="gLink" class="ghost" title="Скопировать ссылку на эту партию">🔗 Ссылка</button></h3>

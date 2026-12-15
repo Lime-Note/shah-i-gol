@@ -52,7 +52,7 @@
     },
     '5v5': {
       id: '5v5', title: '5 × 5', sub: 'Мини-футбол с вратарями', n: 5,
-      L: 40, W: 20, goalW: 3.8, gkRef: 3, boxD: 6.5, boxW: 12, sixD: 0, sixW: 0, penD: 4.6, centerR: 3,
+      L: 40, W: 24, goalW: 3.8, gkRef: 3, boxD: 6.5, boxW: 14, sixD: 0, sixW: 0, penD: 4.6, centerR: 3,
       moveR: 4.16, dribR: 2.96, passMax: 28, loftMax: 32, shotMax: 22, throwMax: 14, sureD: 3.25, gkDive: 1.5,
       reach: 1.0, ctrlR: 1.3, tackleR: 1.45, pressR: 2.0, markR: 1.9, minSpace: 3.8, restDist: 5,
       gk: true, restNeed: 1, sigMult: 1.15, minutes: 40, futsal: false, stripes: 8
@@ -64,6 +64,15 @@
       reach: 1.0, ctrlR: 1.3, tackleR: 1.45, pressR: 2.0, markR: 1.9, minSpace: 3.5, restDist: 4,
       gk: false, restNeed: 1, sigMult: 1.9, minutes: 30, futsal: false, stripes: 8
     }
+  };
+  // До 15.12.2026 поле 5×5 было 40×20 м. Записи без поля W (партии, гениальные ходы, дебюты) сыграны на нём,
+  // поэтому их показываем на поле той ширины, на которой они сыграны.
+  FC.LEGACY_W = { '5v5': 20 };
+  FC.fieldW = (mode, W) => (W > 0 ? W : FC.LEGACY_W[mode] || (FC.MODES[mode] && FC.MODES[mode].W));
+  FC.modeWithW = function (mode, W) {
+    const m = FC.MODES[mode], w = FC.fieldW(mode, W);
+    if (!m || !w || Math.abs(w - m.W) < 1e-9) return m;
+    return Object.assign({}, m, { W: w, boxW: Math.round(m.boxW * w / m.W * 10) / 10 });
   };
   // Масштаб охвата вратаря относительно ворот 11×11 (не зависит от увеличения ворот).
   FC.gkScale = (m) => Math.sqrt((m.gkRef || m.goalW) / 7.32);

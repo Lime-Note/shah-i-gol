@@ -1,5 +1,5 @@
 // Баланс приёмов: ИИ играет сам с собой, а скрипт считает, как часто срабатывает каждое действие с мячом и в отборе.
-// Запуск: node tools/balance.cjs [формат=5v5] [уровень=rook] [матчей=4] [ходов=30] [правила=fifa]
+// Запуск: node tools/balance.cjs [формат=5v5] [уровень=rook] [матчей=4] [ходов=30] [правила=fifa] [ширина поля, м]
 // Пример: node tools/balance.cjs 11v11 queen 2 40
 // Что смотреть: приём, который почти всегда удаётся (>90%) или почти никогда (<25%), при n от 20 — повод проверить его цифры.
 'use strict';
@@ -8,8 +8,9 @@ const dir = path.join(__dirname, '..', 'js');
 ['core', 'tactics', 'model', 'evalfn', 'rules', 'ai', 'engine'].forEach((f) => require(path.join(dir, f + '.js')));
 const FC = globalThis.FC, E = FC.Engine;
 
-const [mode = '5v5', level = 'rook', N = '4', T = '30', rules = 'fifa'] = process.argv.slice(2);
+const [mode = '5v5', level = 'rook', N = '4', T = '30', rules = 'fifa', width = ''] = process.argv.slice(2);
 if (!FC.MODES[mode] || !FC.LEVELS[level]) { console.error('Формат: 4v4, 5v5 или 11v11; уровень: ' + Object.keys(FC.LEVELS).join(', ')); process.exit(1); }
+if (+width > 0) FC.MODES[mode] = FC.modeWithW(mode, +width); // сравнить с другой шириной поля
 
 const stat = {};
 const add = (key, ok, extra) => {
@@ -59,7 +60,7 @@ for (let g = 0; g < +N; g++) {
 const rows = Object.entries(stat).sort((a, b) => b[1].n - a[1].n);
 const pct = (x, n) => (n ? Math.round((100 * x) / n) + '%' : '—');
 const pad = (s, w) => String(s).padEnd(w), lpad = (s, w) => String(s).padStart(w);
-console.log(`Баланс: ${mode}, уровень «${FC.LEVELS[level].name}», ${N} матч(а), ${turnsPlayed} ходов, голов ${goals}, ${((Date.now() - t0) / 1000).toFixed(1)} с\n`);
+console.log(`Баланс: ${mode} (${FC.MODES[mode].L}×${FC.MODES[mode].W} м), уровень «${FC.LEVELS[level].name}», ${N} матч(а), ${turnsPlayed} ходов, голов ${goals}, ${((Date.now() - t0) / 1000).toFixed(1)} с\n`);
 console.log(pad('Действие', 40) + lpad('n', 6) + lpad('успех', 8) + lpad('потеря', 8) + lpad('голы', 6) + lpad('ср. м', 7));
 for (const [k, s] of rows) {
   const flag = s.n >= 20 && (s.ok / s.n > 0.9 ? '  ← почти всегда' : s.ok / s.n < 0.25 && !/^удар/.test(k) ? '  ← редко срабатывает' : '');
