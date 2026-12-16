@@ -160,9 +160,22 @@ async function main(){
   const st=F.Duel.snapshot(g);assert.equal(st.players[att].cd['d:rainbow'],2);
   // Long dribble: no stamina needed, and the dribbler is stunned for exactly one turn.
   g.players.forEach(p=>{p.down=0;p.stunned=0;});assert.equal(run('longFeint'),'longFeint');assert.equal(g.players[att].down,1);assert.equal(g.players[att].stunned,1);
-  assert.equal(F.DRIBBLE_TYPES.longFeint.rK,1.36);
-  assert.equal(F.AI.radius(F.Model.makeWorld(g),att),g.m.moveR*0.65);
+  assert.equal(F.DRIBBLE_TYPES.longFeint.rK,1.5);
+  assert.equal(F.AI.radius(F.Model.makeWorld(g),att),g.m.moveR*0.9);
+  assert.equal(g.players[att].cd['d:longFeint'],2);
+  assert.equal(F.AI.radius(F.Model.makeWorld(g),att,true,false,'carry'),g.m.dribR*.9);
   run('carry');assert.equal(g.players[att].stunned,0);
+  assert.equal(F.AI.radius(F.Model.makeWorld(g),att),g.m.moveR);
+  for(const mode of ['4v4','5v5','11v11']){
+    const match=F.Engine.createMatch({...config,mode,formation:Object.keys(F.FORMATIONS[mode])[0]});
+    const w=F.Model.makeWorld(match), i=match.players.findIndex(p=>p.team===0&&F.LINE_SKILLS[F.lineOf(p.role)].dribble.includes('longFeint'));
+    assert(i>=0);
+    for(const [type,scale] of [['longFeint',1.5],['knock',1.35]]){
+      const radius=F.AI.radius(w,i,true,false,type);
+      assert.equal(radius,w.m.dribR*scale);
+      assert.equal(F.Model.speeds(w,i,type)[i],radius);
+    }
+  }
  }
  // Tournament rules (5v5 only): keeper passes, mercy, time-wasting, the box limit, extra time and a 10-minute clock.
  {
@@ -326,6 +339,13 @@ async function main(){
      assert(prob('held')>0 && Math.abs(prob('held')-prob('goal'))<1e-8);
      assert(!passes.some(o=>o.k==='parry'));
    }
+   far(); Object.assign(g.players[4],{x:20,y:12});Object.assign(g.players[6],{x:22,y:12});
+   g.ball={owner:4,x:20,y:12};W=F.Model.makeWorld(g);S=Sof(plan());
+   S.ex[4]=23.9;
+   assert.equal(F.Model.dribbleProbs(W,S,4,'longFeint')[0].k,'keep');
+   assert.equal(F.Model.dribbleProbs(W,S,4,'knock').find(o=>o.k==='keep').p,.5);
+   S.ex[6]=23.9;
+   assert.equal(F.Model.dribbleProbs(W,S,4,'longFeint')[0].k,'tkl');
    const poke=(dtype,tx,ty,on=1)=>{far();Object.assign(g.players[4],{x:20,y:12});Object.assign(g.players[6],{x:22,y:9});g.ball={owner:4,x:20,y:12};
      const W=F.Model.makeWorld(g),S=Sof(plan());S.ex[6]=20.4;S.ey[6]=9.6;S.ex[4]=tx;S.ey[4]=ty;W.poke[6]=on;return F.Model.dribbleProbs(W,S,4,dtype)[0];};
    // эластико проходит через край линии: без отбора мяч остался бы у владельца, с отбором — отлетает

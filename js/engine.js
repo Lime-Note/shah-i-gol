@@ -754,7 +754,7 @@
     if (act && act.kind === 'dribble' && FC.DRIBBLE_TYPES[act.dtype] && FC.DRIBBLE_TYPES[act.dtype].stun) {
       match.players[c].down = 1; match.players[c].stunned = 1;
       fx.push({ t: 0.8, kind: 'stun', i: c, x: r.px[c], y: r.py[c] });
-      events.push({ type: 'tired', text: name(c) + ' после длинного финта — на следующем ходу доступно 65% движения' });
+      events.push({ type: 'tired', text: name(c) + ' после длинного финта — на следующем ходу доступно 90% движения' });
     }
     const finalPos = { x: Float64Array.from(r.px), y: Float64Array.from(r.py) };
     // подкат мимо и прыжок вратаря: следующий ход игрок почти не двигается

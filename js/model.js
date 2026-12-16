@@ -102,7 +102,7 @@
     const xf = fx(W, t, x); // frame of t: own goal at x=0
     return xf <= m.boxD && Math.abs(y - W.Wd / 2) <= m.boxW / 2;
   };
-  Model.moveFactor = (W, i) => W.stunned[i] ? 0.65 : W.down[i] ? 0.35 : 1;
+  Model.moveFactor = (W, i) => W.stunned[i] ? FC.DRIBBLE_TYPES.longFeint.recovery : W.down[i] ? 0.35 : 1;
   Model.keeperHands = (W, i, x, y) => W.hands === i && !!W.gk[i] && Model.inOwnBox(W, W.team[i], x, y);
   Model.inPitch = (W, x, y) => x >= 0 && x <= W.L && y >= 0 && y <= W.Wd;
 
