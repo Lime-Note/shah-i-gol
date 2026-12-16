@@ -240,18 +240,18 @@
   };
 
   S.renderTop = async function (el) {
-    el.innerHTML = '<h3 style="margin:0 0 6px">🏆 Топ игроков</h3><div id="topBody"><p class="note">Загрузка…</p></div>';
-    const body = $('topBody'), me = FC.Account.me(), mine = me && me.login;
+    el.innerHTML = '<h3 style="margin:0 0 6px">🏆 Топ игроков</h3><div data-top-body><p class="note">Загрузка…</p></div>';
+    const body = el.querySelector('[data-top-body]'), me = FC.Account.me(), mine = me && me.login;
     try {
       const rows = await api('GET', '/api/top');
       recordRank(FC.Profile.cur(), mine, rows);
-      if (!el.isConnected) return;
+      if (!body.isConnected) return;
       body.innerHTML = (rows.length ? `<table class="lb ml-top"><tr><th>#</th><th>Игрок</th><th>Рейтинг</th><th>Матчи</th><th>В/Н/П</th></tr>${rows.map((r, i) =>
         `<tr class="${r.login === mine ? 'me' : ''}" data-player="${esc(r.login)}" tabindex="0"><td>${i + 1}</td><td class="ml-who">${S.ava(r.avatar, 26)} <b>${esc(r.login)}</b> ${tag(r)}</td><td><b>${r.elo}</b></td><td>${r.games || 0}</td><td>${r.wins || 0}/${r.draws || 0}/${r.losses || 0}</td></tr>`).join('')}</table>`
         : '<p class="note">Пока в топе никого нет.</p>') +
         (mine ? '' : '<p class="note">Чтобы попасть в топ, войдите в аккаунт: меню → «Вход и регистрация». Рейтинг один на все режимы.</p>');
       body.querySelectorAll('[data-player]').forEach((tr) => { tr.onclick = () => S.showPlayer(tr.dataset.player); tr.onkeydown = (e) => { if (e.key === 'Enter') S.showPlayer(tr.dataset.player); }; });
-    } catch (e) { if (el.isConnected) body.innerHTML = `<p class="note">Не удалось загрузить топ: ${esc(e.message)}</p>`; }
+    } catch (e) { if (body.isConnected) body.innerHTML = `<p class="note">Не удалось загрузить топ: ${esc(e.message)}</p>`; }
   };
 
   // Небольшое окно поверх экрана.
