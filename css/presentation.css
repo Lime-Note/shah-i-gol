@@ -135,3 +135,9 @@
   .debut-list li {grid-template-columns:1fr 44px}
   .debut-list [data-debut] {grid-column:1/-1}
 }
+
+.debut-list .opening-route { display:block; font-size:12px; opacity:.9; margin-top:3px; }
+.debut-list [data-preview] { grid-column:2/-1; padding:6px 10px; font-size:13px; }
+@media(max-width:1000px){
+  .debut-list [data-preview] { grid-column:1/-1; }
+}

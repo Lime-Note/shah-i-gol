@@ -1150,14 +1150,16 @@
     $('coachbox').classList.add('hidden'); UI.gifs = [];
     UI.viewPrev = false; $('viewbanner').classList.add('hidden');
     const stS = FC.Profile.settings(), act = out.res.act;
-    let dur = (SPEED[stS.speed] || 950) * (speedK || 1);
+    let dur = (SPEED[stS.speed] || 950) * (speedK || 1) * FC.relayScale(out.res.anim.ball);
     const isShot = !!(act && act.kind === 'shot');
     if (act && UI.lastTurn) UI.lastTurn.motion = { kind: act.kind, type: act.type, dtype: act.dtype, via: out.res.o?.recvFail ? undefined : out.res.o?.via?.kind };
     UI.anim = { t0: performance.now(), dur, a: out.res.anim, shot: isShot, act };
     if (act && (act.kind === 'pass' || act.kind === 'shot')) {
       const T = act.kind === 'pass' ? FC.PASS_TYPES[act.type] : FC.SHOT_TYPES[act.type];
       FC.Sound.kick(isShot ? 1 : (T && T.loft ? 0.75 : 0.5), (T && T.t0 ? T.t0 : 0) * dur / 1000);
-      if (out.res.o && out.res.o.via) FC.Sound.kick(0.45, 0.55 * dur / 1000);
+      const relays=out.res.anim.ball.filter(k=>k.touch!=null);
+      for(const k of relays) FC.Sound.kick(.45,k.t*dur/1000);
+      if (!relays.length && out.res.o && out.res.o.via) FC.Sound.kick(0.45, 0.55 * dur / 1000);
     }
     UI.state = 'anim';
     resetPlan();
@@ -1236,7 +1238,7 @@
         const arc=4*u*(1-u);
         const x=x0+(k1.x-x0)*u+(k1.bowX||0)*arc, y=y0+(k1.y-y0)*u+(k1.bowY||0)*arc;
         let lift = 0;
-        if (k1.loft) { const len = Math.hypot(k1.x - x0, k1.y - y0); lift = 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * u * (1 - u); }
+        if (k1.loft) { const len = Math.hypot(k1.x - x0, k1.y - y0); lift = 4 * FC.flightHeight(len,k1.high,y0,k1.y) * u * (1 - u); }
         return { x, y, lift };
       }
     }
@@ -1419,7 +1421,7 @@
     let px, py, ballPos = null, fxs = null, hidden = -1;
     if (UI.anim) {
       const a = UI.anim.a;
-      const t = M.clamp((now - UI.anim.t0) / UI.anim.dur, 0, 1), e = UI.rpCinema ? t : ease(t);
+      const t = M.clamp((now - UI.anim.t0) / UI.anim.dur, 0, 1), e = UI.rpCinema || a.ball?.some(k=>k.touch!=null) ? t : ease(t);
       px = new Float64Array(n); py = new Float64Array(n);
       animPos(a, t, e, px, py);
       fxs = animFx(a, t, now);
@@ -3022,7 +3024,7 @@
     clearTimeout(UI.rpTimer);
     UI.viewPrev = false; UI.rpHold = false; $('viewbanner').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
     const marks=FC.Presentation.highlights(UI.turnLog[UI.replayK],UI.match.userIdx);
-    UI.anim = { marks, t0: performance.now(), dur: (UI.rpCinema ? Math.max(marks.length?700:1, cinemaDuration(UI.lastTurn.anim)) : 1200) / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
+    UI.anim = { marks, t0: performance.now(), dur: (UI.rpCinema ? Math.max(marks.length?700:1, cinemaDuration(UI.lastTurn.anim)) : 1200) * FC.relayScale(UI.lastTurn.anim.ball) / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
   }
   function replayAnimEnd() {
     const lt = UI.lastTurn, goal = lt.goalFor >= 0, k = UI.replayK, sp = UI.rpPlay ? UI.rpSpeed : 1;
@@ -3239,13 +3241,24 @@ ${remoteSettings()}
     return debutPanel()+'<div class="combo-panel"><button id="comboStart">📋 Спланировать комбинацию</button><p class="note">До 4 фаз: третий игрок, забегания, пас под удар.'+(FC.Debuts&&FC.Debuts.atKickoff(UI.match)?' Спланированную с центра комбинацию можно запомнить как дебют.':'')+'</p></div>';
   }
   // ---- дебюты: заготовленное начало с центра поля в один клик
+  function debutRoute(m,d){
+    const {owner,orders}=d.phases[0];
+    if(owner<0)return 'без мяча';
+    const route=['№'+m.players[owner].num];
+    let pass=orders[owner].ball;
+    while(pass && route.length<=m.players.length){
+      route.push((pass.type==='onetouchHigh'?' ↗ ':' → ')+m.players[pass.to].num);
+      pass=orders[pass.to]?.recv;
+    }
+    return route.join('');
+  }
   function debutPanel(){
     const m=UI.match;if(!FC.Debuts||!FC.Debuts.atKickoff(m)||UI.comboDraft)return '';
     const list=FC.Debuts.list(m).concat(FC.Debuts.basic(m)),own=FC.Debuts.ownKick(m);
     let h='<div class="combo-panel debuts"><b>Дебют — '+(own?'начало с мячом':'начало без мяча')+'</b>';
     if(list.length) h+='<ul class="debut-list">'+list.map(d=>
-      '<li><button data-debut="'+esc(d.id)+'" class="primary" title="'+esc(d.base?'Базовый дебют. '+d.desc:'Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами')+'"><span aria-hidden="true">▶</span><span>'+esc(d.name)+(d.base?' <small>· базовый</small>':'')+'</span></button>'+
-      (d.base?'':'<button data-debut-edit="'+esc(d.id)+'" aria-label="Изменить дебют '+esc(d.name)+'">Изменить</button>'+
+      '<li><button data-debut="'+esc(d.id)+'" class="primary" title="'+esc(d.base?'Базовый дебют. '+d.desc:'Сыграть это начало: '+d.phases.length+' фаз(ы), дальше — сами')+'"><span aria-hidden="true">▶</span><span>'+esc(d.name)+(d.base?'<small class="opening-route">'+esc(debutRoute(m,d))+'</small>':'')+'</span></button>'+
+      (d.base?'<button data-preview="'+esc(d.id)+'" title="Показать стрелки без отправки хода">На поле</button>':'<button data-debut-edit="'+esc(d.id)+'" aria-label="Изменить дебют '+esc(d.name)+'">Изменить</button>'+
       '<button data-debut-del="'+esc(d.id)+'" title="Удалить дебют" aria-label="Удалить дебют '+esc(d.name)+'">✕</button>')+'</li>'
     ).join('')+'</ul>';
     else h+='<p class="note">Задайте приказы на первый ход (или спланируйте комбинацию) и запомните их — в следующий раз это начало запустится одним кликом.</p>';
@@ -3298,12 +3311,13 @@ ${remoteSettings()}
     }catch(err){toast(err.message);}
     return null;
   }
-  function debutPlay(id){
+  function debutPlay(id,preview=false){
     const m=UI.match,phases=FC.Debuts.phases(m,id);
     if(!phases){toast('Этот дебют не подходит к текущей позиции');return;}
-    UI.comboDraft=null;UI.comboQueue={phases,index:0,auto:true};
+    UI.comboDraft=null;UI.comboQueue={phases,index:0,auto:!preview};
     UI.orders=FC.Combos.copy(phases[0].orders);UI.sel=phases[0].owner>=0?phases[0].owner:defaultSel();UI.plan=ensureOrder(UI.sel);
-    comboRender();confirmTurn();
+    comboRender();
+    if(preview) closeMobileWindow(); else confirmTurn();
   }
   function comboRender(){UI._W=null;UI.dirty=true;closePassMenu();refreshAll();}
   function comboStart(){
@@ -3365,6 +3379,7 @@ ${remoteSettings()}
     document.querySelectorAll('[data-debut-edit]').forEach(b=>b.onclick=()=>debutEdit(b.dataset.debutEdit));
     const handlers={comboStart,comboNext,comboBack,comboSave,comboCancel,debutSave,comboStop:()=>{UI.comboQueue=null;renderActions();}};
     for(const [id,fn]of Object.entries(handlers)){const b=$(id);if(b)b.onclick=fn;}
+    document.querySelectorAll('.debut-list [data-preview]').forEach(b=>b.onclick=()=>debutPlay(b.dataset.preview,true));
     document.querySelectorAll('[data-debut]').forEach(b=>b.onclick=()=>debutPlay(b.dataset.debut));
     document.querySelectorAll('[data-debut-del]').forEach(b=>b.onclick=()=>{if(confirm('Удалить этот дебют?')){FC.Debuts.remove(b.dataset.debutDel);renderActions();}});
   }

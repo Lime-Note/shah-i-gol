@@ -199,6 +199,14 @@
     dummy: { name: 'Пропуск', short: 'Пропуск', sig: 0.03, react: 0.75, ctrl: 0.04, maxK: 0.6, hidden: true, desc: '' }
   };
   // Характеристики паса одной строкой: траектория, скорость, дальность, точность, перехват, приём.
+  // Верховая передача остаётся в кадре даже вдоль дальней бровки.
+  FC.flightHeight = (len,high,y0,y1) => {
+    const peak=high ? Math.min(7,1.3+len*.28) : Math.min(5,len*.18);
+    // Максимум параболы ограничен свободным местом над обоими концами.
+    const room=(Math.sqrt(Math.max(0,y0)+.7)+Math.sqrt(Math.max(0,y1)+.7))**2/4;
+    return Math.min(peak,room);
+  };
+  FC.relayScale = ball => 1 + .42 * (ball || []).filter(k=>k.touch!=null).length;
   FC.passRange = (m, T) => T.stripes ? m.L * T.stripes / m.stripes : (T.loft ? m.loftMax : m.passMax) * (T.maxK || 1);
   FC.passInfo = function (m, key) {
     const T = FC.PASS_TYPES[key];

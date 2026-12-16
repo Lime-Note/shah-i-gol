@@ -107,10 +107,11 @@
   // Есть у всех с самого начала, подходят к любому формату и расстановке: приказы строятся
   // по позициям игроков на разыгрыше. Первый ход — по заготовке, дальше — сами.
   D.BASIC = [
-    { id: 'b:back', own: true, name: 'Откат и разгон', desc: 'Пас назад самому заднему полевому, двое впереди убегают по диагонали к флангам. Соперник выходит в прессинг — а у вас уже три варианта паса вперёд.' },
-    { id: 'b:wing', own: true, name: 'Выход на фланг', desc: 'Крайний игрок рвёт вперёд по бровке, пас ему на ход. Остальные поднимаются следом.' },
-    { id: 'b:deep', own: true, name: 'Сразу за спину', desc: 'Самый передний убегает в разрез, пас ему вразрез с центра. Рискованно, но соперник ещё не перестроился.' },
-    { id: 'b:press', own: false, name: 'Высокий прессинг', desc: 'Двое передних бегут на мяч, остальные поднимаются. Ошибка соперника на разыгрыше — и мяч ваш у чужих ворот.' },
+    { id: 'b:back', own: true, name: 'Под контроль', desc: 'Откат в опорную зону. Два партнёра открываются по краям, разыгрывающий уводит за собой защитника.' },
+    { id: 'b:wing', own: true, name: 'Треугольник', desc: 'Через опорного в одно касание на ближний фланг. Центральный нападающий открывается под обратный пас.' },
+    { id: 'b:deep', own: true, name: 'Смена фланга', desc: 'Короткий пас в сторону и диагональ верхом в одно касание на противоположный край.' },
+    { id: 'b:third', own: true, name: 'Третий лишний', desc: 'Три передачи низом. Через край и опорного на ход партнёру с другой стороны.' },
+    { id: 'b:press', own: false, name: 'Прессинг с подстраховкой', desc: 'Ближний идёт на мяч, второй отрезает боковой пас, защитники прикрывают центр.' },
     { id: 'b:block', own: false, name: 'Компактный блок', desc: 'Все полевые отходят и сужаются к центру. Соперник разыгрывает мяч, но перед ним стена.' }
   ];
   D.basic = function (match) {
@@ -118,7 +119,7 @@
     const own = D.ownKick(match), t = match.userTeam, dir = t === 0 ? 1 : -1, m = match.m, ps = match.players, M = FC.M;
     const field = teamIdx(match, t).filter((i) => !ps[i].gk), c = match.ball.owner;
     const R = m.moveR * 0.92, f = (i) => dir * ps[i].x, side = (i) => (ps[i].y >= m.W / 2 ? 1 : -1);
-    const passes = (FC.AI.aiTypes(match, t).pass || []);
+    const allowed = match.lvl.arsenal.recv;
     const order = (i, dx, dy, ball) => {
       const o = { move: { tx: M.clamp(ps[i].x + dir * dx, 0.6, m.L - 0.6), ty: M.clamp(ps[i].y + dy, 0.6, m.W - 0.6) }, ball: ball || null, slide: false, slideOut: false, dive: false, poke: false, air: false, dtype: 'carry', mode: 'idle', passTo: ball ? ball.to : -1, passType: ball ? ball.type : null, shotType: null, shotOpen: false, touched: true };
       const l = Math.hypot(o.move.tx - ps[i].x, o.move.ty - ps[i].y), lim = ball ? m.moveR * 0.68 : R;
@@ -128,26 +129,41 @@
     const make = (b) => {
       const orders = {}, rest = field.filter((i) => i !== c).sort((a, z) => f(z) - f(a));
       if (!rest.length) return null;
-      if (b.id === 'b:back' && own) {
-        const back = rest[rest.length - 1];
-        orders[back] = order(back, -0.4, 0);
-        rest.slice(0, 2).filter((i) => i !== back).forEach((i) => { orders[i] = order(i, R * 0.95, side(i) * R * 0.3); });
-        orders[c] = order(c, R * 0.5, 0, { kind: 'pass', type: 'ground', to: back });
-      } else if (b.id === 'b:wing' && own) {
-        const wide = rest.slice(0, Math.max(1, rest.length - 1)).sort((a, z) => Math.abs(ps[z].y - m.W / 2) - Math.abs(ps[a].y - m.W / 2))[0];
-        orders[wide] = order(wide, R * 0.9, side(wide) * R * 0.15);
-        rest.filter((i) => i !== wide).forEach((i, k) => { orders[i] = order(i, k === rest.length - 2 ? 0 : R * 0.6, 0); });
-        orders[c] = order(c, R * 0.4, 0, { kind: 'pass', type: 'ground', to: wide });
-      } else if (b.id === 'b:deep' && own) {
-        if (!passes.includes('through')) return null;
-        const top = rest[0];
-        orders[top] = order(top, R, 0);
-        rest.slice(1).forEach((i, k) => { orders[i] = order(i, k === rest.length - 2 ? 0 : R * 0.7, side(i) * R * 0.2); });
-        orders[c] = order(c, R * 0.4, 0, { kind: 'pass', type: 'through', to: top });
-      } else if (b.id === 'b:press' && !own) {
-        field.slice().sort((a, z) => f(z) - f(a)).forEach((i, k) => {
-          if (k < 2) { const dx = match.ball.x - ps[i].x, dy = match.ball.y - ps[i].y, l = Math.hypot(dx, dy) || 1; orders[i] = order(i, dir * dx / l * Math.min(R, l - m.restDist * 0.2), dy / l * Math.min(R, l)); }
-          else orders[i] = order(i, R * 0.5, 0);
+      if (own) {
+        if (rest.length < 3) return null;
+        const mid=m.W/2, width=i=>Math.abs(ps[i].y-mid);
+        const anchor=rest.slice().sort((i,j)=>width(i)-width(j)+.32*(f(i)-f(j)) || dir*(ps[j].y-ps[i].y))[0];
+        const lanes=rest.filter(i=>i!==anchor);
+        const wide=(sign,exclude)=>lanes.filter(i=>i!==exclude).sort((i,j)=>sign*(ps[j].y-ps[i].y)+.72*(f(j)-f(i)))[0];
+        const left=wide(-dir), right=wide(dir,left);
+
+        const near=f(left)>=f(right)?left:right, far=near===left?right:left;
+        const switchPlay=b.id==='b:deep', triangle=b.id==='b:wing', third=b.id==='b:third';
+        const first=triangle || b.id==='b:back' ? anchor : near;
+        for(const i of rest) orders[i]=order(i,f(i)<f(anchor) ? .12*R : .38*R, (mid-ps[i].y)*.06);
+        orders[anchor]=order(anchor,.19*R,(mid-ps[anchor].y)*.24);
+        for(const i of [near,far]){
+          const relay=i===first, launch=i===(triangle?near:far);
+          orders[i]=order(i,R*(relay ? .24 : launch ? .91 : .64),side(i)*R*(switchPlay && m.L>80 ? -.45 : relay ? -.16 : .32));
+        }
+        orders[c]=order(c,.54*R,side(near)*R*(triangle ? -.37 : .34),{kind:'pass',type:'ground',to:first});
+        const link=(i,to,type='onetouch')=>{
+          if (!allowed.includes(type)) return false;
+          const a=orders[i].move, z=orders[to].move;
+          const range=FC.passRange(m,FC.PASS_TYPES[type==='onetouchHigh'?'firstLoft':'first']);
+          if(Math.hypot(a.tx-z.tx,a.ty-z.ty)>range) return false;
+          orders[i].recv={type,to};
+          return true;
+        };
+        if (triangle && !link(anchor,near)) return null;
+        if (switchPlay && !link(near,far,'onetouchHigh')) return null;
+        if (third && !(link(near,anchor)&&link(anchor,far))) return null;
+      } else if (b.id === 'b:press') {
+        const dist=i=>Math.hypot(match.ball.x-ps[i].x,match.ball.y-ps[i].y);
+        field.slice().sort((a,z)=>dist(a)-dist(z)).forEach((i,k)=>{
+          if (!k) orders[i]=order(i,dir*(match.ball.x-ps[i].x),match.ball.y-ps[i].y);
+          else if(k===1) orders[i]=order(i,.78*R,side(i)*.27*R);
+          else orders[i]=order(i,.21*R,(m.W/2-ps[i].y)*.2);
         });
       } else if (b.id === 'b:block' && !own) {
         field.forEach((i) => { orders[i] = order(i, -R * 0.5, (m.W / 2 - ps[i].y) * 0.35); });

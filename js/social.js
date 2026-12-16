@@ -368,7 +368,7 @@
     const a = lt.anim || {};
     return {
       before: lt.before && { x: Array.from(lt.before.x), y: Array.from(lt.before.y), down: lt.before.down, minute: lt.before.minute },
-      anim: { from: { x: Array.from(a.from.x), y: Array.from(a.from.y) }, to: { x: Array.from(a.to.x), y: Array.from(a.to.y) }, ball: (a.ball || []).map((k) => pick(k, ['t', 'x', 'y', 'att', 'loft', 'high', 'bowX', 'bowY'])) },
+      anim: { from: { x: Array.from(a.from.x), y: Array.from(a.from.y) }, to: { x: Array.from(a.to.x), y: Array.from(a.to.y) }, ball: (a.ball || []).map((k) => pick(k, ['t', 'x', 'y', 'att', 'touch', 'loft', 'high', 'bowX', 'bowY'])) },
       events: (lt.events || []).filter((e) => e.type !== 'call').slice(0, 12).map((e) => ({ type: String(e.type), text: String(e.text).slice(0, 200) })),
       goalFor: lt.goalFor
     };
@@ -422,11 +422,18 @@
       level: has(FC.LEVELS, c.level) ? c.level : Object.keys(FC.LEVELS)[0], stage: c.stage === 'playoff' ? 'playoff' : 'group', control: 'team', idle: 'auto', seed: 1 };
   }
   // Ход из чужой записи: только числа нужной длины и короткие тексты.
+  function replayPositions(t,u,e) {
+    const progress=t.fx.map((_,i)=>{
+      const relay=t.ball.find(k=>k.touch===i);
+      return relay ? Math.min(1,u/Math.max(.01,relay.t)) : e;
+    });
+    return [t.fx.map((x,i)=>x+(t.tx[i]-x)*progress[i]),t.fy.map((y,i)=>y+(t.ty[i]-y)*progress[i])];
+  }
   function takeTurn(n, lt) {
     const arr = (a) => (Array.isArray(a) && a.length === n ? a.map(num) : null);
     const a = lt && lt.anim, fx = a && a.from && arr(a.from.x), fy = a && a.from && arr(a.from.y), tx = a && a.to && arr(a.to.x), ty = a && a.to && arr(a.to.y);
     if (!fx || !fy || !tx || !ty) return null;
-    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high), bowX:num(k?.bowX), bowY:num(k?.bowY) }));
+    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 20).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), touch: Number.isInteger(k?.touch) && k.touch>=0 && k.touch<n ? k.touch : null, att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high), bowX:num(k?.bowX), bowY:num(k?.bowY) }));
     const h = lt.h || {}, score = Array.isArray(h.score) ? [num(h.score[0]), num(h.score[1])] : null;
     const marks = Array.isArray(lt.marks) ? lt.marks.slice(0,n).filter(a=>Array.isArray(a) && Number.isInteger(a[0]) && a[0]>=0 && a[0]<n && (a[1]===1 || a[1]===2)) : [];
     return { fx, fy, tx, ty, ball, marks, score, minute: num(h.minute), events: (Array.isArray(lt.events) ? lt.events : []).slice(0, 12).map((e) => String(e && e.text || '').slice(0, 200)) };
@@ -461,7 +468,7 @@
       if (u <= kf[0].t) { const p = at(kf[0]); return { x: p[0], y: p[1], lift: 0 }; }
       for (let i = 1; i < kf.length; i++) if (u <= kf[i].t) {
         const k0 = kf[i - 1], k1 = kf[i], p0 = at(k0), p1 = at(k1), v = (u - k0.t) / Math.max(1e-6, k1.t - k0.t), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-        return { x: p0[0] + (p1[0] - p0[0]) * v + (k1.bowX||0)*4*v*(1-v), y: p0[1] + (p1[1] - p0[1]) * v + (k1.bowY||0)*4*v*(1-v), lift: k1.loft ? 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * v * (1 - v) : 0 };
+        return { x: p0[0] + (p1[0] - p0[0]) * v + (k1.bowX||0)*4*v*(1-v), y: p0[1] + (p1[1] - p0[1]) * v + (k1.bowY||0)*4*v*(1-v), lift: k1.loft ? 4 * FC.flightHeight(len,k1.high,p0[1],p1[1]) * v * (1 - v) : 0 };
       }
       const p = at(kf[kf.length - 1]); return { x: p[0], y: p[1], lift: 0 };
     };
@@ -471,8 +478,8 @@
       if (!R || !match) return;
       if (!anim && queue.length) { anim = { t: queue.shift(), t0: now }; }
       const cur = anim ? anim.t : last; if (!cur) { R.begin(); R.drawPitch(); return; }
-      const u = anim ? Math.min(1, (now - anim.t0) / 1300) : 1, e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-      const px = cur.fx.map((x, i) => x + (cur.tx[i] - x) * e), py = cur.fy.map((y, i) => y + (cur.ty[i] - y) * e);
+      const u = anim ? Math.min(1, (now - anim.t0) / (1300*FC.relayScale(cur.ball))) : 1, e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      const [px,py]=replayPositions(cur,u,e);
       R.begin(); R.drawPitch();
       match.players.forEach((p, i) => R.player(p, px[i], py[i], { labels: false }));
       const b = ballAt(cur, u, px, py); if (b) R.ball(b.x, b.y, b.lift);
@@ -519,7 +526,7 @@
       u, desc: String(desc).slice(0, 160), rules: m.rules, minute: lt.before ? lt.before.minute : 0, score: m.score.slice(), team: m.players[u].team, W: m.m.W,
       vs: m.duel ? 'против игрока' : 'против ИИ «' + ((m.lvl && m.lvl.name) || 'ИИ') + '»',
       pl: m.players.map((p) => [p.team, p.num, p.role]),
-      anim: { from: { x: arr(a.from.x), y: arr(a.from.y) }, to: { x: arr(a.to.x), y: arr(a.to.y) }, ball: (a.ball || []).slice(0, 12).map((k) => Object.assign(pick(k, ['att', 'loft', 'high', 'bowX', 'bowY']), { t: r2(k.t || 0), x: r2(k.x || 0), y: r2(k.y || 0) })) }
+      anim: { from: { x: arr(a.from.x), y: arr(a.from.y) }, to: { x: arr(a.to.x), y: arr(a.to.y) }, ball: (a.ball || []).slice(0, 20).map((k) => Object.assign(pick(k, ['att', 'touch', 'loft', 'high', 'bowX', 'bowY']), { t: r2(k.t || 0), x: r2(k.x || 0), y: r2(k.y || 0) })) }
     };
     api('POST', '/api/brilliant', { mode: m.cfg.mode, data }, true).then(() => { S.brill = null; if (FC.UI.toast) FC.UI.toast('💎 Гениальный ход! Теперь его видят все на главной'); }).catch(() => { /* без сети — не страшно */ });
   };
@@ -529,7 +536,7 @@
     if (u <= kf[0].t) { const p = at(kf[0]); return { x: p[0], y: p[1], lift: 0 }; }
     for (let i = 1; i < kf.length; i++) if (u <= kf[i].t) {
       const k0 = kf[i - 1], k1 = kf[i], p0 = at(k0), p1 = at(k1), v = (u - k0.t) / Math.max(1e-6, k1.t - k0.t), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-      return { x: p0[0] + (p1[0] - p0[0]) * v + (k1.bowX||0)*4*v*(1-v), y: p0[1] + (p1[1] - p0[1]) * v + (k1.bowY||0)*4*v*(1-v), lift: k1.loft ? 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * v * (1 - v) : 0 };
+      return { x: p0[0] + (p1[0] - p0[0]) * v + (k1.bowX||0)*4*v*(1-v), y: p0[1] + (p1[1] - p0[1]) * v + (k1.bowY||0)*4*v*(1-v), lift: k1.loft ? 4 * FC.flightHeight(len,k1.high,p0[1],p1[1]) * v * (1 - v) : 0 };
     }
     const p = at(kf[kf.length - 1]); return { x: p[0], y: p[1], lift: 0 };
   };
@@ -541,7 +548,7 @@
     const fx = arr(a.from.x), fy = arr(a.from.y), tx = arr(a.to.x), ty = arr(a.to.y);
     if (!fx || !fy || !tx || !ty || !Number.isInteger(d.u) || d.u < 0 || d.u >= n) return null;
     const pl = d.pl.map((p) => ({ team: p && p[0] === 1 ? 1 : 0, num: Math.max(0, Math.min(99, Math.round(num(p && p[1])))), role: FC.ROLES[p && p[2]] ? p[2] : 'CM', down: 0 }));
-    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high), bowX:num(k?.bowX), bowY:num(k?.bowY) }));
+    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 20).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), touch: Number.isInteger(k?.touch) && k.touch>=0 && k.touch<n ? k.touch : null, att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high), bowX:num(k?.bowX), bowY:num(k?.bowY) }));
     return { id: r.id, mode, rules: String(d.rules || ''), pl, u: d.u, fx, fy, tx, ty, ball, desc: String(d.desc || '').slice(0, 160), vs: String(d.vs || '').slice(0, 60), minute: Math.round(num(d.minute)),
       login: String(r.login || '').slice(0, 24), elo: Math.round(num(r.elo)), avatar: r.avatar, country: r.country, og: r.og, t: num(r.t) };
   }
@@ -596,7 +603,7 @@
       if (k >= CYCLE) { if (list.length > 1) { show(idx + 1); return; } t0 = now; k = 0; }
       if (prog) prog.style.transform = 'scaleX(' + (k / CYCLE).toFixed(4) + ')';
       const u = Math.max(0, Math.min(1, (k - HOLD) / MOVE)), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-      const px = b.fx.map((x, i) => x + (b.tx[i] - x) * e), py = b.fy.map((y, i) => y + (b.ty[i] - y) * e);
+      const [px,py]=replayPositions(b,u,e);
       // след автора хода: куда он уже пробежал
       if (e > 0.02 && Math.hypot(px[b.u] - b.fx[b.u], py[b.u] - b.fy[b.u]) > 0.4) R.arrow(b.fx[b.u], b.fy[b.u], px[b.u], py[b.u], 'rgba(204,248,117,0.85)', { width: 3, dash: [6, 5], alpha: 0.9 });
       b.pl.forEach((p, i) => R.player(p, px[i], py[i], { labels: false, alpha: i === b.u || p.team !== b.pl[b.u].team ? 1 : 0.75, sel: i === b.u }));
@@ -664,7 +671,7 @@
       try { await navigator.clipboard.writeText(url); $('gLink').textContent = '✓ Скопировано'; } catch (e) { G.prompt('Ссылка на партию:', url); }
     };
     let k = 0, t0 = performance.now(), playing = true, speed = 1, hold = 0;
-    const MOVE = 1300, PAUSE = 450, GOAL = 1600;
+    const PAUSE = 450, GOAL = 1600;
     const info = () => {
       const t = turns[k]; if (!t) return;
       if (t.score) $('gScore').textContent = t.score[0] + ' : ' + t.score[1];
@@ -681,9 +688,10 @@
       if (stop || !w.box.isConnected) return;
       requestAnimationFrame(frame);
       const t = turns[k]; R.begin(); R.drawPitch(); if (!t) return;
+      const MOVE = 1300*FC.relayScale(t.ball);
       const goal = t.events.some((s) => /^ГОЛ/.test(s));
       const u = playing ? Math.min(1, (now - t0) * speed / MOVE) : 1, e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
-      const px = t.fx.map((x, i) => x + (t.tx[i] - x) * e), py = t.fy.map((y, i) => y + (t.ty[i] - y) * e);
+      const [px,py]=replayPositions(t,u,e);
       match.players.forEach((p, i) => R.player(p, px[i], py[i], { labels: false }));
       FC.Presentation.replayMarks(R,t.marks,u,px,py);
       const b = kfBall(t.ball, u, px, py); if (b) R.ball(b.x, b.y, b.lift);

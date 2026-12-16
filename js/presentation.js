@@ -196,7 +196,7 @@
     const g=R.ctx,r=R.pr, dx=end.x-start.x,dy=end.y-start.y;
     const dist=Math.hypot(dx,dy), pixels=dist*R.s;
     if(pixels<1) return;
-    const arc=high ? Math.max(5,Math.min(11,dist*.6)) : Math.min(7,dist*.18);
+    const arc=FC.flightHeight(dist,high,start.y,end.y);
     const height=loft ? arc : 0;
     const curve=({trivela:-1.58,placed:.48,sidefoot:1.04,hook:-.62})[shape]||0;
     const offset=Math.sign(curve)*Math.min(pixels*.1,Math.abs(curve)*r);
@@ -346,7 +346,7 @@
     const second=t>frames[i].t;
     if(second) {
       if(!via || !frames[i+1]) return;
-      type=via==='onetouchHigh' ? 'firstLoft' : via==='onetouch' ? (FC.PASS_TYPES[type]?.loft?'firstLoft':'first') :
+      type=frames[i].touch!=null ? (frames[i+1].loft?'firstLoft':'first') : via==='onetouchHigh' ? 'firstLoft' : via==='onetouch' ? (FC.PASS_TYPES[type]?.loft?'firstLoft':'first') :
         via==='dummy'?'dummy':null;
       if(!type) return;
       i++;
@@ -635,8 +635,9 @@
     const loft=!!to.loft;
     const speed=strike?1.5:act?.type==='driven'?1.25:1;
     const power=u<.28 ? Math.sin(Math.PI*u/.28) : 0;
-    if(c>=0 && power>0 && Math.hypot(from.x-x[c],from.y-y[c])<unit*2) {
-      const f=pose(c), recoil=r*(strike ? .34:.17)*power;
+    const kicker=from.touch ?? c;
+    if(kicker>=0 && power>0 && Math.hypot(from.x-x[kicker],from.y-y[kicker])<unit*2) {
+      const f=pose(kicker), recoil=r*(strike ? .34:.17)*power;
       f.ox=-Math.cos(angle)*recoil; f.oy=-Math.sin(angle)*recoil;
       f.ang=angle; f.sx=1-.11*power; f.sy=1+.08*power;
     }

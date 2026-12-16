@@ -520,6 +520,7 @@
 
     // --------- анимация мяча
     const bp = [];
+    const relays = [];
     const pokeTime = o.poke ? M.clamp(o.s, .05, .78) : .95;
     // Only the replay track changes. The outcome and player positions are already resolved.
     let contact;
@@ -586,6 +587,7 @@
         st.passes[tc] += route.length - 1;
         st.passesOk[tc] += route.length;
         route.forEach((v,i) => {
+          if ((v.kind === 'onetouch' || v.kind === 'onetouchHigh') && !o.recvFail) relays.push([bp.length,v.r]);
           const incoming = i ? route[i-1].loft2 : T.loft;
           const time = route.length === 1 ? .55 : t0 + (.9-t0)*(i+1)/(route.length+.5);
           bp.push({t:time,x:v.x,y:v.y,loft:!!incoming,high:!!(i ? incoming : T.loft && T.high)});
@@ -856,6 +858,24 @@
       const touch = bp[bp.length-1].t;
       if (jump) jump.t = Math.max(0,touch-.2);
       arrive[o.by] = Math.min(arrive[o.by] || 1,touch);
+    }
+    // Держим отдельные отрезки полёта читаемыми даже после ведения.
+    if (relays.length) {
+      const first=relays[0][0]-1, last=bp.length-1, begin=bp[first].t;
+      const weights=bp.slice(first+1).map((p,j)=>{
+        const q=bp[first+j];
+        return .65+Math.min(1.6,Math.hypot(p.x-q.x,p.y-q.y)/m.moveR*.36)+(p.loft ? .2 : 0);
+      });
+      const total=weights.reduce((sum,w)=>sum+w,0);
+      let elapsed=0;
+      for(let j=first+1;j<last;j++){
+        elapsed+=weights[j-first-1];
+        bp[j].t=begin+(bp[last].t-begin)*elapsed/total;
+      }
+      for(const [j,i] of relays) {
+        bp[j].touch=i;
+        arrive[i]=Math.min(arrive[i]||1,bp[j].t);
+      }
     }
     const anim = {
       from: { x: Float64Array.from(px), y: Float64Array.from(py) },

@@ -156,11 +156,12 @@
       events: (Array.isArray(pk.events) ? pk.events : []).slice(0, 12).map((e) => ({ type: String(e.type), text: String(e.text).slice(0, 200) })),
       anim: {
         from: { x: list(pk.anim.from.x), y: list(pk.anim.from.y) }, to: { x: list(pk.anim.to.x), y: list(pk.anim.to.y) },
-        ball: (Array.isArray(pk.anim.ball) ? pk.anim.ball : []).slice(0, 12).map((k) => {
+        ball: (Array.isArray(pk.anim.ball) ? pk.anim.ball : []).slice(0, 20).map((k) => {
           const o = { t: num(k.t), x: num(k.x), y: num(k.y), loft: !!k.loft, high: !!k.high };
           if (isNum(k.bowX) && isNum(k.bowY)) {
             o.bowX=M.clamp(k.bowX,-match.m.L,match.m.L); o.bowY=M.clamp(k.bowY,-match.m.W,match.m.W);
           }
+          if (Number.isInteger(k.touch) && k.touch >= 0 && k.touch < n) o.touch = k.touch;
           if (Number.isInteger(k.att) && k.att >= 0 && k.att < n) o.att = k.att;
           return o;
         }),
