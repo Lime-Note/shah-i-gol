@@ -883,11 +883,11 @@
     const [a, b] = match.score;
     // просроченное время и сдача важнее счёта, как в шахматах
     const lost = match.resign >= 0 ? match.resign : match.flag;
-    const timeTie = match.duel && match.over && match.turn >= match.maxTurns &&
+    const timeTie = !match.agreedDraw && match.duel && match.over && match.turn >= match.maxTurns &&
       !(lost >= 0) && a === b && match.finalMs ? match.finalMs : null;
     const margin = timeTie ? timeTie[0] - timeTie[1] : a - b;
     const result = lost >= 0 ? (lost === match.userTeam ? 0 : 1) :
-      margin === 0 ? 0.5 : (margin > 0) === (match.userTeam === 0) ? 1 : 0;
+      match.agreedDraw || margin === 0 ? 0.5 : (margin > 0) === (match.userTeam === 0) ? 1 : 0;
     return { counts, acc, graded: accN, result, timeTie, score: [a, b], gameRating: Engine.ratingFromAcc(acc), stats: match.stats };
   };
   Engine.ratingFromAcc = function (acc) {

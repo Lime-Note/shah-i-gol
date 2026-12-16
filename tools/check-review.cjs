@@ -54,7 +54,7 @@ async function main() {
   // 4. Выход из матча — поражение при любом счёте.
   const cfg = Object.assign(D.cleanCfg({ mode: '5v5', rules: 'fifa', length: 'short' }), { control: 'team', duel: true, seed: 1 });
   assert.equal(cfg.rated, true); assert.equal(D.cleanCfg(Object.assign({}, cfg, { rated: false })).rated, false);
-  for (const side of [0, 1]) { const m = F.Engine.createMatch(Object.assign({}, cfg, { side })); m.score = [3, 0]; m.resign = 0; assert.equal(F.Engine.summary(m).result, side === 0 ? 0 : 1); }
+  for (const side of [0, 1]) { const m = F.Engine.createMatch(Object.assign({}, cfg, { side })); m.score = [3, 0]; m.agreedDraw = true; assert.equal(F.Engine.summary(m).result, 0.5); m.agreedDraw = false; m.resign = 0; assert.equal(F.Engine.summary(m).result, side === 0 ? 0 : 1); }
 
   // Match clocks are captured once, then shared through the turn and reconnect packets.
   for (const [clock, ms, result] of [['rapid',[240000,60000],1], ['rapid',[59999,60000],0],

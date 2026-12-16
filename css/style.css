@@ -339,3 +339,9 @@ button.link { border: 0; background: none; padding: 0; color: var(--info-text); 
   #scoreboard .tc[data-inc] { padding: 2px 4px; }
   #scoreboard .tc[data-inc]::after { font-size: 9px; }
 }
+
+#duelChoices, #duelAnswer { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+#duelChoices button { flex:auto; padding:8px; font-size:13px; }
+#duelAnswer { position:absolute; z-index:12; top:6px; left:50%; transform:translateX(-50%); width:max-content; max-width:96%; justify-content:center; padding:6px 10px; border-radius:12px; color:white; background:#162636; font-size:14px; box-shadow:0 3px 14px #0005; }
+#duelAnswer button { padding:7px 10px; }
+#side[data-mobile-window]:not([data-mobile-window="actions"]) #duelChoices { display:none; }

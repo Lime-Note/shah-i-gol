@@ -6,7 +6,7 @@
   <title>MatchLab — пошаговый футбольный тренажёр</title>
   <link rel="icon" href="icon.png">
   <script>try { var d = JSON.parse(localStorage.getItem('matchlab.v2') || localStorage.getItem('shahigol.v1') || 'null'), t = d && d.settings && d.settings.theme; if (t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'; } catch (e) { /* первый запуск */ }</script>
-  <link rel="stylesheet" href="css/style.css?v=20261216-curve1">
+  <link rel="stylesheet" href="css/style.css?v=20261216-draw1">
   <link rel="stylesheet" href="css/mobile.css?v=20261214-social4">
   <link rel="stylesheet" href="css/presentation.css?v=20261214-social4">
   <link rel="stylesheet" href="css/social.css?v=20261215-look1">
@@ -47,6 +47,9 @@
         <div id="viewbanner" class="hidden">Позиция до хода: <b class="c-run">синим</b> — ваш ход, <b class="c-ghost">бирюзовым</b> — лучший. <kbd>H</kbd> — вернуться</div>
         <div id="coachbox" class="hidden"></div>
         <div id="duelbar" class="duelbar hidden" role="status"></div>
+        <div id="duelAnswer" class="hidden" role="status">Соперник предлагает ничью
+          <button class="primary" data-decision="accept">Принять</button><button data-decision="decline">Отклонить</button>
+        </div>
         <div id="drawbar" class="hidden" role="toolbar" aria-label="Рисование на поле"></div>
         <div id="goalflash" class="hidden">ГОЛ!</div>
         <div id="passmenu" class="popup hidden"></div>
@@ -56,6 +59,7 @@
         <div id="mobileWindowHead"><h2 id="mobileWindowTitle">Действия</h2><button id="mobileWindowClose">На поле ✕</button></div>
         <section id="mobileRoster"></section>
         <section id="sitcard" class="card"></section>
+        <div id="duelChoices" class="hidden"><button data-decision="offer">Предложить ничью</button><button class="danger" data-decision="resign">Сдаться</button></div>
         <section id="actions" class="card"></section>
         <section id="analysis" class="card hidden"></section>
         <section id="historycard" class="card">
@@ -213,6 +217,7 @@
       <div class="panel-head"><h2>Пауза</h2></div>
       <div class="col-buttons">
         <button class="primary" data-go="back">Продолжить</button>
+        <button class="hidden" id="pauseDraw" data-decision="offer">Предложить ничью</button>
         <button id="btnRestart">Начать матч заново</button>
         <button data-go="help">Как играть</button>
 
@@ -228,9 +233,9 @@
   <script src="js/evalfn.js?v=20261216-curve1"></script>
   <script src="js/rules.js?v=20261216-curve1"></script>
   <script src="js/ai.js?v=20261216-curve1"></script>
-  <script src="js/engine.js?v=20261216-curve1"></script>
+  <script src="js/engine.js?v=20261216-draw1"></script>
   <script src="js/duel.js?v=20261216-curve1"></script>
-  <script src="js/duel-net.js?v=20261216-curve1"></script>
+  <script src="js/duel-net.js?v=20261216-draw1"></script>
   <script src="js/friends.js?v=20261214-notice1"></script>
   <script src="js/account.js?v=20261214-spectra1"></script>
   <script src="js/worker-client.js?v=20261216-curve1"></script>
@@ -247,12 +252,12 @@
   <script src="js/social.js?v=20261216-curve1"></script>
   <script src="js/analysis.js?v=20261214-social4"></script>
   <script src="js/archive.js?v=20261214-social4"></script>
-  <script src="js/views.js?v=20261214-clock2"></script>
+  <script src="js/views.js?v=20261216-draw1"></script>
   <script src="js/presentation.js?v=20261216-curve1"></script>
   <script src="js/quick.js?v=20261216-curve1"></script>
   <script src="js/tutorial.js?v=20261216-curve1"></script>
   <script src="js/home.js?v=20261215-wide1"></script>
-  <script src="js/ui.js?v=20261216-curve1"></script>
+  <script src="js/ui.js?v=20261216-draw1"></script>
   <script>FC.UI.init();</script>
 </body>
 </html>

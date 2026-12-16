@@ -52,7 +52,7 @@
     quick.clear();
     if(name && UI.comboDraft) comboCancel();
     if (name === 'menu') duelLeave();
-    if (name === 'pause') { $('btnRestart').classList.toggle('hidden', duelOn()); $('btnQuit').textContent = duelQuitText(); }
+    if (name === 'pause') { $('btnRestart').classList.toggle('hidden', duelOn()); duelChoices(); }
     document.body.classList.toggle('replaying', !name && UI.state === 'replay');
     for (const s of SCREENS) $('screen-' + s).classList.toggle('hidden', s !== name);
     UI.screen = name;
@@ -123,7 +123,13 @@
     };
     document.addEventListener('fullscreenchange', () => { const f = !!document.fullscreenElement; $('btnFull').textContent = f ? '🗗' : '⛶'; $('btnFull').title = f ? 'Выйти из полноэкранного режима' : 'Во весь экран'; $('btnFull').setAttribute('aria-label', $('btnFull').title); setTimeout(() => { if (UI.R) { UI.R.resize(); UI.dirty = true; } }, 200); });
     // режим «Карьера» убран из меню; достижения из career.js продолжают работать
-    $('btnQuit').onclick = () => { duelLeave(); UI.comboDraft=null; UI.comboQueue=null; FC.Sound.crowd(false); UI.match = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); UI.backStack = []; UI.show('menu'); };
+    document.body.addEventListener('click', e => {
+      const action=e.target.closest('[data-decision]')?.dataset.decision;
+      if (action) duelDecision(action);
+    });
+    $('btnQuit').onclick = (event) => {
+      if (event && duelResigns()) { duelDecision('resign'); return; }
+      duelLeave(); UI.comboDraft=null; UI.comboQueue=null; FC.Sound.crowd(false); UI.match = null; UI.state = 'menu'; $('scoreboard').classList.add('hidden'); UI.backStack = []; UI.show('menu'); };
   }
 
   // ============================================================ menu
@@ -2543,7 +2549,7 @@
       careerHtml += '<div class="ach-new">🎖 Новые достижения: ' + newAch.map((a) => '<b>' + esc(a.name) + '</b>' + (FC.Career.unlockText(a) ? ' (в карьере открыто: ' + esc(FC.Career.unlockText(a)) + ')' : '')).join('; ') + '</div>';
       setTimeout(() => FC.Sound.grade('brilliant'), 900);
     }
-    const resTxt = sum.timeTie ? (sum.result === 1 ? 'Победа по запасу времени' : sum.result === 0 ? 'Поражение по запасу времени' : 'Ничья при равном времени') : m.resign >= 0 ? 'Победа: соперник вышел из матча' : m.flag >= 0 ? (m.flag === m.userTeam ? 'Поражение: ваше время вышло' : 'Победа: у соперника вышло время') : sum.result === 1 ? 'Победа!' : sum.result === 0.5 ? 'Ничья' : 'Поражение';
+    const resTxt = m.agreedDraw ? 'Ничья по соглашению' : sum.timeTie ? (sum.result === 1 ? 'Победа по запасу времени' : sum.result === 0 ? 'Поражение по запасу времени' : 'Ничья при равном времени') : m.resign >= 0 ? (m.resign === m.userTeam ? 'Поражение: вы сдались' : 'Победа: соперник сдался') : m.flag >= 0 ? (m.flag === m.userTeam ? 'Поражение: ваше время вышло' : 'Победа: у соперника вышло время') : sum.result === 1 ? 'Победа!' : sum.result === 0.5 ? 'Ничья' : 'Поражение';
     const rows = FC.CLASS_ORDER.map((k) => {
       const c = FC.CLASSES[k];
       return `<tr><td><span class="cls-dot" style="background:${c.color}">${c.sym}</span></td><td>${c.name}</td><td>${sum.counts[k]}</td></tr>`;
@@ -2810,7 +2816,7 @@
       ratingState: duel && elo ? (FC.Account.me() ? 'queued' : 'local') : null,
       id, t: Date.now(), kind: duel ? 'duel' : C0.control === 'team' ? 'team' : 'single', rep: false,
       foe: duel ? d.foe : C0.career ? C0.oppName : 'ИИ «' + FC.LEVELS[C0.level].name + '»', uid: duel && d.card ? d.card.uid : '',
-      score: sum.score, side: m.userTeam, result: cut ? null : sum.result, why: m.resign >= 0 ? 'resign' : m.flag >= 0 ? 'flag' : sum.timeTie ? 'clock' : '', finalMs: sum.timeTie,
+      score: sum.score, side: m.userTeam, result: cut ? null : sum.result, why: m.agreedDraw ? 'agreement' : m.resign >= 0 ? 'resign' : m.flag >= 0 ? 'flag' : sum.timeTie ? 'clock' : '', finalMs: sum.timeTie,
       acc: sum.graded ? Math.round(sum.acc * 10) / 10 : null, elo, mode: C0.mode, rules: C0.rules
     });
     if (entry.ratingState === 'queued') FC.Account.report(id, m.userTeam, sum.result);
@@ -3764,6 +3770,8 @@ ${remoteSettings()}
     if (m.game === d.game && m.seq === d.seq) d.net.send({ t: 'sync' });
     else if (m.game === d.game && m.seq === d.seq - 1 && d.last) d.net.send({ t: 'result', game: d.game, seq: d.seq - 1, packet: d.last });
     else { d.foeTurn = null; d.foeReady = false; d.net.send(duelStartMsg(d)); }
+    if (d.decision) d.net.send(d.decision);
+    else duelOfferSync(d);
     if (d.mine) d.net.send({ t: 'foe', game: d.game, seq: d.seq, ready: true });
     if (d.again) d.net.send({ t: 'again', game: d.game, card: FC.Friends.card() });
     if (d.flag >= 0) d.net.send({ t: 'flag', game: d.game, side: d.flag });
@@ -3784,7 +3792,8 @@ ${remoteSettings()}
       duelBegin(d);
     } else if (m.game !== d.game || d.phase !== 'match') return;
     else if (m.t === 'again') { duelCard(d, m); d.foeAgain = true; duelAgainNote(d); duelAgainTry(d); }
-    else if (d.flag >= 0) return;
+    else if (d.flag >= 0 || d.decision) return;
+    else if (m.t === 'decision' && m.seq === d.seq) duelDecide(d,1,m.action);
     else if (m.t === 'go' && m.seq === d.seq) { d.goSeq = d.seq; duelClockSync(d); }
     else if (m.t === 'turn' && m.seq === d.seq) { d.foeTurn = { input: m.input, tactics: m.tactics, shared: FC.Presentation.readShare(m.shared) }; d.foeReady = true; duelClockSync(d); duelPaint(); duelTry(d); }
     else if (m.t === 'unready' && m.seq === d.seq && !d.busy) { d.foeTurn = null; d.foeReady = false; duelClockSync(d); duelPaint(); }
@@ -3809,13 +3818,20 @@ ${remoteSettings()}
     } else if (d.phase !== 'match') return;
     else if (m.t === 'sync') { d.goSent = -1; if (d.mine) duelSend(d); duelPaint(); }
     else if (m.game !== d.game) return;
+    else if (m.t === 'settled' && m.seq === d.seq && (m.loser === -1 || m.loser === 0 || m.loser === 1)) duelSettle(d,m);
+    else if (m.t === 'offer' && m.seq === d.seq && !d.decision && [-1,0,1].includes(m.side)) {
+      if (m.side === -1 && d.offer === d.side) toast('Соперник отклонил ничью');
+      d.offer = m.side;
+      if (d.offer >= 0) d.offeredAt = d.seq;
+      duelBar();
+    }
     else if (m.t === 'foe' && m.seq === d.seq) { d.foeReady = !!m.ready; duelPaint(); }
     else if (m.t === 'again') { d.foeAgain = true; duelAgainPaint(); duelAgainNote(d); }
     else if (m.t === 'clock') { if (d.clock) { d.clock = FC.Duel.Clock.clean(m, Date.now()); duelClockPaint(); } }
     else if (m.t === 'flag') duelFlag(d, m.side === 1 ? 1 : 0);
     else if (m.t === 'result' && m.seq === d.seq) {
       const pk = FC.Duel.cleanPacket(UI.comboDraft ? UI.comboDraft.base : UI.match, m.packet);
-      d.seq++; d.mine = null; d.foeReady = false; duelPlay(pk);
+      d.seq++; d.offer = -1; d.mine = null; d.foeReady = false; duelPlay(pk);
     }
   }
 
@@ -3831,7 +3847,7 @@ ${remoteSettings()}
   }
   function duelStart(d, game, seq, state) {
     if (UI.state === 'replay') closeReplay();
-    Object.assign(d, { phase: 'match', game, seq, mine: null, foeTurn: null, foeReady: false, busy: false, last: null, again: false, foeAgain: false, clock: FC.Duel.Clock.create(d.cfg.clock, Date.now()), flag: -1, goSeq: -1, goSent: -1, turnAt: Date.now() });
+    Object.assign(d, { phase: 'match', game, seq, offer:-1, offeredAt:-1, decision:null, mine: null, foeTurn: null, foeReady: false, busy: false, last: null, again: false, foeAgain: false, clock: FC.Duel.Clock.create(d.cfg.clock, Date.now()), flag: -1, goSeq: -1, goSent: -1, turnAt: Date.now() });
     UI.backStack = [];
     startMatch(Object.assign({}, d.cfg, { control: 'team', level: 'oracle', scenario: 'match', duel: true, side: d.side }));
     if (state) { FC.Duel.apply(UI.match, FC.Duel.cleanState(UI.match, state)); UI._W = null; resetPlan(); refreshAll(); }
@@ -3872,7 +3888,7 @@ ${remoteSettings()}
       pk[0].shared = d.foeTurn.shared;
       d.last = pk[1]; d.state = pk[0].state;
       d.net.send({ t: 'result', game: d.game, seq: d.seq, packet: pk[1] });
-      Object.assign(d, { seq: d.seq + 1, mine: null, foeTurn: null, foeReady: false, busy: false, turnAt: Date.now() });
+      Object.assign(d, { seq: d.seq + 1, offer:-1, mine: null, foeTurn: null, foeReady: false, busy: false, turnAt: Date.now() });
       if (d.clock && !pk[0].state.over) { FC.Duel.Clock.add(d.clock, d.cfg.clock, Date.now()); duelClockSync(d, true); }
       duelPlay(FC.Duel.cleanPacket(m, pk[0]));
     }, 30);
@@ -3897,7 +3913,7 @@ ${remoteSettings()}
       if (UI.match !== m) return;
     }
     FC.Duel.apply(m, pk.state); UI._W = null;
-    if (m.resign >= 0 || (UI.duel && UI.duel.flag >= 0)) m.over = true; // время вышло, пока этот ход ещё показывали
+    if (m.agreedDraw || m.resign >= 0 || (UI.duel && UI.duel.flag >= 0)) m.over = true; // время вышло, пока этот ход ещё показывали
     m.history.push({ turn: m.turn - 1, minute: before.minute, orders, eval: ev, events: pk.events, score: m.score.slice() });
     const desc = ev.items.length ? 'Оценено игроков: ' + ev.items.length : 'Без оценки: игроки играли сами';
     UI.lastTurn = { before, orders, eval: ev, desc, events: pk.events, anim: pk.anim, goalFor: pk.goalFor, team: true, targets: ev.targets };
@@ -3987,10 +4003,77 @@ ${remoteSettings()}
     if (UI.state === 'waiting') return ['wait', `Ждём ход: ${d.foe}`];
     return d.foeReady ? ['ok', `${d.foe}: ход готов, очередь за вами`] : ['', `${d.foe} думает…`];
   }
+  // Окончательное решение принимает хост. Предложение действует до розыгрыша хода.
+  function duelChoices() {
+    const d = UI.duel, active = duelResigns(), ready = active && !d.busy && ['play','waiting'].includes(UI.state);
+    const incoming = ready && d.offer === 1-d.side;
+    $('duelChoices').classList.toggle('hidden', !ready);
+    $('duelAnswer').classList.toggle('hidden', !incoming);
+    if (incoming) $('duelbar').classList.add('hidden');
+    $('pauseDraw').classList.toggle('hidden', !active);
+    for (const b of [$('pauseDraw'), $('duelChoices').firstElementChild]) {
+      b.disabled = !ready || (!incoming && d.offeredAt === d.seq);
+      b.textContent = incoming ? 'Ответить на предложение ничьей' : ready && d.offer === d.side ? 'Ничья предложена' :
+        ready && d.offeredAt === d.seq ? 'Ничья отклонена' : 'Предложить ничью';
+    }
+    $('btnQuit').textContent = active ? 'Сдаться' : duelQuitText();
+    $('btnQuit').disabled = !!(active && !ready);
+  }
+  function duelDecision(action) {
+    const d = UI.duel;
+    if (!duelResigns() || d.busy || !['play','waiting'].includes(UI.state)) return;
+    if (action === 'resign' && !confirm('Сдаться? Вам будет засчитано поражение' +
+      (d.rate ? ' (−' + Math.abs(FC.Duel.eloDelta(d.rate[d.side],d.rate[1-d.side],0)) + ' Эло)' : '') + '.')) return;
+    if (UI.screen === 'pause') go('back');
+    if (action === 'offer' && d.offer >= 0) return;
+    if (d.role === 'host') duelDecide(d,0,action);
+    else if (!d.net.send({t:'decision',game:d.game,seq:d.seq,action})) toast('Нет связи с соперником');
+  }
+  function duelOfferSync(d) {
+    d.net.send({t:'offer',game:d.game,seq:d.seq,side:d.offer});
+    duelBar();
+  }
+  function duelDecide(d,side,action) {
+    if (!duelResigns() || d.busy || d.state?.over) return;
+    duelClockSync(d);
+    if (d.flag >= 0) return;
+    if (action === 'offer' && d.offeredAt !== d.seq) {
+      d.offer = side; d.offeredAt = d.seq; duelOfferSync(d);
+      return;
+    }
+    if (action !== 'resign') {
+      if (d.offer !== 1-side) return;
+      if (action === 'decline') {
+        d.offer = -1; duelOfferSync(d);
+        if (side === 1) toast('Соперник отклонил ничью');
+        return;
+      }
+      if (action !== 'accept') return;
+    }
+    const msg = {t:'settled',game:d.game,seq:d.seq,loser:action === 'resign' ? side : -1};
+    if (d.net.send(msg)) duelSettle(d,msg);
+    else toast('Нет связи с соперником');
+  }
+  function duelSettle(d,msg) {
+    if (d.decision || d.flag >= 0 || !UI.match || UI.match.over) return;
+    if (UI.comboDraft) comboCancel();
+    const m = UI.match;
+    d.decision = msg; d.offer = -1;
+    if (msg.loser === -1) m.agreedDraw = true;
+    else m.resign = msg.loser;
+    m.over = true;
+    if (d.state) d.state.over = true;
+    duelClockSync(d,true);
+    UI.backStack = []; UI.comboQueue = null;
+    if (!['play','waiting'].includes(UI.state)) return;
+    UI.state = 'flag'; UI.drag = null; UI.pending = null;
+    closePassMenu(); closeMobileWindow(); duelBar(); showReview();
+  }
   function duelBar() {
     const el = $('duelbar'), show = duelOn() && UI.duel.phase === 'match' && !UI.match.over && ['play', 'waiting'].includes(UI.state);
     if (show) { const [cls, text] = duelStatus(); el.className = 'duelbar ' + cls; el.textContent = text; }
     el.classList.toggle('hidden', !show);
+    duelChoices();
   }
   function duelPaint() {
     duelBar(); duelClockPaint(); syncMobile(); duelAgainPaint();
