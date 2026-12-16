@@ -218,12 +218,25 @@ const GAME_MAX = 900000;
 // Размеры поля и бег за ход (как FC.MODES в js/core.js) — для проверки записей партий.
 const FIELD = { '4v4': { n: 4, L: 32, W: 20, run: 3.84 }, '5v5': { n: 5, L: 40, W: 24, run: 4.16 }, '11v11': { n: 11, L: 105, W: 68, run: 8 } };
 // Запись партии правдоподобна: игроки на поле, за ход никто не пролетел полполя, счёт сходится с голами,
-// гениальных ходов не больше, чем ходов. Приказов в записи нет, поэтому заново сыграть её сервер не может.
+// по одной оценке на игрока за ход. Приказов в записи нет, поэтому заново сыграть её сервер не может.
 function plausible(mode, turns, s, brill) {
   const f = FIELD[mode], n = 2 * f.n, far = 3 * f.run + 1;
   const inside = (xs, ys) => xs.length === n && ys.length === n && xs.every((x) => x >= -6 && x <= f.L + 6) && ys.every((y) => y >= -6 && y <= f.W + 6);
   const goals = [0, 0];
+  const marked = turns.some(t => t.marks !== undefined);
+  let count = 0;
   for (const t of turns) {
+    if (marked) {
+      if (!Array.isArray(t.marks) || t.marks.length > n) return false;
+      const seen = new Set();
+      for (const mark of t.marks) {
+        if (!Array.isArray(mark) || mark.length !== 2) return false;
+        const [i, grade] = mark;
+        if (!Number.isInteger(i) || i < 0 || i >= n || seen.has(i) || (grade !== 1 && grade !== 2)) return false;
+        seen.add(i);
+        if (grade === 2) count++;
+      }
+    }
     const a = t.anim, fx = a.from.x, fy = a.from.y, tx = a.to.x, ty = a.to.y;
     if (!nums(fy) || !nums(ty) || !inside(fx, fy) || !inside(tx, ty)) return false;
     for (let i = 0; i < n; i++) if (Math.hypot(tx[i] - fx[i], ty[i] - fy[i]) > far) return false;
@@ -231,7 +244,7 @@ function plausible(mode, turns, s, brill) {
   }
   const last = turns[turns.length - 1], hs = last && last.h && Array.isArray(last.h.score) ? last.h.score : null;
   const byGoals = goals[0] === s[0] && goals[1] === s[1], byHist = !!hs && hs[0] === s[0] && hs[1] === s[1];
-  return (byGoals || byHist) && brill <= turns.length;
+  return (byGoals || byHist) && (marked ? brill === count : brill <= turns.length);
 }
 // Сообщение в канал Discord (если задан секрет DISCORD_WEBHOOK): без упоминаний и без ожидания ответа игроку.
 function discord(env, ctx, text) {
@@ -244,7 +257,7 @@ const SITE = (env) => (env && env.SITE_URL) || 'https://lime-note.github.io/shah
 async function gameAdd(db, req, env, ctx) {
   const me = await auth(db, req), b = await body(req, GAME_MAX), d = b.data;
   const turns = d && Array.isArray(d.turns) ? d.turns : null, json = JSON.stringify(d || null);
-  const brill = Number.isInteger(b.brill) && b.brill >= 0 && b.brill <= 400 ? b.brill : 0;
+  const brill = Number.isInteger(b.brill) && b.brill >= 0 && b.brill <= 600 * 22 ? b.brill : 0;
   const sc = Array.isArray(b.score) && b.score.length === 2 && b.score.every((v) => Number.isInteger(v) && v >= 0 && v <= 99) ? b.score : null, score = sc && sc.join(':');
   if (!MODES.includes(b.mode) || !turns || turns.length < 3 || turns.length > 600 || !score || json.length > GAME_MAX - 2000 ||
       !turns.every((t) => t && t.anim && t.anim.from && t.anim.to && nums(t.anim.from.x) && nums(t.anim.to.x))) throw new Fail(400, 'Неверная запись партии');

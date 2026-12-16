@@ -210,6 +210,13 @@ console.log('PASS гениальные ходы и подбор соперник
     await call('POST', '/api/game', rec(3), u1.token);
   }
   assert.equal((await call('POST', '/api/game', 'x'.repeat(910000), u1.token)).code, 413);
+  const marked = rec(12, 6);
+  marked.data.turns = marked.data.turns.map(t => ({ ...t, marks: [[1,2],[6,2],[2,1]] }));
+  const saved = await call('POST', '/api/game', marked, u1.token);
+  assert.ok(saved.id && (await call('GET', '/api/hot')).list.some(g => g.id === saved.id && g.brill === 12));
+  assert.equal((await call('POST', '/api/game', { ...marked, brill: 13 }, u1.token)).code, 400);
+  marked.data.turns[0].marks[0][0] = 6;
+  assert.equal((await call('POST', '/api/game', marked, u1.token)).code, 400);
   // за 48 часов: старый ход не показывается
   const xs10 = xs, pl = xs.map((v, i) => [i < 5 ? 0 : 1, i + 1, 'ST']);
   await call('POST', '/api/brilliant', { mode: '5v5', data: { u: 1, pl, anim: { from: { x: xs10, y: xs10 }, to: { x: xs10, y: xs10 }, ball: [] } } }, u1.token);
