@@ -6,7 +6,7 @@
   'use strict';
   const FC = G.FC;
   const N = FC.DuelNet = {
-    version: 9, // Одинаковый набор передач и расчёт перехватов у обоих игроков.
+    version: 10, // Одинаковый набор передач и расчёт перехватов у обоих игроков.
     signal: 'wss://0.peerjs.com/peerjs',
     ice: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }],
     // Запасной путь: если прямой не открылся за relayMs, те же сообщения идут через сервер.

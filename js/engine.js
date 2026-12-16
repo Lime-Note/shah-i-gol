@@ -405,7 +405,7 @@
       b.tx = p[0]; b.ty = p[1];
       return p;
     }
-    if (!hasB && !ua.dive && Array.isArray(ua.via) && ua.via.length) return bend(ua.via, ua.tx, ua.ty, FC.AI.radius(W, i, false, false) + 0.01);
+    if (!hasB && !ua.dive && Array.isArray(ua.via) && ua.via.length) return bend(ua.via, ua.tx, ua.ty, FC.AI.radius(W, i, false, false));
     if (b && (b.kind === 'dribble' || b.kind === 'hold')) {
       const p = FC.AI.clampTo(W, i, px, py, b.tx, b.ty, FC.AI.radius(W, i, true, false, b.dtype) + 0.01);
       b.tx = p[0]; b.ty = p[1];
@@ -419,10 +419,10 @@
       return p;
     }
     if (!hasB && ua.dive) {
-      if (FC.AI.diveR(W, i) > 0) return FC.AI.clampTo(W, i, px, py, ua.tx, ua.ty, FC.AI.diveR(W, i) + 0.01);
+      if (FC.AI.diveR(W, i) > 0) return FC.AI.clampTo(W, i, px, py, ua.tx, ua.ty, FC.AI.diveR(W, i));
       ua.dive = false;
     }
-    return FC.AI.clampTo(W, i, px, py, ua.tx, ua.ty, FC.AI.radius(W, i, false, hasB) + 0.01);
+    return FC.AI.clampTo(W, i, px, py, ua.tx, ua.ty, FC.AI.radius(W, i, false, hasB));
   };
   // Кубик хода: один и тот же для обеих сторон дуэли (оба считают ход одинаково).
   Engine.turnRng = (match) => FC.rng(((match.seed || 0) ^ Math.imul(match.turn + 1, 0x9E3779B1)) >>> 0);
@@ -624,7 +624,7 @@
         else if (w >= 0) events.push({ type: 'int', text: 'Пас на ход достался ' + (W.team[w] === match.userTeam ? 'вашей команде: ' : 'сопернику: ') + '№' + W.num[w], team: W.team[w] });
         else events.push({ type: 'free', text: head + 'свободная зона. Мяч ничейный, ' + name(act.to) + ' бежит к нему' });
       }
-      else if (o.k === 'int') { bp.push({ t: Math.min(1, t0 + 0.75), x: r.px[o.by], y: r.py[o.by], loft: !!T.loft, high: !!(T.loft && T.high) }); events.push({ type: 'int', text: 'Перехват: ' + name(o.by), team: W.team[o.by] }); }
+      else if (o.k === 'int') { bp.push({ t: o.s != null && !movePass ? Math.max(.05,o.s) : Math.min(1, t0 + 0.75), x: r.px[o.by], y: r.py[o.by], loft: !!T.loft, high: !!(T.loft && T.high) }); events.push({ type: 'int', text: 'Перехват: ' + name(o.by), team: W.team[o.by] }); }
       else if (o.k === 'lost') { events.push({ type: 'int', text: 'Финт не прошёл — мяч у ' + name(o.by), team: W.team[o.by] }); }
       else if (o.k === 'off') { events.push({ type: 'off', text: 'Офсайд! Штрафной в пользу ' + (tc === match.userTeam ? 'соперника' : 'вашей команды') }); }
       else {
@@ -674,7 +674,7 @@
       if (act.wasShot) events.push({ type: 'tkl', text: act.wasShot === 'pass' ? 'До паса дело не дошло' : 'До удара дело не дошло' });
       if (o.k === 'tkl' || o.k === 'foul') {
         st.tackles[1 - tc]++;
-        bp.push({ t: Math.max(0.05, o.s || 0.6), x: o.x, y: o.y });
+        bp.push({ t: Math.max(0.05, o.s ?? 0.6), x: o.x, y: o.y });
         if (o.k === 'tkl') { bp.push({ t: 1, x: r.px[o.by], y: r.py[o.by] }); events.push({ type: 'tkl', text: (o.slide ? 'Подкат' : o.read ? (o.exit ? 'Отбор на выходе' : 'Путь перекрыт') : 'Отбор') + odds + ': ' + name(o.by), team: W.team[o.by] }); }
         else events.push({ type: 'foul', text: 'Фол: ' + name(o.by) + (r.penFor >= 0 ? ' — ПЕНАЛЬТИ!' : ' — штрафной') });
       } else if (o.k === 'clear') {
@@ -785,21 +785,31 @@
     }
     const arrive = step && (moveShot || movePass) ? { [c]: shotTs } : {};
     if (o.poke) { arrive[c] = pokeTime; arrive[o.by] = Math.min(pokeTime, Math.max(.05, Model.runTime(S,o.by))); }
-    if (o.read) {
+    if (o.s != null && !o.via && !o.poke && !r.restart && (o.k === 'int' || o.tackler != null)) {
+      const i = o.by;
       const t = Math.max(.05, o.s);
-      arrive[c] = arrive[o.by] = t;
-      for (const i of [c,o.by]) {
-        const path = S.path[i];
-        if (!path) continue;
-        // Remove bends beyond the interception so neither player runs past the ball.
+      arrive[i] = Math.min(t, Math.max(.05, Model.runTime(S,i)));
+      if (o.tackler != null) arrive[c] = t;
+      const path = S.path[i];
+      if (path) {
         const clipped = [path[0]];
-        for (let j=1;j<path.length;j++) {
-          const [x,y]=path[j-1], [u,v]=path[j];
-          if (Math.hypot(o.x-x,o.y-y)+Math.hypot(o.x-u,o.y-v) <= Math.hypot(u-x,v-y)+.01) break;
+        const x=finalPos.x[i], y=finalPos.y[i];
+        for (let j=1; j<path.length; j++) {
+          const [a,b]=path[j-1], [u,v]=path[j];
+          if (M.segDist(x,y,a,b,u,v).d < 1e-6) break;
           if (j<path.length-1) clipped.push(path[j]);
         }
-        S.path[i] = [...clipped,[finalPos.x[i],finalPos.y[i]]];
+        S.path[i] = [...clipped,[x,y]];
       }
+    }
+    if (o.read && S.path[c]) {
+      const path = S.path[c], clipped = [path[0]];
+      for (let j=1;j<path.length;j++) {
+        const [x,y]=path[j-1], [u,v]=path[j];
+        if (M.segDist(o.x,o.y,x,y,u,v).d < .01) break;
+        if (j<path.length-1) clipped.push(path[j]);
+      }
+      S.path[c] = [...clipped,[finalPos.x[c],finalPos.y[c]]];
     }
     // остальные добегают к своей точке со своей скоростью: короткая пробежка заканчивается раньше
     for (let i = 0; i < n; i++) {

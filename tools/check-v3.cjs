@@ -302,6 +302,30 @@ async function main(){
        }
      } finally { F.Model.decide=decide; }
    }
+   {
+     const m=F.MODES['5v5'];
+     const save=y=>F.Model.shotCore(m,40,20,34,10,39,y,1,F.SHOT_TYPES.volley,10,0,1).pSave;
+     assert.equal(save(11.25),.5); assert.equal(save(10),.8); assert.equal(save(12),0);
+     assert(save(10.3)>save(10.7));
+     far();g.ball={owner:4,x:20,y:12};
+     Object.assign(g.players[4],{x:20,y:12});Object.assign(g.players[6],{x:21,y:9});
+     const w=F.Model.makeWorld(g),s=Sof(plan());s.ex[6]=22;s.ey[6]=11;s.v=F.Model.speeds(w,4);
+     s.path[6]=[[21,9],[22,9],[22,11]];
+     for(const k of ['int','tkl','loose','clear']) {
+       const o={k,by:6,s:.5,x:22.6,y:10,at:{x:22.6,y:10},tackler:6};
+       w.rules='street';
+       const result=F.Rules.applyOutcome(w,s,4,o,null);
+       assert.deepEqual([result.px[6],result.py[6]],[22,9+.5*m.moveR-1],k);
+     }
+     const pick=F.Rules.applyOutcome(w,s,4,{k:'int',by:6,x:22.6,y:11},null);
+     assert.deepEqual(pick.ball,{owner:6,x:22,y:11});
+     s.sx[4]=s.ex[4]=34;s.sy[4]=s.ey[4]=10;
+     s.sx[5]=s.ex[5]=39;s.sy[5]=s.ey[5]=11.25;
+     const passes=F.Model.shotProbs(w,s,4,10,'volley');
+     const prob=k=>passes.find(o=>o.k===k).p;
+     assert(prob('held')>0 && Math.abs(prob('held')-prob('goal'))<1e-8);
+     assert(!passes.some(o=>o.k==='parry'));
+   }
    const poke=(dtype,tx,ty,on=1)=>{far();Object.assign(g.players[4],{x:20,y:12});Object.assign(g.players[6],{x:22,y:9});g.ball={owner:4,x:20,y:12};
      const W=F.Model.makeWorld(g),S=Sof(plan());S.ex[6]=20.4;S.ey[6]=9.6;S.ex[4]=tx;S.ey[4]=ty;W.poke[6]=on;return F.Model.dribbleProbs(W,S,4,dtype)[0];};
    // эластико проходит через край линии: без отбора мяч остался бы у владельца, с отбором — отлетает
@@ -322,11 +346,15 @@ async function main(){
  {
    // ведение, затем пас: мяч уходит из новой точки и обходит защитника, который перекрывал линию
    const lane=()=>{const g=F.Engine.createMatch(config);g.restart=null;
-     [[2,10],[14,4],[16,16],[20,10],[30,10],[38,10],[25.5,8.8],[29,3],[30,17],[34,10]].forEach(([x,y],i)=>Object.assign(g.players[i],{x,y}));
+     [[2,10],[14,4],[16,16],[20,10],[30,10],[38,10],[25.5,9.6],[29,3],[30,17],[34,10]].forEach(([x,y],i)=>Object.assign(g.players[i],{x,y}));
      g.ball={owner:3,x:20,y:10};return g;};
    const turn=(g,o)=>F.Engine.resolve(g,F.Model.makeWorld(g),stationary(g),o);
    const still=lane();turn(still,{3:{tx:20,ty:10,ball:{kind:'pass',type:'ground',to:4}}});
-   assert.notEqual(still.ball.owner,4,'с места пас перехватывают');
+   assert.equal(still.ball.owner,6,'с места пас перехватывают');
+   assert.deepEqual([still.players[6].x,still.players[6].y],[25.5,9.6]);
+   const outside=lane();outside.players[6].y=8.8;
+   turn(outside,{3:{tx:20,ty:10,ball:{kind:'pass',type:'ground',to:4}}});
+   assert.equal(outside.ball.owner,4,'защитник в 1,2 м от линии не притягивает пас');
    const moved=lane(),b={res:turn(moved,{3:{tx:20,ty:11.7,ball:{kind:'pass',type:'ground',to:4,mx:20,my:11.7}}})};
    assert.equal(moved.ball.owner,4,'после ведения в сторону пас проходит');
    assert.ok(b.res.events.some(e=>/^Ведение и пас/.test(e.text)));

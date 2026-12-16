@@ -109,13 +109,19 @@
     const res = { px, py, ball: null, goalFor: -1, penFor: -1, k: o.k, by: o.by, restart: null, x: o.x, y: o.y };
     const tc = c >= 0 ? W.team[c] : -1;
     const sp = (s) => (rng ? FC.gauss(rng) * s : 0);
+    // Координаты мяча не являются приказом на движение. При раннем контакте
+    // обрезаем свой маршрут, а в точке приёма остаёмся на конце стрелки.
+    const stopDefender = i => {
+      if (o.cross) { px[i] = o.x; py[i] = o.y; }
+      else if (o.s != null && !o.via && !o.poke) [px[i],py[i]] = Model.posAt(S,i,o.s);
+    };
     switch (o.k) {
       case 'keep': res.ball = { owner: c, x: px[c], y: py[c] }; break;
       case 'tkl': {
         const dx = S.ex[c] - S.sx[c], dy = S.ey[c] - S.sy[c], l = Math.hypot(dx, dy) || 1;
-        px[o.by] = o.x; py[o.by] = o.y;
+        stopDefender(o.by);
         px[c] = o.x - dx / l * 0.9; py[c] = o.y - dy / l * 0.9;
-        res.ball = { owner: o.by, x: o.x, y: o.y };
+        res.ball = { owner: o.by, x: px[o.by], y: py[o.by] };
         break;
       }
       case 'foul': {
@@ -134,12 +140,12 @@
         res.ball = { owner: o.by, x: o.x, y: o.y };
         break;
       case 'int':
-        px[o.by] = M.clamp(o.x, 0.3, W.L - 0.3); py[o.by] = M.clamp(o.y, 0.3, W.Wd - 0.3);
+        stopDefender(o.by);
         res.ball = { owner: o.by, x: px[o.by], y: py[o.by] };
         break;
       case 'lost':
-        px[o.by] = o.x; py[o.by] = o.y; px[c] = S.sx[c]; py[c] = S.sy[c];
-        res.ball = { owner: o.by, x: o.x, y: o.y };
+        stopDefender(o.by); px[c] = S.sx[c]; py[c] = S.sy[c];
+        res.ball = { owner: o.by, x: px[o.by], y: py[o.by] };
         break;
       case 'off':
         res.ball = R.placeRestart(W, px, py, 'free', 1 - tc, M.clamp(o.x, 0.5, W.L - 0.5), M.clamp(o.y, 0.5, W.Wd - 0.5), -1);
@@ -148,7 +154,7 @@
       case 'clear': {
         // подкат в аут: защитник выбивает мяч за ближнюю боковую
         const dx = S.ex[c] - S.sx[c], dy = S.ey[c] - S.sy[c], l = Math.hypot(dx, dy) || 1;
-        px[o.by] = o.x; py[o.by] = o.y;
+        stopDefender(o.by);
         px[c] = M.clamp(o.x - dx / l * 0.9, 0.3, W.L - 0.3); py[c] = M.clamp(o.y - dy / l * 0.9, 0.3, W.Wd - 0.3);
         R.looseAt(W, px, py, M.clamp(o.x, 0.6, W.L - 0.6), o.y < W.Wd / 2 ? -1 : W.Wd + 1, 1 - tc, res);
         break;
@@ -159,7 +165,7 @@
         if (o.tackler != null && o.at) {
           // мяч отлетел после подката: подкатывавший и владелец остаются в точке стыка
           const dx = S.ex[c] - S.sx[c], dy = S.ey[c] - S.sy[c], l = Math.hypot(dx, dy) || 1;
-          px[o.tackler] = o.at.x; py[o.tackler] = o.at.y;
+          stopDefender(o.tackler);
           px[c] = M.clamp(o.at.x - dx / l * 0.9, 0.3, W.L - 0.3); py[c] = M.clamp(o.at.y - dy / l * 0.9, 0.3, W.Wd - 0.3);
         }
         const jit = o.k === 'loose' ? 0 : s; // неточный пас — без кубика: мяч ложится в предсказанную точку

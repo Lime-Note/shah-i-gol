@@ -196,6 +196,13 @@
     const pOn = pLat * (1 - pHigh);
     const geo = { sA, aa, a1, a2, dx, sy, pLat, pHigh, sure };
     if (gkx === null) return { pOn, pSave: 0, d, geo };
+    // С лёта: 50/50 в зоне досягаемости. Удар ближе к корпусу ловить легче.
+    if (T === FC.SHOT_TYPES.volley) {
+      const gap = M.segDist(gkx,gky,sx,sy,gx,M.clamp(aimY,y1,y2)).d;
+      const reach = (opt.dive ? FC.SHOTCAL.base * 1.1 * FC.gkScale(m) : m.gkDive) * gkSkill;
+      const pSave = gap > reach ? 0 : .5 + .3 * Math.max(0, 1 - gap / Math.max(.01, reach * .6));
+      return { pOn, pSave, d, geo };
+    }
     const save = (yh) => {
       const kG = FC.gkScale(m);
       if (opt.dive) {
@@ -379,7 +386,7 @@
     const pAcc = 1 - Math.exp(-(Rc * Rc) / (2 * sigma * sigma));
 
     // перехваты по линии паса
-    const K = 9, list = [];
+    const K = T.loft ? 9 : M.clamp(Math.ceil(D / m.reach), 9, 64), list = [];
     for (let d = 0; d < W.n; d++) {
       if (out_(d)) continue;
       if (d === r) continue;
@@ -396,8 +403,9 @@
         if (T.close && Math.hypot(bx-dx, by-dy) > T.close) continue;
         if (!T.loft && Math.hypot(ex[d]-qx,ey[d]-qy) <= m.ctrlR && (1-u)*D <= m.ctrlR) continue;
         if (W.gk[d] && Math.hypot(bx - dx, by - dy) > m.ctrlR) continue;
-        const reach = (m.reach + (T.loft ? 0.2 : T.react * 0.45 * m.moveR * u * (D / m.passMax))) * isk * (!T.loft && W.air[d] ? FC.AIR.ground : 1);
+        const reach = (m.reach + (T.loft ? .2 : 0)) * isk * (!T.loft && W.air[d] ? FC.AIR.ground : 1);
         const mg = Math.hypot(bx - dx, by - dy) - reach;
+        if (mg > 0) continue;
         if (mg < best) { best = mg; bu = u; bxp = bx; byp = by; }
       }
       const p = 0.95 * M.sig(-best / 0.45);
@@ -406,7 +414,7 @@
     list.sort((a, b) => a.u - b.u);
     for (const it of list) {
       const pi = rem * it.p;
-      out.push({ k: 'int', p: pi, by: it.d, x: it.x, y: it.y });
+      out.push({ k: 'int', p: pi, by: it.d, x: it.x, y: it.y, s: t0 + (1-t0)*it.u });
       rem -= pi;
     }
     if (rem <= 1e-6) return out;
@@ -420,7 +428,7 @@
       const distance = Math.hypot(ex[d] - qx, ey[d] - qy);
       if (T.close && distance > T.close) continue;
       const dd = distance - (T.loft && W.air[d] && !W.gk[d] ? FC.AIR.reach : 0);
-      if (W.gk[d] && dd > m.ctrlR) continue;
+      if (dd > m.ctrlR) continue;
       if (dd < dq) { dq = dd; dqi = d; }
     }
     // До навеса нужно дойти по траектории хода. Второго рывка к точке приёма нет.
@@ -534,7 +542,7 @@
       pf += 0.3 * tk * Math.exp(-nT.dist / m.tackleR) + 0.18 * tk * Math.exp(-seg / m.tackleR);
       pf = M.clamp(pf, 0.04, 0.8);
       const kids = [{ k: 'ok', by: r, x: tx, y: ty, p: 1 - pf, via }];
-      const win = nT.d >= 0 && nT.dist < m.pressR ? nT.d : (beaten.size ? [...beaten][0] : -1);
+      const win = nT.d >= 0 && nT.dist <= m.ctrlR ? nT.d : (beaten.size ? [...beaten][0] : -1);
       if (win >= 0) {
         kids.push({ k: 'int', by: win, x: tx, y: ty, p: pf * 0.6, via, recvFail: type });
         kids.push({ k: 'loose', x: (sx0 + tx) / 2, y: (sy0 + ty) / 2, spread: 1.2, p: pf * 0.4, via, recvFail: type });
@@ -555,7 +563,7 @@
       // приземления выигрывает верх в 6 случаях из 10, со «вторым этажом» — чаще; чем дальше он, тем реже.
       const n0 = nearOpp(sx0, sy0), A = FC.AIR;
       let pf = 0;
-      if (n0.d >= 0 && !W.gk[n0.d]) {
+      if (n0.d >= 0 && !W.gk[n0.d] && n0.dist <= m.ctrlR + (T0.loft && W.air[n0.d] ? A.reach : 0)) {
         if (kind === 'header') {
           if (T0.close && n0.dist > T0.close) return [Object.assign({}, o, {p:1, via, then:shot})];
           pf = A.duel * tk * Math.exp(-n0.dist / (m.tackleR * A.duelR));
@@ -673,7 +681,7 @@
       return end && Math.hypot(end[0]-S.ex[i],end[1]-S.ey[i]) < .05 ?
         p : [[S.sx[i],S.sy[i]],[S.ex[i],S.ey[i]]];
     };
-    const a=route(c), b=route(d), radius=W.m.tackleR*.5;
+    const a=route(c), b=route(d);
     let length=0, walked=0;
     for(let i=1;i<a.length;i++) length+=Math.hypot(a[i][0]-a[i-1][0],a[i][1]-a[i-1][1]);
     // Время — по скоростям: s — доля хода, когда дриблёр в точке пересечения; защитник бежит со своей скоростью.
@@ -690,8 +698,8 @@
           const t=((u-x)*dy-(v-y)*dx)/det, q=((u-x)*vy-(v-y)*vx)/det;
           const s=(walked+t*len)/vc;
           if(t>=0 && t<=1 && q>=0 && q<=1 && s>.01 && (!first || s<first.s) &&
-              run+q*size<=vd*s+radius) {
-            first={s,x:x+vx*t,y:y+vy*t};
+              run+q*size<=vd*s+1e-8) {
+            first={s,x:x+vx*t,y:y+vy*t,cross:true};
           }
         }
         run+=size;
@@ -713,25 +721,20 @@
     const hands = (!typeKey || typeKey === 'carry') && Model.keeperHands(W, c, sx[c], sy[c]);
     for (let d = 0; d < W.n; d++) {
       if (W.team[d] !== ot || W.down[d] || W.poke[d]) continue;
-      // защитник по ходу действия подстраивается под дриблёра (react)
-      const react = 0.3 * m.moveR;
       let close = null, nearest = m.tackleR*.45;
       let best = 1e9, bs = 0, bcx = 0, bcy = 0;
       for (let k = 0; k <= 12; k++) {
-        const s = k / 12;
+        const s = (S.release ?? 1) * k / 12;
         const [cx, cy] = Model.posAt(S, c, s), [dx, dy] = Model.posAt(S, d, s);
         if (hands && Model.inOwnBox(W, tc, cx, cy)) continue;
-        // Подстроиться под дриблёра можно, но не быстрее своего бега: догоняющий сзади
-        // не «телепортируется» к мячу, если физически не успевает за ход.
         const gap = Math.hypot(cx - dx, cy - dy);
         if (k && gap < nearest && (sx[d]-sx[c])*dirx+(sy[d]-sy[c])*diry >= 0) { nearest = gap; close = {s,x:cx,y:cy}; }
-        const dd = Math.max(gap - react * s, Math.hypot(cx - sx[d], cy - sy[d]) - m.moveR * s);
-        if (dd < best) { best = dd; bs = s; bcx = cx; bcy = cy; }
+        if (gap < best) { best = gap; bs = s; bcx = cx; bcy = cy; }
       }
       // вратарь отбирает прыжком в ноги — как подкат (50/50)
       const slide = !!W.slide[d] || !!W.dive[d] || (W.assumeSlide === ot && (!W.gk[d] || (m.gkDive || 0) > 0));
       const reach = m.tackleR * (slide ? 1.75 : 1) * W.skill[ot].tackle * (W.air[d] ? FC.AIR.ground : 1);
-      // Only a real meeting counts. The larger reaction radius is for contested tackles.
+      // Защитник может остановиться на пересечении своей стрелки с маршрутом соперника.
       const canRead = (moving || S.path?.[c]?.length > 2) && !W.gk[d] && d !== W.bought && !W.air[d];
       let hit = null;
       if (canRead && (!typeKey || typeKey === 'carry') && (!hands || !Model.inOwnBox(W,tc,ex[c],ey[c]))) {
@@ -740,6 +743,7 @@
       }
       if (!hit && canRead && Math.hypot(ex[c]-ex[d],ey[c]-ey[d]) <= m.tackleR*.55 &&
           !(hands && Model.inOwnBox(W,tc,ex[c],ey[c]))) hit={s:Math.max(Model.runTime(S,c),Model.runTime(S,d),.05),x:ex[c],y:ey[c],exit:true};
+      if (hit && hit.s > (S.release ?? 1)) hit=null;
       if (hit) { bs=hit.s; bcx=hit.x; bcy=hit.y; }
       else if (best > reach) continue;
       // A knock-on is a touch into space. A defender who starts behind the
@@ -760,7 +764,7 @@
         const dl = Math.hypot(dx, dy) || 1;
         behind = (dx * vx + dy * vy) / dl < -0.3;
       }
-      list.push({ d, s: bs, behind, read: !!hit, exit: !!hit?.exit, slide, out: W.slide[d] === 2, x: bcx, y: bcy });
+      list.push({ d, s: bs, behind, read: !!hit, cross: !!hit?.cross, exit: !!hit?.exit, slide, out: W.slide[d] === 2, x: bcx, y: bcy });
     }
     list.sort((a, b) => a.s - b.s);
     return { list, dirx, diry };
@@ -810,7 +814,7 @@
     if (read) {
       const foul = read.slide && read.behind && W.rules === 'fifa';
       return [{ k: foul ? 'foul' : read.out ? 'clear' : 'tkl', p: 1, by: read.d, tackler: read.d,
-        x: read.x, y: read.y, s: read.s, exit: read.exit, slide: read.slide, read: true, beaten: [] }];
+        x: read.x, y: read.y, s: read.s, cross: read.cross, exit: read.exit, slide: read.slide, read: true, beaten: [] }];
     }
     let beaten = [], contest = null, rest = list, risky = false;
     if (DT.rainbow) {
@@ -915,7 +919,8 @@
     const pSv = rem * pOn * core.pSave;
     const pMiss = Math.max(0, rem - pGoal - pSv);
     out.push({ k: 'goal', p: pGoal });
-    if (pSv > 0) {
+    if (pSv > 0 && typeKey === 'volley') out.push({ k:'held', p:pSv, by:gki });
+    else if (pSv > 0) {
       out.push({ k: 'held', p: pSv * 0.7, by: gki });
       const goalX = tc === 0 ? L : 0, toward = tc === 0 ? -1 : 1;
       const side = aimYw > Wd / 2 ? 1 : -1;
