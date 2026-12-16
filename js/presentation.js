@@ -47,11 +47,12 @@
     const name=b?.kind==='pass' ? FC.PASS_TYPES[b.type].name+' → '+n(b.to)
       : b?.kind==='shot' ? FC.SHOT_TYPES[b.type].name
       : b?.kind==='dribble' ? FC.DRIBBLE_TYPES[b.dtype].name
-      : p.dive ? 'Прыжок' : p.slide ? 'Подкат' : p.stay ? 'На месте' : p.move ? 'Забег' : '';
+      : p.air ? 'Второй этаж' : p.dive ? 'Прыжок' : p.slide ? 'Подкат' : p.stay ? 'На месте' : p.move ? 'Забег' : '';
     let hint = !player ? 'Выберите своего игрока.'
       : p.mode==='recv' && p.recvPick ? (FC.RECV_TYPES[p.recvPick].pick==='mate'?'Укажите партнёра или точку на поле.':FC.RECV_TYPES[p.recvPick].desc)
       : p.mode==='aimShot' ? 'Укажите точку в воротах. Потяните от игрока для ведения перед ударом.'
       : p.mode==='pickPassPoint' ? 'Укажите точку, куда должен прийти мяч.'
+      : p.air ? 'Накройте голубым кругом точку приёма навеса.'
       : (p.dive||p.slide)&&!p.move ? 'Потяните от игрока в сторону '+(p.dive?'прыжка.':'подката.')
       : name ? 'Проверьте стрелки и нажмите «Сделать ход».'
       : c===i && only ? 'Сначала нажмите на партнёра и выберите пас.'

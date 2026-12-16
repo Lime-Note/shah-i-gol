@@ -1993,7 +1993,10 @@
       g.beginPath(); g.moveTo(R.X(x1), R.Y(y1)); g.lineTo(R.X(x2), R.Y(y2)); g.stroke(); g.restore();
       if (alpha > 0.5) R.label('отбор', R.X(act.tx), R.Y(act.ty) + R.pr + 14, { size: 11, color: cRun, bold: true });
     }
-    if (!b && act.air && alpha > 0.5) R.label('⬆ второй этаж', R.X(act.tx), R.Y(act.ty) - R.pr - 12, { size: 11, color: cRun, bold: true });
+    if (!b && act.air && alpha > .5) {
+      R.circleW(act.tx, act.ty, FC.AIR.priority, '#b7f6ff', 'rgba(0,185,235,.18)', [4,3]);
+      R.label('⬆ второй этаж', R.X(act.tx), R.Y(act.ty)-Math.max(R.pr,FC.AIR.priority*R.s)-12, {size:11,color:cRun,bold:true});
+    }
     if (!b && act.recv) drawRecv(pos, act, alpha, tgt, R, u);
   }
 

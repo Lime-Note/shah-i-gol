@@ -339,6 +339,39 @@ async function main(){
    const head=(d,air)=>{far();g.restart=null;Object.assign(g.players[2],{x:30,y:3});Object.assign(g.players[3],{x:36,y:10});Object.assign(g.players[7],{x:36+d,y:10.4});Object.assign(g.players[5],{x:39.4,y:10});
      g.ball={owner:2,x:30,y:3};const W=F.Model.makeWorld(g);W.air[7]=air;const S=Sof(plan());
      let p=0;for(const l of F.Model.leaves(F.AI.actionOutcomes(W,S,2,{kind:'pass',type:'lofted',to:3,qx:36,qy:10},null,()=>null)))if(l.o.k==='int'&&l.o.by===7)p+=l.p;return p;};
+   const aerial=(type,dist,opts={})=>{
+     const m=F.Engine.createMatch({...config,duel:true,side:0,idle:'stay',rules:'street'});
+     m.restart=null;
+     const flip=opts.flip, a=flip?5:0,b=5-a,c=a+2,r=a+3,d=b+2;
+     const X=x=>flip?40-x:x;
+     m.players.forEach((p,i)=>Object.assign(p,{x:i<5?2:38,y:i+1}));
+     const source=type==='long'?11:18;
+     Object.assign(m.players[c],{x:X(source),y:10});
+     Object.assign(m.players[r],{x:X(25),y:10});
+     Object.assign(m.players[d],{x:X(28),y:10});
+     if(opts.extra)Object.assign(m.players[b+1],{x:X(25),y:10});
+     m.ball={owner:c,x:X(source),y:10};
+     const inputs=[{},{}];
+     inputs[+!!flip][c]={tx:X(source),ty:10,ball:{kind:'pass',type,to:r,qx:X(25),qy:10,free:!!opts.free}};
+     inputs[+!!flip][r]={tx:X(25),ty:10,air:!!opts.jump,recv:opts.head?{type:'volley',aimY:10}:null};
+     inputs[+!flip][d]={tx:X(25+dist),ty:10,air:true};
+     for(const raw of F.Duel.resolve(m,inputs,[{},{}])){
+       const pk=F.Duel.cleanPacket(m,JSON.parse(JSON.stringify(raw)));
+       if(opts.miss){assert.notEqual(pk.state.ball.owner,d);continue;}
+       assert.equal(pk.state.ball.owner,d,JSON.stringify([type,dist,opts,pk.events]));
+       assert.equal(pk.anim.to.x[d],X(25+dist));
+       assert(pk.anim.fx.some(f=>f.kind==='air'&&f.i===d));
+       assert(!pk.anim.fx.some(f=>f.kind==='header'));
+       assert(pk.events.some(e=>/второй этаж/i.test(e.text)));
+     }
+   };
+   for(const flip of [false,true])for(const type of ['chip','lofted','long']){
+     aerial(type,.75,{flip,head:true,extra:true});
+     aerial(type,1,{flip});
+     aerial(type,.6,{flip,free:true});
+     aerial(type,.6,{flip,head:true,jump:true,miss:true});
+   }
+   aerial('chip',1.1,{head:true,miss:true});
    const p0=head(0,0),p1=head(0,1),p3=head(3,0);
    assert(p0>.5&&p0<.65&&p1>.7&&p3<.15,[p0,p1,p3].join());
  }

@@ -439,6 +439,32 @@
       const pc = gd > reach ? 0 : rem * Math.min(0.95, 0.85 * (T.gkClaim || 1) * osk.gk) * M.sig((reach - gd) / 0.35);
       if (pc > 0.002) { out.push({ k: 'int', p: pc, by: gki, x: qx, y: qy }); rem -= pc; }
     }
+    // Прыжок на приёме разрешается до обычного подбора и до удара головой.
+    // Сравниваем только концы стрелок, не переносим защитника в точку подачи.
+    let airWinner = -1;
+    if (T.loft) {
+      const radius = Math.min(FC.AIR.priority, T.close ?? Infinity);
+      let nearest = Infinity, first = Infinity;
+      for (let i=0; i<W.n; i++) {
+        if (!W.air[i] || W.gk[i] || W.down[i] || i === c || i === fooled) continue;
+        if (W.team[i] === tc && !opt?.free && i !== r) continue;
+        const dist = Math.hypot(ex[i]-qx,ey[i]-qy);
+        if (dist > radius) continue;
+        const time = Model.runTime(S,i);
+        if (dist < nearest-1e-8 || (Math.abs(dist-nearest)<1e-8 &&
+            (time < first-1e-8 || (Math.abs(time-first)<1e-8 && W.team[i] === ot)))) {
+          nearest=dist; first=time; airWinner=i;
+        }
+      }
+      if (airWinner >= 0 && (W.team[airWinner] === ot || opt?.free)) {
+        const defensive = W.team[airWinner] === ot;
+        out.push({k: defensive ? 'int' : 'ok', p:rem*pAcc, by:airWinner, air:true,
+          x: defensive ? qx : ex[airWinner], y: defensive ? qy : ey[airWinner]});
+        out.push({k:'loose',p:rem*(1-pAcc),x:qx,y:qy,spread:Math.max(1.5,sigma)});
+        out.meta = {sigma,Rc,pAcc};
+        return out;
+      }
+    }
     if (opt && opt.free) {
       // пас дальше круга партнёра: мяч ложится в точку, и его забирает тот, кто окажется ближе всех
       out.push({ k: 'free', close: T.close, p: rem * pAcc, x: qx, y: qy });
@@ -450,8 +476,8 @@
     const reachable = M.sig((m.ctrlR * 1.3 + (T.loft && r >= 0 && W.air[r] ? FC.AIR.reach : 0) - gap) / 0.7);
     let pWin = T.loft ? M.sig((dq - gap - 0.2) / 1.0) : M.sig((dq - gap - 0.4) / 0.7);
     // навес под удар головой: кто выиграет верх, решает кубик при приёме (receptionKids), а не «кто ближе»
-    if (T.loft && opt && opt.aerial) pWin = 1;
-    else if (r >= 0 && gap <= m.ctrlR && dq <= m.ctrlR) {
+    if (airWinner >= 0 || (T.loft && opt?.aerial)) pWin = 1;
+    else if (r >= 0 && gap <= m.ctrlR && dq <= m.ctrlR && !(T.loft && W.air[dqi])) {
       // A runner who reaches the receiving spot first gets the first touch.
       const receiver = Model.ballTime(W,S,r,qx,qy,m.ctrlR);
       let earliest = receiver;
@@ -470,8 +496,8 @@
     const pLost = rem * pAcc * (1 - pWin) * (reachable > 0.5 ? 1 : reachable * 2);
     const pLoose = Math.max(0, rem - pOk - pLost);
     const dirx = D > 0.1 ? (qx - px0) / D : 1, diry = D > 0.1 ? (qy - py0) / D : 0;
-    if (pOk > 0) out.push({ k: 'ok', p: pOk, by: r, x: qx, y: qy });
-    if (pLost > 0 && dqi >= 0) out.push({ k: 'int', p: pLost, by: dqi, x: qx, y: qy });
+    if (pOk > 0) out.push({ k: 'ok', p: pOk, by: r, x: qx, y: qy, air: airWinner >= 0 });
+    if (pLost > 0 && dqi >= 0) out.push({ k: 'int', p: pLost, by: dqi, x: qx, y: qy, air: !!(T.loft && W.air[dqi]) });
     else if (pLost > 0) out.push({ k: 'loose', p: pLost, x: qx, y: qy, spread: 1 });
     if (pLoose > 0) out.push({ k: 'loose', p: pLoose, x: qx + dirx * Math.min(3, 0.6 * sigma), y: qy + diry * Math.min(3, 0.6 * sigma), spread: Math.max(1.5, sigma), miss: { qx, qy, sigma, Rc, dirx, diry } });
     out.meta = { sigma, Rc, pAcc };
@@ -559,21 +585,30 @@
       const shot = Model.shotProbs(W, S2, r, aimY, kind, { fromX: sx0, fromY: sy0, ts: T0.loft ? 0.7 : 0.6 });
       for (const x of shot) x.via = via;
       via.meta = shot.meta; via.aimY = aimY;
-      // Борьба за мяч в воздухе / на ноге с ближайшим защитником решает кубик. Защитник точно в точке
-      // приземления выигрывает верх в 6 случаях из 10, со «вторым этажом» — чаще; чем дальше он, тем реже.
-      const n0 = nearOpp(sx0, sy0), A = FC.AIR;
-      let pf = 0;
-      if (n0.d >= 0 && !W.gk[n0.d] && n0.dist <= m.ctrlR + (T0.loft && W.air[n0.d] ? A.reach : 0)) {
-        if (kind === 'header') {
-          if (T0.close && n0.dist > T0.close) return [Object.assign({}, o, {p:1, via, then:shot})];
-          pf = A.duel * tk * Math.exp(-n0.dist / (m.tackleR * A.duelR));
-          if (W.air[n0.d]) pf *= A.defK;
-          if (W.air[r]) pf *= A.attK;
-        } else pf = 0.35 * tk * Math.exp(-n0.dist / (m.tackleR * 0.8)) * (W.air[n0.d] ? A.ground : 1);
-        pf = M.clamp(pf, 0, 0.88);
+      // Приоритетный прыжок уже определил победителя. В остальных случаях
+      // выбираем сильнейшего участника борьбы, даже если вратарь стоит ближе.
+      const A = FC.AIR;
+      let pf = 0, opponent = -1;
+      if (kind === 'header' && !o.air) {
+        for (let d=0; d<W.n; d++) {
+          if (W.team[d] !== ot || W.down[d] || W.gk[d]) continue;
+          const dist = Math.hypot(ex2[d]-sx0,ey2[d]-sy0);
+          if (dist > (T0.close ?? (m.ctrlR + (W.air[d] ? A.reach : 0)))) continue;
+          const effective = Math.max(0,dist - (W.air[d] ? A.reach : 0));
+          const chance = A.duel * tk * Math.exp(-effective/(m.tackleR*A.duelR)) *
+            (W.air[d] ? A.defK : 1) * (W.air[r] ? A.attK : 1);
+          if (chance > pf) { pf=chance; opponent=d; }
+        }
+      } else if (kind !== 'header') {
+        const n0 = nearOpp(sx0,sy0);
+        if (n0.d >= 0 && !W.gk[n0.d] && n0.dist <= m.ctrlR) {
+          opponent=n0.d;
+          pf=.35*tk*Math.exp(-n0.dist/(m.tackleR*.8))*(W.air[opponent]?A.ground:1);
+        }
       }
+      pf=M.clamp(pf,0,.88);
       const kids = [Object.assign({}, o, { p: 1 - pf, via, then: shot })];
-      if (pf > 0.01) { kids.push({ k: 'int', by: n0.d, x: sx0, y: sy0, p: pf, via, recvFail: type, air: kind === 'header' }); kids.chance = true; }
+      if (pf > 0.01) { kids.push({ k: 'int', by: opponent, x: sx0, y: sy0, p: pf, via, recvFail: type, air: kind === 'header' }); kids.chance = true; }
       return kids;
     }
     const space = (type === 'onetouch' || type === 'onetouchHigh') && recv.to == null && Number.isFinite(recv.dx) && Number.isFinite(recv.dy);

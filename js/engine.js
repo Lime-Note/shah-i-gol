@@ -624,6 +624,10 @@
         else if (w >= 0) events.push({ type: 'int', text: 'Пас на ход достался ' + (W.team[w] === match.userTeam ? 'вашей команде: ' : 'сопернику: ') + '№' + W.num[w], team: W.team[w] });
         else events.push({ type: 'free', text: head + 'свободная зона. Мяч ничейный, ' + name(act.to) + ' бежит к нему' });
       }
+      else if (o.k === 'int' && o.air) {
+        bp.push({t:.9,x:r.px[o.by],y:r.py[o.by],loft:true,high:!!T.high});
+        events.push({type:'int', text:'Второй этаж — ' + name(o.by) + ' перехватил навес', team:W.team[o.by]});
+      }
       else if (o.k === 'int') { bp.push({ t: o.s != null && !movePass ? Math.max(.05,o.s) : Math.min(1, t0 + 0.75), x: r.px[o.by], y: r.py[o.by], loft: !!T.loft, high: !!(T.loft && T.high) }); events.push({ type: 'int', text: 'Перехват: ' + name(o.by), team: W.team[o.by] }); }
       else if (o.k === 'lost') { events.push({ type: 'int', text: 'Финт не прошёл — мяч у ' + name(o.by), team: W.team[o.by] }); }
       else if (o.k === 'off') { events.push({ type: 'off', text: 'Офсайд! Штрафной в пользу ' + (tc === match.userTeam ? 'соперника' : 'вашей команды') }); }
@@ -836,6 +840,12 @@
       }
       arrive[i] = contact.t;
       fx.push({ kind: parry ? 'parry' : 'catch', i, t: contact.t, x: contact.x, y: contact.y });
+    }
+    if (o.air && o.k === 'int' && W.air[o.by]) {
+      const jump = fx.find(f=>f.kind==='air' && f.i===o.by);
+      const touch = bp[bp.length-1].t;
+      if (jump) jump.t = Math.max(0,touch-.2);
+      arrive[o.by] = Math.min(arrive[o.by] || 1,touch);
     }
     const anim = {
       from: { x: Float64Array.from(px), y: Float64Array.from(py) },
