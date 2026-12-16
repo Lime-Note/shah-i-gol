@@ -74,7 +74,7 @@
 
   // S (необязательно) — траектории хода: из тех, кто к концу хода рядом с мячом, его забирает
   // тот, кто добежал первым (а не тот, кто ближе в последний миг).
-  R.looseAt = function (W, px, py, x, y, lastTeam, res, S) {
+  R.looseAt = function (W, px, py, x, y, lastTeam, res, S, close) {
     if (!Model.inPitch(W, x, y)) {
       if (W.rules === 'fifa') {
         const op = R.outOfPlay(W, x, y, lastTeam < 0 ? 0 : lastTeam);
@@ -83,15 +83,16 @@
         res.restart = op.type;
         return;
       }
+      res.outside = { x, y };
       [x, y] = R.reflect(W, x, y);
       res.rebound = true;
     }
     let bi = -1, bd = W.m.ctrlR, ba = 2;
     for (let i = 0; i < W.n; i++) {
       const d = Math.hypot(px[i] - x, py[i] - y);
-      if (d > W.m.ctrlR) continue;
+      if (d > W.m.ctrlR || (close && W.team[i] !== lastTeam && d > close)) continue;
       const a = S ? R.reachTime(W, S, px, py, i, x, y) : 1;
-      if (a < ba - 0.04 || (Math.abs(a - ba) <= 0.04 && d <= bd)) { ba = a; bd = d; bi = i; }
+      if (a < ba - 1e-8 || (Math.abs(a - ba) <= 1e-8 && d <= bd)) { ba = a; bd = d; bi = i; }
     }
     res.ball = bi >= 0 ? { owner: bi, x: px[bi], y: py[bi] } : { owner: -1, x, y };
   };
@@ -100,12 +101,7 @@
   // Если исход сдвинул игрока (например, после подката), считаем, что он там только в конце хода.
   R.reachTime = function (W, S, px, py, i, x, y) {
     if (Math.abs(px[i] - S.ex[i]) > 0.05 || Math.abs(py[i] - S.ey[i]) > 0.05) return 1;
-    const R0 = W.m.ctrlR;
-    for (let k = 0; k <= 24; k++) {
-      const q = Model.posAt(S, i, k / 24);
-      if (Math.hypot(q[0] - x, q[1] - y) <= R0) return k / 24;
-    }
-    return 1;
+    return Math.min(1, Model.ballTime(W,S,i,x,y,W.m.ctrlR));
   };
   // Применяет исход o события игрока c к траекториям S. rng = null — детерминированно (для оценки хода).
   R.applyOutcome = function (W, S, c, o, rng) {
@@ -136,7 +132,6 @@
       case 'ok':
         px[o.by] = o.x; py[o.by] = o.y;
         res.ball = { owner: o.by, x: o.x, y: o.y };
-        if (o.ret >= 0) res.ball.forcedTo = o.ret;
         break;
       case 'int':
         px[o.by] = M.clamp(o.x, 0.3, W.L - 0.3); py[o.by] = M.clamp(o.y, 0.3, W.Wd - 0.3);
@@ -173,7 +168,7 @@
         // No uncertainty spread: the landing point is exact.
         break;
       }
-      case 'free': R.looseAt(W, px, py, o.x, o.y, tc, res, S); break;
+      case 'free': R.looseAt(W, px, py, o.x, o.y, tc, res, S, o.close); break;
       case 'none': R.looseAt(W, px, py, o.x, o.y, -1, res, S); break;
       case 'goal': res.goalFor = tc; break;
       case 'held': {

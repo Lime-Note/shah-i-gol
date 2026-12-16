@@ -252,6 +252,56 @@ async function main(){
    let W=F.Model.makeWorld(g), S=Sof(plan());
    S.ex[1]=20; S.ex[6]=19; S.v=F.Model.speeds(W,-1);
    assert.deepEqual(F.Model.looseProbs(W,S,20,10).map(o=>[o.by,o.p]),[[1,1]]);
+   S.ex[6]=20; S.path[1]=[[18,10],[18,11.5],[20,10]];
+   assert.equal(F.Model.looseProbs(W,S,20,10)[0].by,6);
+   S.path={};S.sx[1]=17;S.sx[6]=22;
+   assert.equal(F.Model.looseProbs(W,S,20,10)[0].by,6);
+   assert(!F.PASS_TYPES.onetwo);
+   for(const m of Object.values(F.MODES)){
+     assert.equal(F.passRange(m,F.PASS_TYPES.lofted),3*m.L/m.stripes);
+     assert.equal(F.passRange(m,F.PASS_TYPES.long),4.5*m.L/m.stripes);
+     assert(Math.abs(F.passRange(m,F.PASS_TYPES.chip)-.7*.35*m.loftMax)<1e-8);
+   }
+   far(); Object.assign(g.players[4],{x:20,y:12}); Object.assign(g.players[6],{x:21,y:12});
+   g.ball={owner:4,x:20,y:12}; W=F.Model.makeWorld(g); S=Sof(plan()); W.poke[6]=1;
+   for(const a of [{kind:'pass',type:'ground',to:3},{kind:'shot',type:'power',aimY:12}])
+     assert(F.AI.actionOutcomes(W,S,4,{...a,mx:21.5,my:12},null,()=>null)[0].poke);
+   const cut=x=>{
+     S.sx[6]=S.ex[6]=x; S.sx[3]=S.ex[3]=27; S.sy[3]=S.ey[3]=12;
+     return F.Model.passProbs(W,S,4,27,12,'chip',3,{}).some(o=>o.k==='int'&&o.by===6&&o.p>0);
+   };
+   assert(cut(20.9)&&!cut(21.1)&&!cut(24)&&!cut(25.9)&&cut(26.1));
+   for(const type of ['onetouch','onetouchHigh']){
+     const m=fixture();m.rules='street';m.players.forEach((p,i)=>Object.assign(p,{x:i<5?2:35,y:1+i}));
+     Object.assign(m.players[4],{x:10,y:10});Object.assign(m.players[3],{x:14,y:10});m.ball={owner:4,x:10,y:10};
+     const r=F.Engine.resolve(m,F.Model.makeWorld(m),stationary(m),{4:{tx:10,ty:10,ball:{kind:'pass',type:'ground',to:3}},3:{tx:14,ty:10,recv:{type,dx:6,dy:3,qx:19,qy:13}}});
+     assert.deepEqual(m.ball,{owner:-1,x:19,y:13});
+     assert.equal(r.anim.ball.at(-1).loft,type==='onetouchHigh');
+     assert.equal(m.stats.passes[0],2);
+   }
+   {
+     const m=F.Engine.createMatch({...config,duel:true,side:0,idle:'stay',rules:'street'});
+     m.restart=null;m.ball={owner:4,x:20,y:12};
+     Object.assign(m.players[4],{x:20,y:12});Object.assign(m.players[6],{x:21,y:12,cd:{'t:poke':2}});
+     const inputs=[{4:{tx:22,ty:12,ball:{kind:'dribble',dtype:'carry',tx:22,ty:12}}},{6:{tx:21,ty:12,poke:true}}];
+     for(const raw of F.Duel.resolve(m,inputs,[{},{}])){
+       const pk=F.Duel.cleanPacket(m,JSON.parse(JSON.stringify(raw)));
+       const line=pk.anim.fx.find(f=>f.kind==='pokeLine');
+       assert.equal(line.x1,21);assert(line.y1!==line.y2);
+       assert(pk.anim.fx.some(f=>f.kind==='poke'));
+     }
+     const decide=F.Model.decide;
+     try {
+       F.Model.decide=()=>({k:'miss',y:16});
+       inputs[0][4]={tx:20,ty:12,ball:{kind:'shot',type:'power',aimY:10}};
+       for(const raw of F.Duel.resolve(m,inputs,[{},{}])){
+         const pk=F.Duel.cleanPacket(m,JSON.parse(JSON.stringify(raw)));
+         const hit=pk.anim.ball.at(-2),end=pk.anim.ball.at(-1);
+         assert.equal(hit.x,m.m.L);assert(hit.t<end.t&&end.x<hit.x);
+         assert(pk.anim.fx.some(f=>f.kind==='wall'&&f.t===hit.t));
+       }
+     } finally { F.Model.decide=decide; }
+   }
    const poke=(dtype,tx,ty,on=1)=>{far();Object.assign(g.players[4],{x:20,y:12});Object.assign(g.players[6],{x:22,y:9});g.ball={owner:4,x:20,y:12};
      const W=F.Model.makeWorld(g),S=Sof(plan());S.ex[6]=20.4;S.ey[6]=9.6;S.ex[4]=tx;S.ey[4]=ty;W.poke[6]=on;return F.Model.dribbleProbs(W,S,4,dtype)[0];};
    // эластико проходит через край линии: без отбора мяч остался бы у владельца, с отбором — отлетает
@@ -260,8 +310,8 @@ async function main(){
    assert.equal(poke('carry',22.3,13.5).k,'keep');
    far();Object.assign(g.players[4],{x:20,y:12});Object.assign(g.players[6],{x:22,y:9});g.ball={owner:4,x:20,y:12};
    let r=F.Engine.resolve(g,F.Model.makeWorld(g),plan(),{4:{tx:20.5,ty:9.4,ball:{kind:'dribble',dtype:'elastico',tx:20.5,ty:9.4}},6:{tx:20.4,ty:9.6,poke:true}});
-   assert(r.events.some(e=>/^Отбор: .*отлетел/.test(e.text)) && r.anim.fx.some(f=>f.kind==='poke') && g.players[6].cd['t:poke']===2);
-   W=F.Model.makeWorld(g); assert.equal(FC.cdLeft(g.players[6].cd,FC.POKE.key),2);
+   assert(r.events.some(e=>/^Отбор: .*отлетел/.test(e.text)) && r.anim.fx.some(f=>f.kind==='poke') && !g.players[6].cd?.['t:poke']);
+
    const head=(d,air)=>{far();g.restart=null;Object.assign(g.players[2],{x:30,y:3});Object.assign(g.players[3],{x:36,y:10});Object.assign(g.players[7],{x:36+d,y:10.4});Object.assign(g.players[5],{x:39.4,y:10});
      g.ball={owner:2,x:30,y:3};const W=F.Model.makeWorld(g);W.air[7]=air;const S=Sof(plan());
      let p=0;for(const l of F.Model.leaves(F.AI.actionOutcomes(W,S,2,{kind:'pass',type:'lofted',to:3,qx:36,qy:10},null,()=>null)))if(l.o.k==='int'&&l.o.by===7)p+=l.p;return p;};

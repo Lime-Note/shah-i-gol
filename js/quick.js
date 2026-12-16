@@ -5,13 +5,13 @@
   const groups=[
     ['С мячом',{
       ground:['Q','Пас низом'],through:['W','Разрез'],lofted:['E','Навес'],driven:['R','Прострел'],
-      chip:['T','Короткий навес'],long:['Y','Заброс'],onetwo:['G','Стенка'],backheel:['B','Пяткой'],passFake:['N','Финт + пас'],
+      chip:['T','Короткий навес'],long:['Y','Заброс'],backheel:['B','Пяткой'],passFake:['N','Финт + пас'],
       shoot:['S','Удар'],carry:['L','Ведение'],knock:['F','Прокидка'],feint:['A','Финт корпусом'],
       roulette:['Z','Рулетка'],elastico:['X','Эластико'],rainbow:['C','Радуга'],longFeint:['V','Длинный финт']
     }],
     ['Без мяча',{
       press:['Q','Прессинг'],mark:['W','Опека'],contain:['E','Сдерживать'],lane:['T','Перекрыть пас'],
-      slide:['R','Подкат'],dive:['F','Прыжок'],hold:['A','Стоять'],onetouch:['Z','В касание'],
+      slide:['R','Подкат'],poke:['Y','Отбор'],air:['S','Второй этаж'],dive:['F','Прыжок'],hold:['A','Стоять'],onetouch:['Z','В касание'],
       onetouchHigh:['X','В касание верхом'],touch:['C','Приём на ход'],volley:['V','С лёта'],dummy:['B','Пропустить'],flick:['G','Перебросить']
     }]
   ];
@@ -23,7 +23,7 @@
   const key=id=>settings().keys?.[id]||bindings[id]?.[0];
   const pass=id=>id==='passFake'?'feint':id;
   const defence=['press','mark','contain','lane'];
-  const buttons={slide:'btnSlide',dive:'btnDive',hold:'btnHold',shoot:'btnShot'};
+  const buttons={slide:'btnSlide',poke:'btnPoke',air:'btnAir',dive:'btnDive',hold:'btnHold',shoot:'btnShot'};
   function configure() {
     const box=$('quickConfig');
     box.innerHTML='<summary>Быстрое управление · клавиши</summary><p>Клавиша выбирает действие, мышь задаёт цель. Удерживайте колёсико над игроком для кругового меню. Отпустите в центре для отмены.</p>'+
@@ -61,7 +61,7 @@
     const live=()=>enabled()&&!ui.screen&&!ui.viewPrev&&ui.state==='play'&&!ui.drawOn&&ui.match&&ui.plan&&cu()>=0;
     const own=()=>ui.match.players.map((_,i)=>i).filter(mine);
     const actionButton=id=>buttons[id]?$(buttons[id]):$('actions').querySelector('[data-dt="'+id+'"],[data-rv="'+id+'"],[data-rvj="'+id+'"]');
-    const isPass=id=>['ground','through','lofted','driven','chip','long','onetwo','backheel','passFake'].includes(id);
+    const isPass=id=>['ground','through','lofted','driven','chip','long','backheel','passFake'].includes(id);
     const shots=()=>[...$('actions').querySelectorAll('[data-st]')];
     function clear() {
       pending=null;hint.hidden=true;
@@ -73,7 +73,6 @@
       hint.textContent=bindings[id][1]+' · '+help+' · Esc';
     }
     function available(id) {
-      if(cu()===api.forcedCarrier())return false;
       if(isPass(id))return hasBall()&&ui.match.lvl.arsenal.pass.includes(pass(id))&&ownTargets().some(j=>!api.passAvail(j,pass(id)));
       if(defence.includes(id))return !hasBall()&&ui.match.players.some((p,i)=>api.oppMenuOk(i)&&api.oppOptions(i).some(o=>o.id===id));
       const b=actionButton(id);return b&&!b.disabled;
@@ -180,7 +179,7 @@
         if(code==='Tab'){
           const k=all.indexOf(cu()),dir=e.shiftKey?-1:1;
           const next=all.map((_,n)=>all[(k+dir*(n+1)+all.length)%all.length]);
-          i=next.find(j=>j!==cu()&&!api.hasOrder(j)&&j!==api.forcedCarrier())??next[0];
+          i=next.find(j=>j!==cu()&&!api.hasOrder(j))??next[0];
         }
         if(i!=null&&mine(i)){clear();select(i);}else toast('Игрок недоступен');
         return true;
@@ -197,7 +196,7 @@
       const i=hitPlayer(e.offsetX,e.offsetY);
       if(team()&&mine(i))select(i);
       const list=(hasBall()?['ground','through','lofted','driven','shoot','knock','feint','roulette']:
-        ['press','mark','contain','lane','slide','dive','hold','onetouch','onetouchHigh','touch']).filter(available);
+        ['press','mark','contain','lane','slide','poke','air','dive','hold','onetouch','onetouchHigh','touch']).filter(available);
       if(!list.length){toast('Нет доступных действий');return true;}
       const root=document.createElement('div');root.id='qWheel';
       const x=Math.max(150,Math.min(innerWidth-150,e.clientX)),y=Math.max(130,Math.min(innerHeight-130,e.clientY));

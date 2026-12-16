@@ -31,6 +31,7 @@
       const r = {};
       for (const k of Object.keys(o)) {
         const val = o[k];
+        if ((k === 'type' || k === 'passType') && val === 'onetwo') { r[k] = 'ground'; continue; }
         if (typeof val === 'number' && X[k]) r[k] = flip ? m.L - val : val;
         else if (typeof val === 'number' && Y[k]) { const y = toRecord ? val : val * sy; r[k] = flip ? m.W - y : y; }
         else if (typeof val === 'number' && DXY[k]) { const d = !toRecord && k === 'dy' ? val * sy : val; r[k] = flip ? -d : d; }

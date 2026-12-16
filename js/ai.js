@@ -18,7 +18,7 @@
   };
   AI.TH = { best: 0.0005 };
   AI.CALL_TOL = 0.03; // «Дай пас!»: насколько пас на пользователя может уступать лучшему варианту партнёра
-  AI.RISKY = { through: 1, feint: 1, chip: 1, backheel: 1, long: 1, onetwo: 1, trivela: 1, feintShot: 1, knock: 1, roulette: 1, elastico: 1, rainbow: 1, longFeint: 1 };
+  AI.RISKY = { through: 1, feint: 1, chip: 1, backheel: 1, long: 1, trivela: 1, feintShot: 1, knock: 1, roulette: 1, elastico: 1, rainbow: 1, longFeint: 1 };
 
   AI.profile = (match, t) => (t === match.userTeam ? FC.TEAM_AI : match.lvl.opp);
 
@@ -64,7 +64,7 @@
   };
   // Пас в свободную зону: точка дальше круга партнёра, но не дальше двух его ходов.
   // Дальность паса по типу (метры).
-  AI.passLimit = (W, type) => { const T = FC.PASS_TYPES[type]; return (T.loft ? W.m.loftMax : W.m.passMax) * (T.maxK || 1); };
+  AI.passLimit = (W, type) => { const T = FC.PASS_TYPES[type]; return FC.passRange(W.m, T); };
   AI.freeRadius = function (W, i) { return AI.radius(W, i) + W.m.moveR; };
   AI.backward = (W, c, qx, px) => Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], px[c]) - 1;
 
@@ -133,7 +133,7 @@
     const r = a.to;
     let qx = a.qx != null ? a.qx : S.ex[r], qy = a.qy != null ? a.qy : S.ey[r];
     let free = !!a.free;
-    // жёсткая дальность (короткий навес): мяч не улетит дальше предела, куда бы ни убежал партнёр
+    // жёсткая дальность: мяч не улетит дальше предела, куда бы ни убежал партнёр
     const TH = FC.PASS_TYPES[a.type];
     if (TH && TH.hardMax) {
       const lim = AI.passLimit(W, a.type), dq = Math.hypot(qx - S.sx[c], qy - S.sy[c]);
@@ -145,15 +145,14 @@
     const offside = !(restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner');
     const T = FC.PASS_TYPES[a.type];
     const notBack = T.backheel ? !(Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], S.sx[c]) - 1) : false;
-    let rv = T.oneTwo ? null : a.recv !== undefined ? a.recv : (recvOf ? recvOf(r) : null);
+    let rv = a.recv !== undefined ? a.recv : (recvOf ? recvOf(r) : null);
     // навес на игрока у самых ворот: без другого приказа он сразу бьёт головой в дальний угол (так у всех — людей и ИИ)
-    if (!T.oneTwo && rv == null && !free && r >= 0 && T.loft && (!restart || restart === 'corner' || restart === 'free')) {
+    if (rv == null && !free && r >= 0 && T.loft && (!restart || restart === 'corner' || restart === 'free')) {
       const t = W.team[c], gx = t === 0 ? W.L : 0;
       if (Math.hypot(gx - qx, W.Wd / 2 - qy) <= (W.m.sureD || 3) * 1.8) rv = { type: 'volley', aimY: W.Wd / 2 + (qy < W.Wd / 2 ? 1 : -1) * W.m.goalW * 0.36 };
     }
     const aerial = !!(rv && rv.type === 'volley' && T.loft && !free);
     const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free, aerial, t0: ts });
-    if (T.oneTwo) { for (const o of outs) if (o.k === 'ok') o.ret = c; return outs; }
     return rv ? Model.receptionExpand(W, S, c, outs, a, rv, recvOf) : outs;
   };
 
@@ -205,8 +204,8 @@
       for (const tk of types.pass) {
         const T = FC.PASS_TYPES[tk];
         if (restart === 'throw' && !(tk === 'ground' || tk === 'lofted')) continue;
-        if (passOnly && (tk === 'feint' || tk === 'onetwo' || tk === 'backheel')) continue;
-        const maxD = restart === 'throw' ? m.throwMax : (T.loft ? m.loftMax : m.passMax) * (T.maxK || 1);
+        if (passOnly && (tk === 'feint' || tk === 'backheel')) continue;
+        const maxD = restart === 'throw' ? m.throwMax : FC.passRange(m, T);
         const minD = (T.minK || 0) * m.loftMax;
         if (T.backheel && !AI.backward(W, c, px[j], px)) continue;
         if (tk !== 'through' && D <= maxD && D >= minD) acts.push({ kind: 'pass', type: tk, to: j });
@@ -324,21 +323,13 @@
     const ball = match.ball, restart = match.restart ? match.restart.type : null;
     const c = ball.owner;
     let oppDist = null, forced = -1, called = null;
-    const pr = match.pendingReturn;
-    const isForced = c >= 0 && pr && pr.from === c && pr.to >= 0;
-    if (c >= 0 && (!ctrl[c] || isForced)) {
+    if (c >= 0 && !ctrl[c]) {
       const t = W.team[c], prof = AI.profile(match, t);
-      let options;
-      if (isForced) {
-        options = AI.evalBallActions(W, px, py, c, restart, [{ kind: 'pass', type: 'ground', to: pr.to, forced: true }]);
-        if (ctrl[c]) forced = c;
-      } else {
-        const cfg = { dribDirs: prof.search ? 12 : 6, dribRadii: prof.search ? [0.45, 0.75, 1] : [0.9], noSpaceTo: u, aims: [-0.4, -0.3, -0.18, 0, 0.18, 0.3, 0.4] };
-        options = AI.evalBallActions(W, px, py, c, restart, AI.genBallActions(W, px, py, c, restart, AI.aiTypes(match, t), cfg));
-      }
+      const cfg = { dribDirs: prof.search ? 12 : 6, dribRadii: prof.search ? [0.45, 0.75, 1] : [0.9], noSpaceTo: u, aims: [-0.4, -0.3, -0.18, 0, 0.18, 0.3, 0.4] };
+      const options = AI.evalBallActions(W, px, py, c, restart, AI.genBallActions(W, px, py, c, restart, AI.aiTypes(match, t), cfg));
       let ch = AI.choose(options, prof.temp, rng);
       // «Дай пас!»: партнёр отдаёт мяч пользователю, если такой пас почти не хуже лучшего варианта
-      if (match.callForBall && t === match.userTeam && u >= 0 && !isForced) {
+      if (match.callForBall && t === match.userTeam && u >= 0) {
         let bp = null, bestEv = -1e9;
         for (const o of options) { if (o.ev > bestEv) bestEv = o.ev; if (o.kind === 'pass' && o.to === u && (!bp || o.ev > bp.ev)) bp = o; }
         if (!bp) called = 'none';
@@ -376,14 +367,14 @@
     }
     if (best >= 0) { plan.acts[best].slide = true; W.slide[best] = 1; }
   };
-  // Второй защитник ИИ рядом с владельцем мяча ставит линию отбора там, куда добегает (если отбор не на перезарядке).
+  // Второй защитник ИИ рядом с владельцем мяча ставит линию отбора там, куда добегает.
   AI.autoPoke = function (match, W, plan) {
     const c = match.ball.owner;
     if (match.duel || c < 0 || (match.restart && match.restart.type)) return;
     const ctrl = AI.ctrl(match), ot = 1 - W.team[c];
     let best = -1, bd = W.m.tackleR * 2.4;
     for (let i = 0; i < W.n; i++) {
-      if (W.team[i] !== ot || ctrl[i] || W.gk[i] || W.down[i] || plan.acts[i].slide || FC.cdLeft(match.players[i].cd, FC.POKE.key)) continue;
+      if (W.team[i] !== ot || ctrl[i] || W.gk[i] || W.down[i] || plan.acts[i].slide) continue;
       const d = Math.hypot(plan.acts[i].tx - plan.px[c], plan.acts[i].ty - plan.py[c]);
       if (d <= bd) { bd = d; best = i; }
     }
@@ -557,7 +548,7 @@
     const cBall = ctx.cBall !== undefined ? ctx.cBall : (c >= 0 ? plan.acts[c].ball : null);
     const cAct = c >= 0 ? (cBall || { kind: 'hold', dtype: 'carry', tx: baseEx[c], ty: baseEy[c] }) : null;
     const recvOf = ctx.recvOf || null;
-    const vNow = E.value(W, px, py, { owner: c, x: ball.x, y: ball.y, restart, forcedTo: match.pendingReturn && match.pendingReturn.from === c ? match.pendingReturn.to : -1 }, tu);
+    const vNow = E.value(W, px, py, { owner: c, x: ball.x, y: ball.y, restart }, tu);
 
     const evalAct = (act) => {
       const S = { sx: px, sy: py, ex: Float64Array.from(baseEx), ey: Float64Array.from(baseEy), path: ctx.paths || null };
@@ -571,6 +562,9 @@
         S.ex[u] = pc.end[0]; S.ey[u] = pc.end[1];
         if (isB) act = Object.assign({}, act, { ball: Object.assign({}, act.ball, { tx: pc.end[0], ty: pc.end[1] }) });
       }
+      const savedPoke = W.poke[u], savedAir = W.air[u];
+      W.poke[u] = act.poke && !W.down[u] ? 1 : 0;
+      W.air[u] = act.air && !W.down[u] ? 1 : 0;
       W.slide[u] = act.slide ? (act.slideOut ? 2 : 1) : 0;
       W.dive[u] = act.dive && W.gk[u] ? 1 : 0;
       let r;
@@ -607,7 +601,7 @@
         for (const o of outs) if (o.k === 'none') { o.x = ball.x; o.y = ball.y; }
         r = AI.outcomesEV(W, S, -1, outs, tu, true);
       }
-      W.slide[u] = 0; W.dive[u] = 0;
+      W.slide[u] = 0; W.dive[u] = 0; W.poke[u] = savedPoke; W.air[u] = savedAir;
       return r;
     };
 
@@ -850,7 +844,7 @@
       return 'на ' + m1(d) + ' м ' + AI.dirWord(W, t, x - px[u], y - py[u]);
     };
     if (!b) {
-      const base = Math.hypot(act.tx - px[u], act.ty - py[u]) < 0.6 ? 'Остаться на месте' : (act.dive ? 'Прыжок вратаря ' : act.slide ? (act.slideOut ? 'Подкат в аут ' : 'Подкат ') : 'Перемещение ') + mv(act.tx, act.ty);
+      const base = act.poke ? 'Отбор' : act.air ? 'Второй этаж' : Math.hypot(act.tx - px[u], act.ty - py[u]) < 0.6 ? 'Остаться на месте' : (act.dive ? 'Прыжок вратаря ' : act.slide ? (act.slideOut ? 'Подкат в аут ' : 'Подкат ') : 'Перемещение ') + mv(act.tx, act.ty);
       if (!act.recv) return base;
       const RT = FC.RECV_TYPES[act.recv.type];
       return base + ' · ' + RT.name.toLowerCase() + (act.recv.to != null ? ' на №' + W.num[act.recv.to] : '');
@@ -858,7 +852,7 @@
     if (b.kind === 'hold') return 'Придержать мяч';
     if (b.kind === 'dribble') return FC.DRIBBLE_TYPES[b.dtype || 'carry'].name + ' ' + mv(b.tx, b.ty);
     if (b.kind === 'pass') {
-      const T = FC.PASS_TYPES[b.type];
+      const T = FC.PASS_TYPES[b.type] || FC.PASS_TYPES.ground;
       const pre = b.mx != null && !T.feint && Math.hypot(b.mx - px[u], b.my - py[u]) > 0.6 ? 'Ведение ' + mv(b.mx, b.my) + ', затем ' + T.name.toLowerCase() : T.name;
       return pre + ' на №' + W.num[b.to] + (b.free ? ' (в свободную зону)' : b.qx != null ? ' (в зону)' : '');
     }
@@ -1109,8 +1103,6 @@
   };
   AI.tacticalOptions = function (match, W, px, py, acts, c, restart, count, include) {
     const t = W.team[c];
-    const forced = match.pendingReturn && match.pendingReturn.from === c;
-    if (forced) return [{ kind: 'pass', type: 'ground', to: match.pendingReturn.to, forced: true }];
     const opts = AI.genBallActions(W, px, py, c, restart, match.ctrl[c] ? match.lvl.arsenal : AI.aiTypes(match, t), {
       dribDirs: 12, dribRadii: [0.45, 0.75, 1], aims: [-0.4, -0.3, -0.18, 0, 0.18, 0.3, 0.4]
     });
@@ -1169,7 +1161,6 @@
     const next=Object.assign({},match,{
       players:match.players.map((p,i)=>Object.assign({},p,{x:r.px[i],y:r.py[i],down:0})),
       ball:r.ball,restart:r.restart?{type:r.restart,team:W.team[c]}:null,
-      pendingReturn:r.ball.forcedTo>=0?{from:c,to:r.ball.forcedTo}:null,
       ctrl:match.ctrl.map(()=>0)
     });
     W=Model.makeWorld(next);

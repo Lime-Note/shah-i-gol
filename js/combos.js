@@ -4,12 +4,9 @@
   const FC=G.FC, C=FC.Combos={maxPhases:4};
   C.copy=x=>JSON.parse(JSON.stringify(x));
   C.preview=function(match,input){
-    const next=Object.assign({},match,{players:match.players.map(p=>Object.assign({},p,{down:0})),ball:Object.assign({},match.ball),pendingReturn:null,restart:null});
+    const next=Object.assign({},match,{players:match.players.map(p=>Object.assign({},p,{down:0})),ball:Object.assign({},match.ball),restart:null});
     const W=FC.Model.makeWorld(match),px=Float64Array.from(match.players.map(p=>p.x)),py=Float64Array.from(match.players.map(p=>p.y));
     const c=match.ball.owner, orders=C.copy(input);
-    if(c>=0&&match.pendingReturn&&match.pendingReturn.from===c){
-      orders[c]=Object.assign({tx:px[c],ty:py[c]},orders[c],{ball:{kind:'pass',type:'ground',to:match.pendingReturn.to}});
-    }
     for(const k of Object.keys(orders)){
       const i=+k;if(!match.ctrl[i])continue;
       const p=FC.Engine.clampOrder(W,i,px,py,orders[i],i===c);
@@ -23,8 +20,7 @@
       if(a.free&&Math.hypot(receiver.x-a.qx,receiver.y-a.qy)>W.m.ctrlR){next.ball={owner:-1,x:a.qx,y:a.qy};return next;}
       let owner=a.to;
       const recv=orders[a.to]&&orders[a.to].recv;
-      if(FC.PASS_TYPES[a.type].oneTwo)next.pendingReturn={from:a.to,to:c};
-      else if(recv){
+      if(recv){
         if((recv.type==='onetouch'||recv.type==='onetouchHigh'||recv.type==='dummy')&&recv.to!=null) {
           if(recv.type==='dummy') {
             const dx=receiver.x-px[c],dy=receiver.y-py[c],l=Math.hypot(dx,dy)||1;
@@ -32,6 +28,15 @@
             if((vx*dx+vy*dy)/((Math.hypot(vx,vy)||1)*l)>=0.55)owner=recv.to;
           } else owner=recv.to;
         } else {
+          if (recv.type==='onetouch'||recv.type==='onetouchHigh') {
+            const high=recv.type==='onetouchHigh'||FC.PASS_TYPES[a.type].loft;
+            const max=FC.passRange(W.m,FC.PASS_TYPES[high?'firstLoft':'first']);
+            const dx=recv.qx!=null?recv.qx-receiver.x:recv.dx,dy=recv.qy!=null?recv.qy-receiver.y:recv.dy;
+            const scale=Math.min(1,max/(Math.hypot(dx,dy)||1));
+            const x=FC.M.clamp(receiver.x+dx*scale,0,W.L),y=FC.M.clamp(receiver.y+dy*scale,0,W.Wd);
+            next.ball={owner:-1,x,y};
+            return next;
+          }
           const radius=W.m.dribR*(recv.type==='dummy'?0.9:0.6);
           let dx=recv.dx||0,dy=recv.dy||0;
           if(recv.type==='dummy') {

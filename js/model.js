@@ -372,7 +372,7 @@
     const off = !!(opt && opt.offside) && r >= 0 && Model.isOffside(W, sx, sy, r, px0, py0);
     let sigma = 0.25 + D * T.sig * sk.pass * (1 + 0.7 * pressure);
     if (T.backheel && opt && opt.notBack) sigma *= 1.8;
-    const maxR = (T.loft ? m.loftMax : m.passMax) * (T.maxK || 1);
+    const maxR = FC.passRange(m, T);
     if (D > maxR) sigma *= 1 + (D - maxR) / 6;
     // приёмщик подстраивается под мяч, пока тот летит
     const Rc = m.ctrlR * (1 - (T.ctrl || 0)) + (T.loft ? 0.08 : 0.04) * D;
@@ -386,12 +386,15 @@
       let best = 1e9, bu = 0, bxp = 0, byp = 0;
       const isk = osk.intercept;
       for (let k = 0; k < K; k++) {
-        const u = (k + 0.5) / K;
+        if (T.close && k > 0) break;
+        const u = T.close ? 0 : (k + 0.5) / K;
         if (T.loft && u > (T.lowU || 0.16)) break;
         if (!T.loft && u > 0.93) break;
         const s = t0 + (1 - t0) * u;
         const bx = px0 + (qx - px0) * u, by = py0 + (qy - py0) * u;
         const [dx, dy] = Model.posAt(S, d, s);
+        if (T.close && Math.hypot(bx-dx, by-dy) > T.close) continue;
+        if (!T.loft && Math.hypot(ex[d]-qx,ey[d]-qy) <= m.ctrlR && (1-u)*D <= m.ctrlR) continue;
         if (W.gk[d] && Math.hypot(bx - dx, by - dy) > m.ctrlR) continue;
         const reach = (m.reach + (T.loft ? 0.2 : T.react * 0.45 * m.moveR * u * (D / m.passMax))) * isk * (!T.loft && W.air[d] ? FC.AIR.ground : 1);
         const mg = Math.hypot(bx - dx, by - dy) - reach;
@@ -414,7 +417,9 @@
     let dq = 1e9, dqi = -1;
     for (let d = 0; d < W.n; d++) {
       if (out_(d)) continue;
-      const dd = Math.hypot(ex[d] - qx, ey[d] - qy) - (T.loft && W.air[d] && !W.gk[d] ? FC.AIR.reach : 0);
+      const distance = Math.hypot(ex[d] - qx, ey[d] - qy);
+      if (T.close && distance > T.close) continue;
+      const dd = distance - (T.loft && W.air[d] && !W.gk[d] ? FC.AIR.reach : 0);
       if (W.gk[d] && dd > m.ctrlR) continue;
       if (dd < dq) { dq = dd; dqi = d; }
     }
@@ -422,13 +427,13 @@
     const gki = W.gkIdx[ot];
     if (T.loft && gki >= 0 && !out_(gki) && Model.inOwnBox(W, ot, qx, qy)) {
       const gd = Math.hypot(ex[gki] - qx, ey[gki] - qy);
-      const reach = m.ctrlR * (W.dive[gki] ? 1.5 : 1);
+      const reach = T.close || m.ctrlR * (W.dive[gki] ? 1.5 : 1);
       const pc = gd > reach ? 0 : rem * Math.min(0.95, 0.85 * (T.gkClaim || 1) * osk.gk) * M.sig((reach - gd) / 0.35);
       if (pc > 0.002) { out.push({ k: 'int', p: pc, by: gki, x: qx, y: qy }); rem -= pc; }
     }
     if (opt && opt.free) {
       // пас дальше круга партнёра: мяч ложится в точку, и его забирает тот, кто окажется ближе всех
-      out.push({ k: 'free', p: rem * pAcc, x: qx, y: qy });
+      out.push({ k: 'free', close: T.close, p: rem * pAcc, x: qx, y: qy });
       const l = D > 0.1 ? Math.min(3, 0.6 * sigma) / D : 0;
       out.push({ k: 'loose', p: rem * (1 - pAcc), x: qx + (qx - px0) * l, y: qy + (qy - py0) * l, spread: Math.max(1.5, sigma) });
       out.meta = { sigma, Rc, pAcc };
@@ -438,6 +443,18 @@
     let pWin = T.loft ? M.sig((dq - gap - 0.2) / 1.0) : M.sig((dq - gap - 0.4) / 0.7);
     // навес под удар головой: кто выиграет верх, решает кубик при приёме (receptionKids), а не «кто ближе»
     if (T.loft && opt && opt.aerial) pWin = 1;
+    else if (r >= 0 && gap <= m.ctrlR && dq <= m.ctrlR) {
+      // A runner who reaches the receiving spot first gets the first touch.
+      const receiver = Model.ballTime(W,S,r,qx,qy,m.ctrlR);
+      let earliest = receiver;
+      for (let d=0; d<W.n; d++) {
+        if (out_(d) || Math.hypot(ex[d]-qx,ey[d]-qy) > (T.close || m.ctrlR)) continue;
+        const t = Model.ballTime(W,S,d,qx,qy,m.ctrlR);
+        if (t < earliest - 1e-8) { earliest=t; dqi=d; }
+      }
+      if (earliest < receiver) pWin=0;
+      else if (dqi >= 0 && receiver + 1e-8 < Model.ballTime(W,S,dqi,qx,qy,m.ctrlR)) pWin=1;
+    }
     pWin *= reachable;
     const qPress = dqi >= 0 ? Math.exp(-dq / m.pressR) : 0;
     const pCtrl = 1 - (T.ctrl || 0) * 0.6 * Math.min(1, qPress + 0.3);
@@ -459,7 +476,7 @@
     const D = Math.hypot(qx - px[c], qy - py[c]);
     const pressure = Model.pressure(W, px, py, px[c], py[c], 1 - tc);
     let sigma = 0.25 + D * T.sig * W.skill[tc].pass * (1 + 0.7 * pressure);
-    const maxR = (T.loft ? m.loftMax : m.passMax) * (T.maxK || 1);
+    const maxR = FC.passRange(m, T);
     if (D > maxR) sigma *= 1 + (D - maxR) / 6;
     const Rc = m.ctrlR * (1 - (T.ctrl || 0)) + (T.loft ? 0.08 : 0.04) * D;
     return { sigma, Rc, pAcc: 1 - Math.exp(-(Rc * Rc) / (2 * sigma * sigma)) };
@@ -540,6 +557,7 @@
       let pf = 0;
       if (n0.d >= 0 && !W.gk[n0.d]) {
         if (kind === 'header') {
+          if (T0.close && n0.dist > T0.close) return [Object.assign({}, o, {p:1, via, then:shot})];
           pf = A.duel * tk * Math.exp(-n0.dist / (m.tackleR * A.duelR));
           if (W.air[n0.d]) pf *= A.defK;
           if (W.air[r]) pf *= A.attK;
@@ -550,8 +568,9 @@
       if (pf > 0.01) { kids.push({ k: 'int', by: n0.d, x: sx0, y: sy0, p: pf, via, recvFail: type, air: kind === 'header' }); kids.chance = true; }
       return kids;
     }
-    if ((type === 'onetouch' || type === 'onetouchHigh' || type === 'dummy') && recv.to != null && recv.to !== r && W.team[recv.to] === tc) {
-      const k = recv.to;
+    const space = (type === 'onetouch' || type === 'onetouchHigh') && recv.to == null && Number.isFinite(recv.dx) && Number.isFinite(recv.dy);
+    if (space || ((type === 'onetouch' || type === 'onetouchHigh' || type === 'dummy') && recv.to != null && recv.to !== r && W.team[recv.to] === tc)) {
+      const k = space ? -1 : recv.to;
       let saved = null;
       if (type === 'dummy') {
         // пропустить можно только по ходу мяча
@@ -565,10 +584,20 @@
       // верхом — если так приказано или если и сам пришедший мяч был навесом
       const oneTouchType = type === 'onetouchHigh' || (type === 'onetouch' && T0 && T0.loft) ? 'firstLoft' : type === 'onetouch' ? 'first' : 'dummy';
       via.loft2 = oneTouchType === 'firstLoft';
-      try { outs2 = Model.passProbs(W, S2, r, ex2[k], ey2[k], oneTouchType, k, { offside: true }); } finally { if (saved) W.down[saved[0]] = saved[1]; }
+      let tx = ex2[k], ty = ey2[k];
+      if (space) {
+        const dx = Number.isFinite(recv.qx) ? recv.qx - sx0 : recv.dx;
+        const dy = Number.isFinite(recv.qy) ? recv.qy - sy0 : recv.dy;
+        const distance = Math.hypot(dx, dy);
+        if (distance < .3) return plain();
+        const scale = Math.min(1, FC.passRange(m, FC.PASS_TYPES[oneTouchType]) / distance);
+        tx = M.clamp(sx0 + dx * scale, 0, W.L);
+        ty = M.clamp(sy0 + dy * scale, 0, W.Wd);
+      }
+      try { outs2 = Model.passProbs(W, S2, r, tx, ty, oneTouchType, k, { offside: true, free: space }); } finally { if (saved) W.down[saved[0]] = saved[1]; }
       // Only a completed pass can trigger another explicit one-touch instruction.
       // Consume every player's order once, even when a return pass closes a loop.
-      const next = recvOf && !seen.includes(k) ? recvOf(k) : null;
+      const next = !space && recvOf && !seen.includes(k) ? recvOf(k) : null;
       const path = route.concat(via);
       return outs2.map(x => {
         const child = Object.assign({}, x, { via, route: path, miss: undefined });
@@ -683,7 +712,7 @@
     // Вратарь выпускает мяч при выходе из штрафной или финте.
     const hands = (!typeKey || typeKey === 'carry') && Model.keeperHands(W, c, sx[c], sy[c]);
     for (let d = 0; d < W.n; d++) {
-      if (W.team[d] !== ot || W.down[d]) continue;
+      if (W.team[d] !== ot || W.down[d] || W.poke[d]) continue;
       // защитник по ходу действия подстраивается под дриблёра (react)
       const react = 0.3 * m.moveR;
       let close = null, nearest = m.tackleR*.45;
@@ -746,15 +775,18 @@
     return { x1: x + nx * H, y1: y + ny * H, x2: x - nx * H, y2: y - ny * H, x, y };
   };
   // Первый, на чью линию отбора владелец мяча попадает после того, как защитник добежал.
-  Model.pokeHit = function (W, S, c) {
+  Model.pokeHit = function (W, S, c, typeKey) {
     let best = null;
     for (let d = 0; d < W.n; d++) {
       if (!W.poke[d] || W.team[d] === W.team[c] || W.down[d] || W.gk[d]) continue;
       const L = Model.pokeLine(W, S, d, c), t0 = Model.runTime(S, d);
-      for (let k = 1; k <= 24; k++) {
-        const s = k / 24;
-        if (s < t0 - 0.02 || (best && s >= best.s)) continue;
+      const end = S.release ?? 1;
+      if (t0 > end) continue;
+      for (let k = 0; k <= 24; k++) {
+        const s = t0 + (end-t0)*k/24;
+        if (best && s >= best.s) break;
         const [x, y] = Model.posAt(S, c, s);
+        if ((!typeKey || typeKey === 'carry') && Model.keeperHands(W,c,x,y)) continue;
         if (M.segDist(x, y, L.x1, L.y1, L.x2, L.y2).d <= FC.POKE.width) { best = { d, s, x, y }; break; }
       }
     }
@@ -769,7 +801,7 @@
     const { list, dirx, diry } = Model.challengers(W, S, c, typeKey);
     const read = list.find(it => it.read);
     // линия отбора: мяч отлетает в случайную сторону, финт не спасает
-    const poke = Model.pokeHit(W, S, c);
+    const poke = Model.pokeHit(W, S, c, typeKey);
     if (poke && (!read || poke.s <= read.s)) {
       const sc = Math.max(2, m.moveR * 0.5);
       // без кубика (оценка хода) мяч катится дальше по ходу; в матче направление случайное
@@ -901,10 +933,11 @@
     const n = W.n;
     const S1 = { sx: S.sx, sy: S.sy, ex: Float64Array.from(S.ex), ey: Float64Array.from(S.ey), path: S.path };
     S1.ex[c] = step.x; S1.ey[c] = step.y;
-    const dr = Model.dribbleProbs(W, S1, c, dtype);
     const dist = Math.hypot(step.x - S.sx[c], step.y - S.sy[c]);
     const ts = M.clamp(0.15 + 0.7 * dist / Math.max(1, W.m.dribR), 0.15, 0.85);
-    if (dr[0].read) {
+    S1.release = ts;
+    const dr = Model.dribbleProbs(W, S1, c, dtype);
+    if (dr[0].read || dr[0].poke) {
       dr.step = {x:step.x,y:step.y}; dr.ts = ts;
       return dr;
     }
@@ -939,23 +972,33 @@
     const len = Math.sqrt(A);
     return v > 0 ? s * len / Math.max(v, len) : s;
   };
+  // First entry into the control circle, in fractions of a turn, along the actual route.
+  Model.ballTime = function (W, S, i, x, y, radius) {
+    const speed = S.v?.[i] || W.m.moveR * Model.moveFactor(W,i);
+    const route = curvedPath(S,i);
+    if (!route) return Model.arrival(S.sx[i],S.sy[i],S.ex[i],S.ey[i],x,y,radius,speed);
+    const v = Math.max(speed,Model.runLength(S,i));
+    let walked = 0;
+    for (let k=1; k<route.length; k++) {
+      const [ax,ay] = route[k-1], [bx,by] = route[k];
+      const u = Model.arrival(ax,ay,bx,by,x,y,radius);
+      const len = Math.hypot(bx-ax,by-ay);
+      if (Number.isFinite(u)) return (walked + u*len)/v;
+      walked += len;
+    }
+    return Infinity;
+  };
   Model.looseProbs = function (W, S, bx, by) {
-    const { sx, sy, ex, ey } = S;
     const arr = [];
     for (let i = 0; i < W.n; i++) {
       let R = W.m.ctrlR;
       if (W.gk[i] && Model.inOwnBox(W, W.team[i], bx, by)) R *= 1.5;
-      const a = Model.arrival(sx[i], sy[i], ex[i], ey[i], bx, by, R, S.v ? S.v[i] : W.m.moveR * Model.moveFactor(W, i));
+      const a = Model.ballTime(W,S,i,bx,by,R);
       if (a < Infinity) arr.push({ i, a });
     }
     if (!arr.length) return [{ k: 'none', p: 1 }];
     arr.sort((p, q) => p.a - q.a);
     const f = arr[0];
-    const s = arr.find((q) => W.team[q.i] !== W.team[f.i]);
-    if (s && s.a - f.a < 0.15) {
-      const pf = 0.5 + (s.a - f.a) / 0.3;
-      return [{ k: 'gain', by: f.i, p: pf }, { k: 'gain', by: s.i, p: 1 - pf }];
-    }
-    return [{ k: 'gain', by: f.i, p: 1 }];
+    return [{ k: 'gain', by: f.i, p: 1, time: f.a }];
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -49,7 +49,7 @@
       : b?.kind==='dribble' ? FC.DRIBBLE_TYPES[b.dtype].name
       : p.dive ? 'Прыжок' : p.slide ? 'Подкат' : p.stay ? 'На месте' : p.move ? 'Забег' : '';
     let hint = !player ? 'Выберите своего игрока.'
-      : p.mode==='recv' && p.recvPick ? (FC.RECV_TYPES[p.recvPick].pick==='mate'?'Укажите партнёра для передачи.':FC.RECV_TYPES[p.recvPick].desc)
+      : p.mode==='recv' && p.recvPick ? (FC.RECV_TYPES[p.recvPick].pick==='mate'?'Укажите партнёра или точку на поле.':FC.RECV_TYPES[p.recvPick].desc)
       : p.mode==='aimShot' ? 'Укажите точку в воротах. Потяните от игрока для ведения перед ударом.'
       : p.mode==='pickPassPoint' ? 'Укажите точку, куда должен прийти мяч.'
       : (p.dive||p.slide)&&!p.move ? 'Потяните от игрока в сторону '+(p.dive?'прыжка.':'подката.')
@@ -182,7 +182,7 @@
   const kicks = {
     pass: {
       ground:'line', through:'arrows', driven:'rails', lofted:'feather', long:'comet',
-      chip:'pearls', feint:'split', onetwo:'pairs', backheel:'hook',
+      chip:'pearls', feint:'split', backheel:'hook',
       first:'flash', firstLoft:'wings', dummy:'gaps'
     },
     shot: Object.fromEntries(Object.keys(FC.SHOT_TYPES).map(type=>[type,type]))
@@ -417,6 +417,7 @@
 
   view.actionFx = function(ui, f) {
     if(reduced.matches) return false;
+    if (['poke','pokeLine','air','wall'].includes(f.kind)) return classicOn();
     const defensive=f.kind==='dive'||f.kind==='slide';
     const i=defensive||f.kind==='header'||f.kind==='volley'?f.i:ui.lastTurn?.before?.ball?.owner;
     if(!(i>=0)) return false;

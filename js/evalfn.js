@@ -122,7 +122,7 @@
       if (offside && Model.isOffside(W, px, py, j, px[c], py[c])) continue;
       let r = null;
       if (D <= m.passMax) r = E.passOptionEV(W, px, py, c, j, 'ground', offside);
-      if (D > m.passMax || D > 14 * m.L / 105 || (r && r.pOk < 0.6)) {
+      if (D <= FC.passRange(m, FC.PASS_TYPES.lofted) && (!r || D > 14 * m.L / 105 || r.pOk < 0.6)) {
         const r2 = E.passOptionEV(W, px, py, c, j, 'lofted', offside);
         if (!r || r2.ev > r.ev) r = r2;
       }
@@ -248,9 +248,7 @@
     let v = 0, att;
     if (owner >= 0) {
       att = W.team[owner];
-      const T = ball.forcedTo >= 0
-        ? 0.01 + E.passOptionEV(W, px, py, owner, ball.forcedTo, 'ground', true).ev
-        : E.threat(W, px, py, owner, ball.restart || null, false).T;
+      const T = E.threat(W, px, py, owner, ball.restart || null, false).T;
       v += att === team ? T : -T;
     } else {
       att = nearestTeam(W, px, py, bx, by);

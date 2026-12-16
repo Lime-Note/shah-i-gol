@@ -92,7 +92,12 @@
       const mate = Number.isInteger(r.to) && r.to !== i && match.players[r.to] && match.players[r.to].team === p.team;
       if (r.type === 'volley') o.recv = { type: 'volley', aimY: M.clamp(num(r.aimY, match.m.W / 2), match.m.W / 2 - match.m.goalW / 2, match.m.W / 2 + match.m.goalW / 2) };
       else if (mate) o.recv = { type: r.type, to: r.to };
-      else if (isNum(r.dx) && isNum(r.dy)) o.recv = { type: r.type, dx: r.dx, dy: r.dy };
+      else if (isNum(r.dx) && isNum(r.dy)) {
+        o.recv = { type: r.type, dx: r.dx, dy: r.dy };
+        if (isNum(r.qx) && isNum(r.qy) && FC.RECV_TYPES[r.type].pick === 'mate') {
+          o.recv.qx = M.clamp(r.qx,0,match.m.L); o.recv.qy = M.clamp(r.qy,0,match.m.W);
+        }
+      }
     }
     return o;
   }
@@ -120,7 +125,6 @@
         s.finalMs.length === 2 && s.finalMs.every(isNum) ? K.clean({ms:s.finalMs}, 0).ms : null,
       score: pair(s.score), turn: Math.max(0, Math.floor(num(s.turn))), over: s.over === true,
       restart: s.restart && ['throw', 'goalkick', 'gk', 'corner', 'kick', 'free'].includes(s.restart.type) ? { type: s.restart.type, team: s.restart.team === 1 ? 1 : 0 } : null,
-      pendingReturn: s.pendingReturn && idx(s.pendingReturn.from) >= 0 && idx(s.pendingReturn.to) >= 0 ? { from: s.pendingReturn.from, to: s.pendingReturn.to } : null,
       stats, ...cleanCup(match, s)
     };
   }
@@ -157,7 +161,7 @@
           return o;
         }),
         owner: Number.isInteger(pk.anim.owner) && pk.anim.owner < n ? pk.anim.owner : -1,
-        fx: Array.isArray(pk.anim.fx) ? pk.anim.fx.slice(0, 24).filter((f) => f && typeof f.kind === 'string').map((f) => ({ t: M.clamp(num(f.t), 0, 1), kind: String(f.kind).slice(0, 12), i: Number.isInteger(f.i) && f.i >= 0 && f.i < n ? f.i : -1, x: num(f.x), y: num(f.y), dx: num(f.dx), dy: num(f.dy) })) : null,
+        fx: Array.isArray(pk.anim.fx) ? pk.anim.fx.slice(0, 24).filter((f) => f && typeof f.kind === 'string').map((f) => ({ t: M.clamp(num(f.t), 0, 1), kind: String(f.kind).slice(0, 12), i: Number.isInteger(f.i) && f.i >= 0 && f.i < n ? f.i : -1, x: num(f.x), y: num(f.y), dx: num(f.dx), dy: num(f.dy), ...(f.kind === 'pokeLine' ? {x1:num(f.x1),y1:num(f.y1),x2:num(f.x2),y2:num(f.y2)} : {}) })) : null,
         paths: pk.anim.paths && typeof pk.anim.paths === 'object' ? Object.fromEntries(Object.entries(pk.anim.paths).filter(([k, v]) => Number.isInteger(+k) && +k >= 0 && +k < n && Array.isArray(v)).map(([k, v]) => [k, v.slice(0, 4).map((q) => [num(q && q[0]), num(q && q[1])])])) : null,
         arrive: pk.anim.arrive && typeof pk.anim.arrive === 'object' ? Object.fromEntries(Object.entries(pk.anim.arrive).filter(([k, v]) => Number.isInteger(+k) && +k >= 0 && +k < n && isNum(v)).map(([k, v]) => [k, M.clamp(v, 0.05, 1)])) : null
       },
@@ -171,14 +175,13 @@
   D.snapshot = (match) => copy({
     players: match.players.map((p) => ({ x: p.x, y: p.y, down: p.down, stunned: p.stunned ? 1 : 0, stamina: 100, cd: FC.cleanCd(p.cd) })),
     ball: match.ball, score: match.score, turn: match.turn, over: match.over, finalMs: match.finalMs,
-    restart: match.restart, pendingReturn: match.pendingReturn, stats: match.stats,
+    restart: match.restart, stats: match.stats,
     ...(match.cupS ? { cupS: match.cupS, maxTurns: match.maxTurns } : {})
   });
   D.apply = function (match, s) {
     s.players.forEach((p, i) => { Object.assign(match.players[i], p); match.players[i].cd = FC.cleanCd(p.cd); });
     match.ball = Object.assign({}, s.ball); match.score = s.score.slice(); match.turn = s.turn; match.over = s.over; match.finalMs = s.finalMs?.slice() || null;
     match.restart = s.restart ? Object.assign({}, s.restart) : null;
-    match.pendingReturn = s.pendingReturn ? Object.assign({}, s.pendingReturn) : null;
     match.stats = copy(s.stats);
     if (match.cupS && s.cupS) { match.cupS = copy(s.cupS); match.maxTurns = s.maxTurns; }
   };
@@ -234,7 +237,12 @@
     }
     const own = {};
     for (const k of Object.keys(pk.orders)) {
-      if (W.team[k] === side) own[k] = pk.orders[k]; else if (pk.orders[k].slide && +k !== c) W.slide[k] = 1;
+      const a = pk.orders[k];
+      if (W.team[k] === side) own[k] = a;
+      else if (a.slide && +k !== c) W.slide[k] = 1;
+      if (+k === c || W.down[k] || W.gk[k] || a.slide) continue;
+      if (a.poke && c >= 0 && W.team[k] !== W.team[c]) W.poke[k] = 1;
+      if (a.air) W.air[k] = 1;
     }
     const plan = { acts, oppDist, px, py, forced: -1, called: null };
     const st = FC.Engine.teamEvalState(match, W, plan, own, pk.graded.filter((i) => W.team[i] === side));
