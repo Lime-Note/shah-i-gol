@@ -189,8 +189,8 @@
     const dx = Math.max(0.05, gx - sx);
     const a1 = Math.atan2(y1 - sy, dx), a2 = Math.atan2(y2 - sy, dx), aa = Math.atan2(aimY - sy, dx);
     const sA = Math.max(0.004, sig);
-    // ближе половины штрафной удар всегда идёт в створ — решает только вратарь (и блок)
-    const sure = Math.hypot(gx - sx, cy - sy) <= (m.sureD || 0);
+    // Удар с лёта даже вблизи может пройти мимо.
+    const sure = T !== FC.SHOT_TYPES.volley && Math.hypot(gx - sx, cy - sy) <= (m.sureD || 0);
     const pLat = sure ? 1 : Math.max(0, M.Phi((a2 - aa) / sA) - M.Phi((a1 - aa) / sA));
     const pHigh = sure ? 0 : Math.min(0.5, (T.high || 0) * (0.5 + d / 20));
     const pOn = pLat * (1 - pHigh);
@@ -579,7 +579,9 @@
       // удар сразу после приёма: на навес — головой, на пас низом — с лёта
       const kind = T0.loft ? 'header' : 'volley';
       via.shot = kind;
-      const S2 = { sx: Float64Array.from(S.sx), sy: Float64Array.from(S.sy), ex: ex2, ey: ey2 };
+      // На момент удара с лёта защитники уже завершили движение к приёму.
+      const S2 = kind === 'volley' ? {sx:ex2,sy:ey2,ex:ex2,ey:ey2}
+        : { sx: Float64Array.from(S.sx), sy: Float64Array.from(S.sy), ex: ex2, ey: ey2 };
       S2.sx[r] = sx0; S2.sy[r] = sy0;
       const aimY = M.clamp(recv.aimY != null ? recv.aimY : W.Wd / 2, W.Wd / 2 - m.goalW / 2, W.Wd / 2 + m.goalW / 2);
       const shot = Model.shotProbs(W, S2, r, aimY, kind, { fromX: sx0, fromY: sy0, ts: T0.loft ? 0.7 : 0.6 });

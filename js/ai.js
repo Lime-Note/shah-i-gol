@@ -142,6 +142,9 @@
         if (Math.hypot(S.ex[r] - qx, S.ey[r] - qy) > W.m.ctrlR) free = true;
       }
     }
+    // Если точка за пределами забега, мяч остаётся свободным. Приём
+    // не должен добавлять игроку ещё один отрезок движения до мяча.
+    if (r >= 0 && Math.hypot(qx-S.sx[r], qy-S.sy[r]) > AI.radius(W,r)+1e-6) free = true;
     const offside = !(restart === 'throw' || restart === 'goalkick' || restart === 'gk' || restart === 'corner');
     const T = FC.PASS_TYPES[a.type];
     const notBack = T.backheel ? !(Model.fx(W, W.team[c], qx) < Model.fx(W, W.team[c], S.sx[c]) - 1) : false;

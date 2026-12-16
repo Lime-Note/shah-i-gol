@@ -317,6 +317,12 @@ async function main(){
    }
    {
      const m=F.MODES['5v5'];
+     const shot=(type,dist,pressure)=>F.Model.shotCore(m,40,20,40-dist,10,39.5,10,1,F.SHOT_TYPES[type],11.65,pressure,.8);
+     const close=shot('volley',3,0);
+     assert(!close.geo.sure && close.pOn>.5 && close.pOn<.75);
+     assert.equal(shot('header',3,0).pOn,1);
+     assert.equal(shot('power',3,0).pOn,1);
+     assert(shot('volley',9,1).pOn<shot('volley',9,0).pOn);
      const save=y=>F.Model.shotCore(m,40,20,34,10,39,y,1,F.SHOT_TYPES.volley,10,0,1).pSave;
      assert.equal(save(11.25),.5); assert.equal(save(10),.8); assert.equal(save(12),0);
      assert(save(10.3)>save(10.7));
@@ -405,6 +411,14 @@ async function main(){
    const still=lane();turn(still,{3:{tx:20,ty:10,ball:{kind:'pass',type:'ground',to:4}}});
    assert.equal(still.ball.owner,6,'с места пас перехватывают');
    assert.deepEqual([still.players[6].x,still.players[6].y],[25.5,9.6]);
+   // Слишком далёкая точка паса даже без флага free не расширяет круг движения.
+   const run=lane();
+   Object.assign(run.players[4],{x:23,y:14});
+   const reach=run.m.moveR;
+   const delivery=turn(run,{3:{tx:20,ty:10,ball:{kind:'pass',type:'through',to:4,qx:23+reach+1,qy:14}}});
+   assert.equal(delivery.o.k,'free');
+   assert(Math.hypot(run.players[4].x-23,run.players[4].y-14)<=reach+1e-8);
+   assert.equal(delivery.anim.to.x[4],run.players[4].x);
    const outside=lane();outside.players[6].y=8.8;
    turn(outside,{3:{tx:20,ty:10,ball:{kind:'pass',type:'ground',to:4}}});
    assert.equal(outside.ball.owner,4,'защитник в 1,2 м от линии не притягивает пас');
