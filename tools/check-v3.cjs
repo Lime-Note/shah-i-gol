@@ -419,6 +419,30 @@ async function main(){
    assert.equal(delivery.o.k,'free');
    assert(Math.hypot(run.players[4].x-23,run.players[4].y-14)<=reach+1e-8);
    assert.equal(delivery.anim.to.x[4],run.players[4].x);
+   for(const flip of [false,true])for(const bend of [-.2,.2]){
+     const m=F.Engine.createMatch({...config,duel:true,side:+flip,idle:'stay',rules:'street'});
+     const c=flip?8:3,r=c+1,d=flip?1:6,X=x=>flip?40-x:x,Y=y=>flip?20-y:y;
+     m.restart=null;
+     m.players.forEach((p,i)=>Object.assign(p,{x:i<5?2:38,y:i+2}));
+     Object.assign(m.players[c],{x:X(14),y:10}); Object.assign(m.players[r],{x:X(26),y:10});
+     Object.assign(m.players[d],{x:20,y:10});m.ball={owner:c,x:X(14),y:10};
+     const inputs=[{},{}], ball={kind:'pass',type:'ground',to:r,bend};
+     inputs[+flip][c]={tx:X(14),ty:10,ball};
+     const packets=()=>F.Duel.resolve(m,inputs,[{},{}]).map(p=>F.Duel.cleanPacket(m,JSON.parse(JSON.stringify(p))));
+     for(const pk of packets()){
+       assert.equal(pk.state.ball.owner,r);
+       assert.equal(pk.orders[c].ball.bend,bend);
+       assert(Math.abs(pk.anim.ball[1].bowY-(Y(10+12*bend)-10))<1e-8);
+     }
+     m.players[d].y=Y(10+12*bend);
+     for(const pk of packets()){
+       assert.equal(pk.state.ball.owner,d);
+       assert(Math.abs(pk.anim.ball[1].bowY)<Math.abs(12*bend));
+     }
+     ball.bend=10;assert.equal(F.Duel.cleanInput(m,+flip,inputs[+flip])[c].ball.bend,.28);
+     const edge=F.Model.passBow(m.m,1,.1,18,1,-.28);
+     for(let j=0;j<=100;j++){const u=j/100;assert(.1+.9*u+4*u*(1-u)*edge.y>=-1e-8);}
+   }
    const outside=lane();outside.players[6].y=8.8;
    turn(outside,{3:{tx:20,ty:10,ball:{kind:'pass',type:'ground',to:4}}});
    assert.equal(outside.ball.owner,4,'защитник в 1,2 м от линии не притягивает пас');

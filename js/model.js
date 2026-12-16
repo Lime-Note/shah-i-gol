@@ -358,6 +358,20 @@
 
   // ------------------------------------------------------------ pass model
   // S = {sx, sy, ex, ey} — траектории всех игроков за ход (начало/конец). Мяч прибывает к концу хода.
+  // Поперечный сдвиг середины дуги относительно прямого паса.
+  // Ограничиваем всю параболу у бортов, включая участки между отсчётами.
+  Model.passBow = function(m,x,y,tx,ty,bend) {
+    if (!Number.isFinite(bend) || !bend) return null;
+    const dx=tx-x, dy=ty-y, k=M.clamp(bend,-.28,.28);
+    const bx=-dy*k, by=dx*k;
+    const bound=(a,b,L,h)=>{
+      if (!h) return 1;
+      const p=h>0?L-a:a, q=h>0?L-b:b;
+      return (Math.sqrt(Math.max(0,p))+Math.sqrt(Math.max(0,q)))**2/(4*Math.abs(h));
+    };
+    const f=Math.min(1,bound(x,tx,m.L,bx),bound(y,ty,m.W,by));
+    return {x:bx*f,y:by*f,bend:k*f};
+  };
   Model.passProbs = function (W, S, c, qx, qy, typeKey, r, opt) {
     return Model.withSpeeds(W, S, c, 'carry', () => passProbs(W, S, c, qx, qy, typeKey, r, opt));
   };
@@ -369,6 +383,7 @@
     let rem = 1;
     const px0 = sx[c], py0 = sy[c];
     const D = Math.hypot(qx - px0, qy - py0);
+    const bow = typeKey === 'ground' && Model.passBow(m,px0,py0,qx,qy,opt?.bend);
     // пас после ведения уходит позже: в момент opt.t0
     const t0 = Math.max(T.t0 || 0, (opt && opt.t0) || 0);
     // финт: «купившийся» соперник (W.bought) стоит на месте и в розыгрыше не участвует
@@ -386,7 +401,7 @@
     const pAcc = 1 - Math.exp(-(Rc * Rc) / (2 * sigma * sigma));
 
     // перехваты по линии паса
-    const K = T.loft ? 9 : M.clamp(Math.ceil(D / m.reach), 9, 64), list = [];
+    const K = T.loft ? 9 : M.clamp(Math.ceil(D / m.reach)*(bow ? 2 : 1), 9, 128), list = [];
     for (let d = 0; d < W.n; d++) {
       if (out_(d)) continue;
       if (d === r) continue;
@@ -398,7 +413,9 @@
         if (T.loft && u > (T.lowU || 0.16)) break;
         if (!T.loft && u > 0.93) break;
         const s = t0 + (1 - t0) * u;
-        const bx = px0 + (qx - px0) * u, by = py0 + (qy - py0) * u;
+        const arc = 4*u*(1-u);
+        const bx = px0 + (qx-px0)*u + (bow ? bow.x*arc : 0);
+        const by = py0 + (qy-py0)*u + (bow ? bow.y*arc : 0);
         const [dx, dy] = Model.posAt(S, d, s);
         if (T.close && Math.hypot(bx-dx, by-dy) > T.close) continue;
         if (!T.loft && Math.hypot(ex[d]-qx,ey[d]-qy) <= m.ctrlR && (1-u)*D <= m.ctrlR) continue;
@@ -414,7 +431,7 @@
     list.sort((a, b) => a.u - b.u);
     for (const it of list) {
       const pi = rem * it.p;
-      out.push({ k: 'int', p: pi, by: it.d, x: it.x, y: it.y, s: t0 + (1-t0)*it.u });
+      out.push({ k: 'int', p: pi, by: it.d, x: it.x, y: it.y, s: t0 + (1-t0)*it.u, passU: it.u });
       rem -= pi;
     }
     if (rem <= 1e-6) return out;

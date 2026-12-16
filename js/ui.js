@@ -466,7 +466,7 @@
   function bendObj() {
     const u = cu(), pl = UI.plan;
     if (u < 0 || !pl || pl.mode !== 'idle' || UI.state !== 'play' || UI.viewPrev) return null;
-    if (hasBall()) { const b = pl.ball; return b && b.kind === 'dribble' ? b : null; }
+    if (hasBall()) { const b = pl.ball; return b && (b.kind === 'dribble' || (b.kind === 'pass' && b.type === 'ground')) ? b : null; }
     if (UI.match.ball.owner === u) return null;
     return pl.move && !(pl.dive && isGK(u)) ? pl.move : null;
   }
@@ -476,6 +476,15 @@
   }
   // raw — желаемые точки (старт, изгибы, цель); путь подрезается по длине радиуса
   function setPath(o, raw) {
+    if (o.kind === 'pass') {
+      const [[x,y],[hx,hy],[tx,ty]]=raw, dx=tx-x, dy=ty-y;
+      const k=((hy-y)*dx-(hx-x)*dy)/(dx*dx+dy*dy || 1);
+      const bow=Model.passBow(UI.match.m,x,y,tx,ty,k);
+      if (bow && Math.hypot(bow.x,bow.y)>.08) o.bend=bow.bend;
+      else delete o.bend;
+      UI.plan.touched=true; UI.dirty=true;
+      return;
+    }
     const u = cu(), p = P();
     const pc = FC.AI.pathClamp(W(), u, p.x, p.y, raw, toolRadius());
     const via = pc.pts.slice(1, -1).slice(0, BEND_MAX).map((q) => ({ x: q[0], y: q[1] }));
@@ -497,6 +506,14 @@
   }
   function bendHandles() {
     const o = bendObj(); if (!o) return null;
+    if (o.kind === 'pass') {
+      const pos=P(), i=cu(), x=o.mx ?? pos.x[i], y=o.my ?? pos.y[i];
+      const [tx,ty]=team()?liveTgt(pos)(o.to):[pos.x[o.to],pos.y[o.to]];
+      const bow=Model.passBow(UI.match.m,x,y,tx,ty,o.bend);
+      const mid=[(x+tx)/2+(bow?.x||0),(y+ty)/2+(bow?.y||0)];
+      return {o,pts:bow?[[x,y],mid,[tx,ty]]:[[x,y],[tx,ty]],nv:bow?1:0,
+        mids:bow?[]:[{k:0,x:mid[0],y:mid[1]}]};
+    }
     const R = UI.R, pts = pathPts(cu(), o), nv = (o.via || []).length, mids = [];
     if (nv < BEND_MAX) for (let k = 0; k < pts.length - 1; k++) {
       const a = pts[k], b = pts[k + 1];
@@ -512,7 +529,7 @@
     for (let k = 1; k <= h.nv; k++) if (near(h.pts[k])) return { h, type: 'bend', k };
     for (const md of h.mids) if (near([md.x, md.y])) return { h, type: 'mid', k: md.k };
     // конец изогнутой стрелки тоже можно тянуть, изгибы при этом сохраняются
-    if (h.nv && near(h.pts[h.pts.length - 1])) return { h, type: 'end', k: h.pts.length - 1 };
+    if (h.o.kind !== 'pass' && h.nv && near(h.pts[h.pts.length - 1])) return { h, type: 'end', k: h.pts.length - 1 };
     return null;
   }
   function startBend(bh, x, y) {
@@ -529,8 +546,8 @@
   }
   function removeBend(bh) {
     const raw = bh.h.pts.map((q) => q.slice());
-    raw.splice(bh.k, 1);
-    setPath(bh.h.o, raw);
+    if (bh.h.o.kind === 'pass') delete bh.h.o.bend;
+    else { raw.splice(bh.k, 1); setPath(bh.h.o, raw); }
     UI.bendDelT = performance.now();
     renderActions(); UI.dirty = true;
   }
@@ -1210,7 +1227,8 @@
         if (k0.att != null && k1.att != null) return { x: px[k1.att], y: py[k1.att], lift: 0 };
         const u = (t - k0.t) / Math.max(1e-6, k1.t - k0.t);
         const x0 = k0.att != null ? px[k0.att] : k0.x, y0 = k0.att != null ? py[k0.att] : k0.y;
-        const x = x0 + (k1.x - x0) * u, y = y0 + (k1.y - y0) * u;
+        const arc=4*u*(1-u);
+        const x=x0+(k1.x-x0)*u+(k1.bowX||0)*arc, y=y0+(k1.y-y0)*u+(k1.bowY||0)*arc;
         let lift = 0;
         if (k1.loft) { const len = Math.hypot(k1.x - x0, k1.y - y0); lift = 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * u * (1 - u); }
         return { x, y, lift };
@@ -1496,7 +1514,7 @@
     if (live) {
       // ручки изгиба у стрелки выбранного игрока
       const bh = bendHandles();
-      if (bh) R.pathHandles(bh.mids.map((q) => [q.x, q.y]), bh.pts.slice(1, 1 + bh.nv), C().run);
+      if (bh) R.pathHandles(bh.mids.map((q) => [q.x, q.y]), bh.pts.slice(1, 1 + bh.nv), bh.o.kind==='pass' ? C().pass : C().run);
     }
     if (UI.viewPrev && UI.lastTurn && !UI.anim?.replay) {
       if (UI.lastTurn.other) drawTurnActs({ team: true, before: UI.lastTurn.before, orders: UI.lastTurn.other }, 0.35, false);
@@ -1521,6 +1539,10 @@
       const pp = UI.viewPrev ? Object.assign({}, p, { down: UI.lastTurn.before.down[i], stunned: 0 }) : p;
       if (i === hidden) continue;
       R.player(pp, px[i], py[i], { labels: st.labels, highlight: hl, sel: live && team() && i === UI.sel, stun: !!pp.stunned, stars: !fxs?.pl[i]?.stars, fx: fxs ? fxs.pl[i] : null });
+    }
+    if (UI.anim?.replay) {
+      const t=M.clamp((now-UI.anim.t0)/UI.anim.dur,0,1);
+      FC.Presentation.replayMarks(R,UI.anim.marks,t,px,py,hidden);
     }
     if (fxs) drawWorldFx(fxs.world.filter(f => f.i !== hidden), px, py);
     if (ballPos) {
@@ -1950,11 +1972,20 @@
         // ведение → пас: сначала волнистая стрелка ведения, пас — из её конца
         const ff = feintPt(pos.x, pos.y, u, b), cp = !ff && b.mx != null && !(m.restart && m.restart.type) && Math.hypot(b.mx - x0, b.my - y0) > 0.3 ? [b.mx, b.my] : null, fp = ff || cp;
         if (fp) { R.arrow(x0, y0, fp[0], fp[1], cRun, { wavy: true, width: 3, alpha, trimStart: trim }); if (alpha > 0.5) lab(ff ? 'финт' : 'ведение → пас', fp[0], fp[1], cRun); }
-        R.arrow(fp ? fp[0] : x0, fp ? fp[1] : y0, qx, qy, cPass, { width: 3, dash: T.loft ? [9, 6] : null, curve: T.loft ? 1 : 0, alpha, trimStart: fp ? 4 : trim });
+        const sx=fp?fp[0]:x0, sy=fp?fp[1]:y0;
+        const bow=b.type==='ground' && Model.passBow(m.m,sx,sy,qx,qy,b.bend);
+        if (bow) {
+          const points=Array.from({length:25},(_,i)=>{
+            const u=i/24, f=4*u*(1-u);
+            return [sx+(qx-sx)*u+bow.x*f,sy+(qy-sy)*u+bow.y*f];
+          });
+          R.polyArrow(points,cPass,{width:3,alpha,trimStart:fp?4:trim});
+        } else R.arrow(sx, sy, qx, qy, cPass, { width: 3, dash: T.loft ? [9, 6] : null, curve: T.loft ? 1 : 0, alpha, trimStart: fp ? 4 : trim });
         // в «Тренере» адресат паса в зону бежит к точке паса
         const rn = b.free ? FC.AI.clampTo(W(), b.to, pos.x, pos.y, qx, qy, FC.AI.radius(W(), b.to)) : tg;
         if (b.qx != null && (b.free || m.control === 'team') && Math.hypot(qx - pos.x[b.to], qy - pos.y[b.to]) > 0.5) R.arrow(pos.x[b.to], pos.y[b.to], rn[0], rn[1], cRun, { width: 2, dash: [4, 4], alpha: alpha * 0.8, trimStart: trim });
-        if (alpha > 0.5) lab((ghost ? '★ ' : '') + T.short + (b.free ? ' · на ход' : ''), qx, qy, cPass);
+        if (alpha > 0.5 && b.type==='ground') R.label(bow?'С подкруткой':'Низом',R.X((sx+qx)/2+(bow?.x||0)),R.Y((sy+qy)/2+(bow?.y||0))-17,{size:11,bold:true,color:cPass});
+        else if (alpha > 0.5) lab((ghost ? '★ ' : '') + T.short + (b.free ? ' · на ход' : ''), qx, qy, cPass);
       } else if (b.kind === 'shot') {
         const gx = m.players[u].team === 0 ? m.m.L + 0.3 : -0.3;
         const fp = b.mx == null ? feintPt(pos.x, pos.y, u, b) : null;
@@ -2162,6 +2193,10 @@
           h += '<div class="note">Сначала ведение, потом удар: тяните стрелку от игрока — он доведёт мяч и пробьёт в конце хода. Клик у ворот — прицел.</div>';
         }
       }
+      if (pl.ball?.kind==='pass' && pl.ball.type==='ground') {
+        h += '<div class="note">Потяните кружок в середине паса в сторону, чтобы обойти защитника.'+
+          (pl.ball.bend?' <button id="straightPass">Выпрямить пас</button>':'')+'</div>';
+      }
       if (!po && pl.ball && pl.ball.kind === 'pass' && !feintPass(pl.ball)) {
         const on = movePass(pl.ball);
         h += `<div class="act-row"><span class="lbl">Перед пасом</span><button id="btnPassCarry" class="${on ? 'on' : ''}" title="Сначала игрок ведёт мяч до точки, потом отдаёт пас оттуда">↗ Сначала ведение</button></div>`;
@@ -2262,6 +2297,8 @@
       renderActions(); renderHint(); UI.dirty = true;
     };
     const br = $('btnReset'); if (br) br.onclick = resetSelected;
+    const straight=$('straightPass');
+    if(straight) straight.onclick=()=>{delete pl.ball.bend; renderActions(); renderHint(); UI.dirty=true;};
     const bsl = $('btnSlide'); if (bsl) bsl.onclick = () => { pl.slide = !pl.slide; if (!pl.slide) pl.slideOut = false; pl.dive = false; if (pl.slide) pl.poke = pl.air = false; renderActions(); UI.dirty = true; };
     const bpk = $('btnPoke'); if (bpk) bpk.onclick = () => { pl.poke = !pl.poke; if (pl.poke) { pl.slide = pl.slideOut = pl.air = false; } pl.touched = true; renderActions(); UI.dirty = true; };
     const bair = $('btnAir'); if (bair) bair.onclick = () => { pl.air = !pl.air; if (pl.air) { pl.slide = pl.slideOut = pl.poke = false; } pl.touched = true; renderActions(); UI.dirty = true; };
@@ -2853,7 +2890,7 @@
     const N = UI.turnLog.length, duel = !!UI.match.duel, kms = keyMoments().map((x) => x.k);
     $('replaybar').innerHTML = `<div class="rp-btns"><button id="rpPrevK" title="Предыдущий ключевой момент" aria-label="Предыдущий ключевой момент">⏮</button><button id="rpPrev" title="Ход назад (←)" aria-label="Ход назад">◀</button><button id="rpPlay" class="primary"></button><button id="rpNext" title="Ход вперёд (→)" aria-label="Ход вперёд">▶</button><button id="rpNextK" title="Следующий ключевой момент" aria-label="Следующий ключевой момент">⏭</button></div>
       <div class="rp-seek"><input type="range" id="rpSeek" min="0" max="${N - 1}" step="1" aria-label="Ход партии"><span id="rpText"></span></div>
-      <div class="rp-btns"><button id="rpSpeed" title="Скорость просмотра"></button>${duel ? '<button data-rps="me" title="Разбирать мои приказы">Мои</button><button data-rps="foe" title="Разбирать приказы соперника">Соперник</button>' : ''}<button id="rpCinema" title="Смотреть матч целиком: все ходы подряд, без стрелок, оценок и пауз">🎬 Матч целиком</button><button id="rpInfo" data-mobile-window="review">Разбор</button><button id="rpExit" title="Закрыть повтор (Esc)">Закрыть</button></div>`;
+      <div class="rp-btns"><button id="rpSpeed" title="Скорость просмотра"></button>${duel ? '<button data-rps="me" title="Разбирать мои приказы">Мои</button><button data-rps="foe" title="Разбирать приказы соперника">Соперник</button>' : ''}<button id="rpCinema" title="Смотреть матч целиком: все ходы подряд, с отметками ! и !!, без пауз между ходами">🎬 Матч целиком</button><button id="rpInfo" data-mobile-window="review">Разбор</button><button id="rpExit" title="Закрыть повтор (Esc)">Закрыть</button></div>`;
     $('rpPrev').onclick = () => stepReplay(-1); $('rpNext').onclick = () => stepReplay(1);
     $('rpPlay').onclick = () => autoReplay(!UI.rpPlay);
     $('rpPrevK').onclick = () => { const p = kms.filter((x) => x < UI.replayK).pop(); if (p != null) gotoReplay(p); };
@@ -2961,7 +2998,7 @@
   function cinemaTurn() {
     while (UI.replayK < UI.turnLog.length - 1) {
       const turn = UI.turnLog[UI.replayK];
-      if (turn.goalFor >= 0 || cinemaDuration(turn.anim)) break;
+      if (turn.goalFor >= 0 || cinemaDuration(turn.anim) || FC.Presentation.highlights(turn,UI.match.userIdx).length) break;
       UI.replayK++;
     }
     const k = UI.replayK; UI.lastTurn = replayTurn(k);
@@ -2978,7 +3015,8 @@
     if (UI.state !== 'replay' || UI.anim) return;
     clearTimeout(UI.rpTimer);
     UI.viewPrev = false; UI.rpHold = false; $('viewbanner').classList.add('hidden'); $('coachbox').classList.add('hidden'); UI.gifs = [];
-    UI.anim = { t0: performance.now(), dur: (UI.rpCinema ? Math.max(1, cinemaDuration(UI.lastTurn.anim)) : 1200) / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
+    const marks=FC.Presentation.highlights(UI.turnLog[UI.replayK],UI.match.userIdx);
+    UI.anim = { marks, t0: performance.now(), dur: (UI.rpCinema ? Math.max(marks.length?700:1, cinemaDuration(UI.lastTurn.anim)) : 1200) / (UI.rpPlay ? UI.rpSpeed : 1), a: UI.lastTurn.anim, replay: true };
   }
   function replayAnimEnd() {
     const lt = UI.lastTurn, goal = lt.goalFor >= 0, k = UI.replayK, sp = UI.rpPlay ? UI.rpSpeed : 1;
@@ -3580,7 +3618,7 @@ ${remoteSettings()}
       <div class="setup-sec"><h3>Правила</h3>${optCards('rules', Object.values(FC.RULES).filter((r) => !r.only || r.only === c.mode).map((r) => [r.id, r.title, r.desc]), c.rules)}</div>
       ${c.rules === 'cup' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('stage', Object.values(FC.CUP_STAGES).map((g) => [g.id, g.title, FC.CLOCKS[c.clock]?.base && g.id === 'group' ? 'При равном счёте решает остаток времени.' : g.desc]), c.stage === 'playoff' ? 'playoff' : 'group')}</div>`
         : (c.clock || 'none') === 'none' ? `<div class="setup-sec"><h3>Длительность</h3>${optCards('length', Object.values(FC.LENGTHS).map((L) => [L.id, L.name, L.turns + ' ходов']), c.length)}</div>` : ''}
-      <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">${duelLength(c)}.${c.clock && c.clock !== 'none' ? ' Часы идут, пока вы думаете, и останавливаются после отправки приказов. У кого вышло время, тот проиграл при любом счёте.' : ''}</p></div>
+      <div class="setup-sec"><h3>Часы</h3>${optCards('clock', Object.values(FC.CLOCKS).map((k) => [k.id, k.name, k.desc]), c.clock || 'none')}<p class="note">${duelLength(c)}.${c.clock && c.clock !== 'none' ? ' После отправки приказов ваши часы стоят. Перед каждым следующим ходом оба игрока получают прибавку, независимо от результата хода. У кого вышло время, тот проиграл при любом счёте.' : ''}</p></div>
       <div class="setup-sec"><h3>Рейтинг</h3>${optCards('rated', [['yes', 'На Эло', 'Победа прибавляет, поражение отнимает. Выход посреди матча — поражение.'], ['no', 'Товарищеский', 'Рейтинг не меняется.']], c.rated === false ? 'no' : 'yes')}${FC.Account.on() && !FC.Account.me() ? '<p class="note">Вы играете без аккаунта: Эло хранится только в этом браузере. <button data-go="account">Войти</button></p>' : ''}</div>
       <div class="setup-sec"><h3>Игроки без приказа</h3>${optCards('idle', [['auto', 'Держат позицию сами', 'Без приказа игрок играет как ИИ и не оценивается.'], ['stay', 'Стоят на месте', 'Двигается только тот, кому дан приказ.']], c.idle)}</div>
       <div class="setup-sec"><h3>Ваша схема (вы за белых)</h3>${formCards(c.mode, c.formation)}</div>
@@ -3930,6 +3968,12 @@ ${remoteSettings()}
       const el = $(id); el.classList.toggle('hidden', !c); if (!c) return;
       const ms = FC.Duel.Clock.left(c, s, now), text = FC.Duel.Clock.text(ms);
       if (el.textContent !== text) el.textContent = text;
+      const sec=FC.CLOCKS[d.cfg.clock].inc/1000;
+      const bonus='+'+sec+' с/ход';
+      if (el.dataset.inc!==bonus) {
+        el.dataset.inc=bonus;
+        el.title=(s?'Время чёрных':'Время белых')+'. Перед каждым следующим ходом обоим игрокам добавляется '+sec+' с. После отправки приказов ваши часы стоят.';
+      }
       el.classList.toggle('run', c.run[s]); el.classList.toggle('low', ms < 20000);
       if (s === d.side && c.run[s] && ms < 10000 && ms > 0) { const n = Math.ceil(ms / 1000); if (d.beep !== n) { d.beep = n; FC.Sound.click(); } }
     });

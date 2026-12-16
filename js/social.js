@@ -368,7 +368,7 @@
     const a = lt.anim || {};
     return {
       before: lt.before && { x: Array.from(lt.before.x), y: Array.from(lt.before.y), down: lt.before.down, minute: lt.before.minute },
-      anim: { from: { x: Array.from(a.from.x), y: Array.from(a.from.y) }, to: { x: Array.from(a.to.x), y: Array.from(a.to.y) }, ball: (a.ball || []).map((k) => pick(k, ['t', 'x', 'y', 'att', 'loft', 'high'])) },
+      anim: { from: { x: Array.from(a.from.x), y: Array.from(a.from.y) }, to: { x: Array.from(a.to.x), y: Array.from(a.to.y) }, ball: (a.ball || []).map((k) => pick(k, ['t', 'x', 'y', 'att', 'loft', 'high', 'bowX', 'bowY'])) },
       events: (lt.events || []).filter((e) => e.type !== 'call').slice(0, 12).map((e) => ({ type: String(e.type), text: String(e.text).slice(0, 200) })),
       goalFor: lt.goalFor
     };
@@ -426,9 +426,10 @@
     const arr = (a) => (Array.isArray(a) && a.length === n ? a.map(num) : null);
     const a = lt && lt.anim, fx = a && a.from && arr(a.from.x), fy = a && a.from && arr(a.from.y), tx = a && a.to && arr(a.to.x), ty = a && a.to && arr(a.to.y);
     if (!fx || !fy || !tx || !ty) return null;
-    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high) }));
+    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high), bowX:num(k?.bowX), bowY:num(k?.bowY) }));
     const h = lt.h || {}, score = Array.isArray(h.score) ? [num(h.score[0]), num(h.score[1])] : null;
-    return { fx, fy, tx, ty, ball, score, minute: num(h.minute), events: (Array.isArray(lt.events) ? lt.events : []).slice(0, 12).map((e) => String(e && e.text || '').slice(0, 200)) };
+    const marks = Array.isArray(lt.marks) ? lt.marks.slice(0,n).filter(a=>Array.isArray(a) && Number.isInteger(a[0]) && a[0]>=0 && a[0]<n && (a[1]===1 || a[1]===2)) : [];
+    return { fx, fy, tx, ty, ball, marks, score, minute: num(h.minute), events: (Array.isArray(lt.events) ? lt.events : []).slice(0, 12).map((e) => String(e && e.text || '').slice(0, 200)) };
   }
   S.watch = function (uid, name) {
     if (!FC.Account || !FC.Account.on() || !FC.Friends.isUid(uid)) return;
@@ -460,7 +461,7 @@
       if (u <= kf[0].t) { const p = at(kf[0]); return { x: p[0], y: p[1], lift: 0 }; }
       for (let i = 1; i < kf.length; i++) if (u <= kf[i].t) {
         const k0 = kf[i - 1], k1 = kf[i], p0 = at(k0), p1 = at(k1), v = (u - k0.t) / Math.max(1e-6, k1.t - k0.t), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-        return { x: p0[0] + (p1[0] - p0[0]) * v, y: p0[1] + (p1[1] - p0[1]) * v, lift: k1.loft ? 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * v * (1 - v) : 0 };
+        return { x: p0[0] + (p1[0] - p0[0]) * v + (k1.bowX||0)*4*v*(1-v), y: p0[1] + (p1[1] - p0[1]) * v + (k1.bowY||0)*4*v*(1-v), lift: k1.loft ? 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * v * (1 - v) : 0 };
       }
       const p = at(kf[kf.length - 1]); return { x: p[0], y: p[1], lift: 0 };
     };
@@ -518,7 +519,7 @@
       u, desc: String(desc).slice(0, 160), rules: m.rules, minute: lt.before ? lt.before.minute : 0, score: m.score.slice(), team: m.players[u].team, W: m.m.W,
       vs: m.duel ? 'против игрока' : 'против ИИ «' + ((m.lvl && m.lvl.name) || 'ИИ') + '»',
       pl: m.players.map((p) => [p.team, p.num, p.role]),
-      anim: { from: { x: arr(a.from.x), y: arr(a.from.y) }, to: { x: arr(a.to.x), y: arr(a.to.y) }, ball: (a.ball || []).slice(0, 12).map((k) => Object.assign(pick(k, ['att', 'loft', 'high']), { t: r2(k.t || 0), x: r2(k.x || 0), y: r2(k.y || 0) })) }
+      anim: { from: { x: arr(a.from.x), y: arr(a.from.y) }, to: { x: arr(a.to.x), y: arr(a.to.y) }, ball: (a.ball || []).slice(0, 12).map((k) => Object.assign(pick(k, ['att', 'loft', 'high', 'bowX', 'bowY']), { t: r2(k.t || 0), x: r2(k.x || 0), y: r2(k.y || 0) })) }
     };
     api('POST', '/api/brilliant', { mode: m.cfg.mode, data }, true).then(() => { S.brill = null; if (FC.UI.toast) FC.UI.toast('💎 Гениальный ход! Теперь его видят все на главной'); }).catch(() => { /* без сети — не страшно */ });
   };
@@ -528,7 +529,7 @@
     if (u <= kf[0].t) { const p = at(kf[0]); return { x: p[0], y: p[1], lift: 0 }; }
     for (let i = 1; i < kf.length; i++) if (u <= kf[i].t) {
       const k0 = kf[i - 1], k1 = kf[i], p0 = at(k0), p1 = at(k1), v = (u - k0.t) / Math.max(1e-6, k1.t - k0.t), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-      return { x: p0[0] + (p1[0] - p0[0]) * v, y: p0[1] + (p1[1] - p0[1]) * v, lift: k1.loft ? 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * v * (1 - v) : 0 };
+      return { x: p0[0] + (p1[0] - p0[0]) * v + (k1.bowX||0)*4*v*(1-v), y: p0[1] + (p1[1] - p0[1]) * v + (k1.bowY||0)*4*v*(1-v), lift: k1.loft ? 4 * (k1.high ? Math.max(5, Math.min(11, len * 0.6)) : Math.min(7, len * 0.18)) * v * (1 - v) : 0 };
     }
     const p = at(kf[kf.length - 1]); return { x: p[0], y: p[1], lift: 0 };
   };
@@ -540,7 +541,7 @@
     const fx = arr(a.from.x), fy = arr(a.from.y), tx = arr(a.to.x), ty = arr(a.to.y);
     if (!fx || !fy || !tx || !ty || !Number.isInteger(d.u) || d.u < 0 || d.u >= n) return null;
     const pl = d.pl.map((p) => ({ team: p && p[0] === 1 ? 1 : 0, num: Math.max(0, Math.min(99, Math.round(num(p && p[1])))), role: FC.ROLES[p && p[2]] ? p[2] : 'CM', down: 0 }));
-    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high) }));
+    const ball = (Array.isArray(a.ball) ? a.ball : []).slice(0, 12).map((k) => ({ t: Math.max(0, Math.min(1, num(k && k.t))), x: num(k && k.x), y: num(k && k.y), att: Number.isInteger(k && k.att) && k.att >= 0 && k.att < n ? k.att : null, loft: !!(k && k.loft), high: !!(k && k.high), bowX:num(k?.bowX), bowY:num(k?.bowY) }));
     return { id: r.id, mode, rules: String(d.rules || ''), pl, u: d.u, fx, fy, tx, ty, ball, desc: String(d.desc || '').slice(0, 160), vs: String(d.vs || '').slice(0, 60), minute: Math.round(num(d.minute)),
       login: String(r.login || '').slice(0, 24), elo: Math.round(num(r.elo)), avatar: r.avatar, country: r.country, og: r.og, t: num(r.t) };
   }
@@ -599,7 +600,8 @@
       // след автора хода: куда он уже пробежал
       if (e > 0.02 && Math.hypot(px[b.u] - b.fx[b.u], py[b.u] - b.fy[b.u]) > 0.4) R.arrow(b.fx[b.u], b.fy[b.u], px[b.u], py[b.u], 'rgba(204,248,117,0.85)', { width: 3, dash: [6, 5], alpha: 0.9 });
       b.pl.forEach((p, i) => R.player(p, px[i], py[i], { labels: false, alpha: i === b.u || p.team !== b.pl[b.u].team ? 1 : 0.75, sel: i === b.u }));
-      R.label('!!', R.X(px[b.u]), R.Y(py[b.u]) - R.pr - 12, { size: 14, color: '#1baca6', bold: true });
+      if (u>0 && u<1) FC.Presentation.replayMarks(R,[[b.u,2]],u,px,py);
+      else R.label('!!', R.X(px[b.u]), R.Y(py[b.u]) - R.pr - 12, { size: 14, color: '#1baca6', bold: true });
       const ball = kfBall(b.ball, u, px, py); if (ball) R.ball(ball.x, ball.y, ball.lift);
     };
     paint(); load(); requestAnimationFrame(frame);
@@ -610,11 +612,11 @@
   // Гениальных ходов за матч у обеих команд (оценки соперника есть в матчах с людьми).
   const brillIn = (ev) => !ev ? 0 : Array.isArray(ev.items) ? ev.items.filter((x) => x.ev && x.ev.cls === 'brilliant').length : ev.cls === 'brilliant' ? 1 : 0;
   S.brillCount = (log) => (log || []).reduce((s, lt) => s + brillIn(lt.eval) + brillIn(lt.foe && lt.foe.eval), 0);
-  // После доигранного матча запись уходит на сервер: в ней только то, что видно зрителю (без приказов и оценок).
+  // После доигранного матча запись уходит на сервер: в ней видны только перемещения, события и отметки ! и !!, без приказов и подробного разбора.
   S.uploadGame = function (UI) {
     const A = FC.Account, m = UI.match, st = FC.Profile.settings(), log = UI.turnLog || [];
     if (st.games === false || !A || !A.on() || !A.me() || !m || !m.over || m.puzzle || m.lesson || m.train || m.undos || log.length < 6) return;
-    const info = castInfo(UI), turns = log.map((lt, k) => Object.assign(slimTurn(lt), { h: histAt(m, k) }));
+    const info = castInfo(UI), turns = log.map((lt, k) => Object.assign(slimTurn(lt), { h: histAt(m, k), marks: FC.Presentation.highlights(lt,m.userIdx) }));
     api('POST', '/api/game', { mode: m.cfg.mode, rules: m.rules, vs: info.names[1 - m.userTeam], side: m.userTeam, score: m.score.slice(), brill: S.brillCount(log), data: Object.assign(info, { turns }) }, true).catch(() => { /* без сети — не страшно */ });
   };
   const gameLine = (g) => `<button class="ml-game" data-game="${g.id}">${S.ava(g.avatar, 30)}<span><b>${esc(g.login)}</b> ${S.og(g)} <small>${g.elo}</small><small>${modeName(g.mode)} · против ${esc(g.vs || 'соперника')} · ${g.turns} ходов · ${ago(g.t)}</small></span>
@@ -683,6 +685,7 @@
       const u = playing ? Math.min(1, (now - t0) * speed / MOVE) : 1, e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
       const px = t.fx.map((x, i) => x + (t.tx[i] - x) * e), py = t.fy.map((y, i) => y + (t.ty[i] - y) * e);
       match.players.forEach((p, i) => R.player(p, px[i], py[i], { labels: false }));
+      FC.Presentation.replayMarks(R,t.marks,u,px,py);
       const b = kfBall(t.ball, u, px, py); if (b) R.ball(b.x, b.y, b.lift);
       if (goal && u >= 1) R.label('ГОЛ!', R.X(match.m.L / 2), R.Y(match.m.W * 0.18), { size: 26, color: '#ffd166', bold: true });
       // после гола — пауза подольше, чтобы его было видно

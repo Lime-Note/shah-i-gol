@@ -52,6 +52,7 @@
       : p.mode==='recv' && p.recvPick ? (FC.RECV_TYPES[p.recvPick].pick==='mate'?'Укажите партнёра или точку на поле.':FC.RECV_TYPES[p.recvPick].desc)
       : p.mode==='aimShot' ? 'Укажите точку в воротах. Потяните от игрока для ведения перед ударом.'
       : p.mode==='pickPassPoint' ? 'Укажите точку, куда должен прийти мяч.'
+      : b?.kind==='pass' && b.type==='ground' ? 'Потяните кружок на линии паса, чтобы закрутить мяч.'
       : p.air ? 'Накройте голубым кругом точку приёма навеса.'
       : (p.dive||p.slide)&&!p.move ? 'Потяните от игрока в сторону '+(p.dive?'прыжка.':'подката.')
       : name ? 'Проверьте стрелки и нажмите «Сделать ход».'
@@ -201,12 +202,12 @@
     const offset=Math.sign(curve)*Math.min(pixels*.1,Math.abs(curve)*r);
     const path=v=>{
       const bow=4*v*(1-v);
-      return [R.X(start.x+dx*v)-dy/dist*offset*bow,
-              R.Y(start.y+dy*v)+dx/dist*offset*bow-height*R.s*bow];
+      return [R.X(start.x+dx*v+(end.bowX||0)*bow)-dy/dist*offset*bow,
+              R.Y(start.y+dy*v+(end.bowY||0)*bow)+dx/dist*offset*bow-height*R.s*bow];
     };
     const [X,Y]=path(u);
-    pos.x=start.x+dx*u-dy/dist*offset*4*u*(1-u)/R.s;
-    pos.y=start.y+dy*u+dx/dist*offset*4*u*(1-u)/R.s;
+    pos.x=start.x+dx*u+(end.bowX||0)*4*u*(1-u)-dy/dist*offset*4*u*(1-u)/R.s;
+    pos.y=start.y+dy*u+(end.bowY||0)*4*u*(1-u)+dx/dist*offset*4*u*(1-u)/R.s;
     pos.lift=height*4*u*(1-u);
     if(style==='clean') return;
     const [,edge,mid,hot]=themes[style];
@@ -401,6 +402,50 @@
     if(!value || !Object.hasOwn(required,value.style) || typeof value.style!=='string' ||
       ![1,2,3].includes(value.tier)) return;
     return {style:value.style,tier:value.tier};
+  };
+  // Оценки повторов независимы от стороны, выбранной в панели разбора.
+  view.highlights = function(turn,userIdx) {
+    const marks=[];
+    const add=(i,cls)=>{
+      if (Number.isInteger(i) && i>=0 && (cls==='great'||cls==='brilliant'))
+        marks.push([i,cls==='brilliant'?2:1]);
+    };
+    if (turn.eval?.items) for (const it of turn.eval.items) add(it.i,it.ev?.cls);
+    else add(userIdx,turn.eval?.cls);
+    for (const it of turn.foe?.eval?.items || []) add(it.i,it.ev?.cls);
+    return marks;
+  };
+  view.replayMarks = function(R, marks, t, x, y, hidden=-1) {
+    if (!marks?.length || t<=.06 || t>=1) return;
+    const g=R.ctx, r=R.pr, still=reduced.matches;
+    const u=(t-.06)/.94, fade=still?1:smooth(u/.15)*smooth((1-u)/.2);
+    for(const [i,tier] of marks){
+      if(i===hidden || !Number.isFinite(x[i]) || !Number.isFinite(y[i])) continue;
+      const gem=tier===2, cls=gem?'brilliant':'great';
+      const X=R.X(x[i]), Y=R.Y(y[i]), color=gem?'#5fffe3':'#95cdff';
+      g.save(); g.globalAlpha=fade;
+      if(!still) {
+        g.save(); g.translate(X,Y);
+        const pulse=Math.sin(Math.PI*u), size=r*(1.17+.12*pulse);
+        g.rotate((gem?1:-1)*u*2.4);
+        g.strokeStyle=color; g.shadowColor=color; g.shadowBlur=r*.42;
+        g.lineWidth=Math.max(1.5,r*.12); g.lineCap='round';
+        const n=gem?4:2;
+        for(let j=0;j<n;j++){
+          g.rotate(tau/n);
+          g.beginPath(); g.arc(0,0,size,.1,tau/n-.2); g.stroke();
+          if(gem){
+            const a=r*(1.36+.32*pulse), b=r*.18*pulse;
+            g.beginPath();g.moveTo(a-b,0);g.lineTo(a,-2*b);g.lineTo(a+b,0);g.lineTo(a,2*b);
+            g.closePath();g.fillStyle='#edfffa';g.fill();
+          }
+        }
+        g.restore();
+      }
+      const scale=still?1:.75+.25*smooth(u/.12)+.24*Math.sin(Math.PI*Math.min(1,u/.28));
+      R.badge(x[i],y[i],cls,scale);
+      g.restore();
+    }
   };
   function effect(ui,i) {
     const turn=ui.lastTurn, p=FC.Profile.cur();

@@ -639,6 +639,16 @@
         if (land && act.to >= 0) txt = r.ball.owner === act.to ? 'Неточный пас, но ' + name(act.to) + ' дотянулся' : 'Неточный пас: мяч прошёл в ' + m1(land.off) + ' м от ' + name(act.to);
         events.push({ type: 'loose', text: txt });
       }
+      // При перехвате оставляем только пройденную часть дуги.
+      if (act.type === 'ground' && act.bend && bp[from0+1]) {
+        const start=bp[from0], end=bp[from0+1];
+        const bow=Model.passBow(m,start.x,start.y,act.qx ?? S.ex[act.to],act.qy ?? S.ey[act.to],act.bend);
+        if (bow) {
+          const fraction=o.via ? 1 : (o.passU ?? 1);
+          end.bowX=bow.x*fraction*fraction;
+          end.bowY=bow.y*fraction*fraction;
+        }
+      }
       // пас после шага финта: кадры полёта мяча — после шага
       if (movePass && o.via) {
         for(let i=from0;i<bp.length;i++) bp[i].t=shotTs+(1-shotTs)*bp[i].t;

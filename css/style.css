@@ -325,3 +325,17 @@ button.link { border: 0; background: none; padding: 0; color: var(--info-text); 
 #invite { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 1101; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 12px 16px; border-radius: 14px; background: var(--surface); border: 2px solid var(--accent); box-shadow: 0 10px 34px rgba(0,0,0,.35); }
 #invite small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
 #invite button { flex: none; }
+
+#scoreboard .tc[data-inc]::after {
+  content: attr(data-inc);
+  display: block;
+  font-size: 10px;
+  line-height: 1.15;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: .9;
+}
+@media (max-width: 600px) {
+  #scoreboard .tc[data-inc] { padding: 2px 4px; }
+  #scoreboard .tc[data-inc]::after { font-size: 9px; }
+}

@@ -51,6 +51,7 @@
     if (b.kind === 'pass') {
       if (!mate(b.to) || !ars.pass.includes(b.type)) return null;
       const o = { kind: 'pass', type: b.type, to: b.to };
+      if (b.type==='ground' && isNum(b.bend) && b.bend) o.bend=M.clamp(b.bend,-.28,.28);
       if (isNum(b.qx) && isNum(b.qy)) { o.qx = b.qx; o.qy = b.qy; if (b.free === true) o.free = true; }
       // ведение перед пасом или шаг финта, выбранный игроком
       if (isNum(b.mx) && isNum(b.my)) { o.mx = M.clamp(b.mx, 0, m.L); o.my = M.clamp(b.my, 0, m.W); }
@@ -157,6 +158,9 @@
         from: { x: list(pk.anim.from.x), y: list(pk.anim.from.y) }, to: { x: list(pk.anim.to.x), y: list(pk.anim.to.y) },
         ball: (Array.isArray(pk.anim.ball) ? pk.anim.ball : []).slice(0, 12).map((k) => {
           const o = { t: num(k.t), x: num(k.x), y: num(k.y), loft: !!k.loft, high: !!k.high };
+          if (isNum(k.bowX) && isNum(k.bowY)) {
+            o.bowX=M.clamp(k.bowX,-match.m.L,match.m.L); o.bowY=M.clamp(k.bowY,-match.m.W,match.m.W);
+          }
           if (Number.isInteger(k.att) && k.att >= 0 && k.att < n) o.att = k.att;
           return o;
         }),

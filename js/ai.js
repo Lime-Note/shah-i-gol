@@ -155,7 +155,7 @@
       if (Math.hypot(gx - qx, W.Wd / 2 - qy) <= (W.m.sureD || 3) * 1.8) rv = { type: 'volley', aimY: W.Wd / 2 + (qy < W.Wd / 2 ? 1 : -1) * W.m.goalW * 0.36 };
     }
     const aerial = !!(rv && rv.type === 'volley' && T.loft && !free);
-    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free, aerial, t0: ts });
+    const outs = Model.passProbs(W, S, c, qx, qy, a.type, r, { offside, notBack, free, aerial, t0: ts, bend: a.bend });
     return rv ? Model.receptionExpand(W, S, c, outs, a, rv, recvOf) : outs;
   };
 
@@ -857,7 +857,7 @@
     if (b.kind === 'pass') {
       const T = FC.PASS_TYPES[b.type] || FC.PASS_TYPES.ground;
       const pre = b.mx != null && !T.feint && Math.hypot(b.mx - px[u], b.my - py[u]) > 0.6 ? 'Ведение ' + mv(b.mx, b.my) + ', затем ' + T.name.toLowerCase() : T.name;
-      return pre + ' на №' + W.num[b.to] + (b.free ? ' (в свободную зону)' : b.qx != null ? ' (в зону)' : '');
+      return pre + (b.type==='ground' && b.bend ? ' с подкруткой' : '') + ' на №' + W.num[b.to] + (b.free ? ' (в свободную зону)' : b.qx != null ? ' (в зону)' : '');
     }
     if (b.kind === 'shot') {
       const T = FC.SHOT_TYPES[b.type];
